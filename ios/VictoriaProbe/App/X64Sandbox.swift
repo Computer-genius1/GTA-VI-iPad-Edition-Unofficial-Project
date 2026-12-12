@@ -42,7 +42,7 @@ struct X64Sandbox {
             case .instructionLimit: return "Execution stopped at the instruction safety limit."
             case .truncatedInstruction: return "The program ends in the middle of an instruction."
             case .unsupportedInstruction(let detail): return "Unsupported x86-64 instruction: \(detail)"
-            case .unsupportedAddressingMode: return "Only register-to-register operands are supported."
+            case .unsupportedAddressingMode: return "This x86-64 addressing form is not implemented."
             case .missingReturn: return "The program did not reach a RET instruction."
             case .invalidBranchTarget: return "A branch target is outside the synthetic program."
             case .stackUnderflow: return "The synthetic stack is empty."
@@ -59,8 +59,8 @@ struct X64Sandbox {
 
     /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
     /// short conditional/unconditional branches, PUSH/POP register, NOP and RET.
-    /// The stack is isolated interpreter storage. General memory operands,
-    /// calls, syscalls, exceptions and PE loading are absent.
+    /// MOV supports register operands and bounded SIB/base/displacement memory forms.
+    /// Other memory opcodes, calls, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
         guard bytes.count <= maximumProgramBytes else { throw SandboxError.programTooLarge }
