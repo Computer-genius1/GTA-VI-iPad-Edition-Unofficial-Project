@@ -1,0 +1,25 @@
+# Victoria Metal Probe
+
+A small native iPadOS app that verifies the first platform layer of the project: SwiftUI hosting, Metal device discovery, runtime shader compilation, and a live Metal render pass.
+
+## Open in Xcode
+
+Open `VictoriaProbe.xcodeproj` in Xcode and select the `VictoriaProbe` scheme. Choose an iPad simulator or a connected iPad, then build and run.
+
+The app targets iPadOS 17.0 or later. The Metal 4 diagnostic is checked only when running on iPadOS 26 or later; older devices report it as unavailable rather than assuming support.
+
+## What it tests
+
+- Finds the default `MTLDevice`.
+- Reports the GPU name, Metal 3/4 family support, Apple GPU family 9 support, maximum buffer length, and recommended working-set size.
+- Compiles a tiny Metal shader at runtime.
+- Creates a render pipeline and draws a full-screen triangle through `MTKView`.
+- Uses no external assets, game code, or proprietary runtime components.
+
+## What it does not test
+
+This is not an Xbox executable loader, x86-64 emulator, Xbox API implementation, D3D12-to-Metal translator, or game port. A successful render only validates that the native iPad graphics foundation works.
+
+## Build in CI
+
+The `iPad Metal probe build` GitHub Actions workflow builds the app for the generic iOS Simulator destination without code signing. A simulator build does not produce an installable device IPA and does not replace testing on physical iPad hardware.
