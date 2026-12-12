@@ -127,7 +127,7 @@ enum X64SandboxTests {
             0xC3
         ])
         require(arithmetic32[.rax] == 0x7FFFFFFF && arithmetic32.flags.overflow && !arithmetic32.flags.sign,
-                "32-bit arithmetic width or flags were incorrect: RAX=\\(String(arithmetic32[.rax], radix: 16)) OF=\\(arithmetic32.flags.overflow) SF=\\(arithmetic32.flags.sign)")
+                "32-bit arithmetic width or flags were incorrect: RAX=\(String(arithmetic32[.rax], radix: 16)) OF=\(arithmetic32.flags.overflow) SF=\(arithmetic32.flags.sign)")
 
         let arithmetic32Overflow = try! X64Sandbox.execute([
             0xC7,0xC0,0xFF,0xFF,0xFF,0x7F,
