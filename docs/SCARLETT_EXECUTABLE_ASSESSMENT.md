@@ -7,7 +7,7 @@
 
 ## Findings
 
-The existing project notes and previously supplied metadata describe the file as a Windows PE32+ executable for x86-64. The actual executable bytes were not available to re-open in this session, so the following findings are **reported metadata, not a fresh independent inspection**:
+The existing project notes and previously supplied metadata describe the file as a Windows PE32+ executable for x86-64. The current iPad app can now display named and ordinal imported symbols when the user selects the actual file, but those results have not yet been captured from the user's copy. The actual executable bytes were not available to re-open in this session, so the following findings are **reported metadata, not a fresh independent inspection**:
 
 - PE machine: AMD64 / x86-64 (`0x8664`)
 - PE optional-header format: PE32+ (`0x20b`)
@@ -49,8 +49,8 @@ Further analysis should use authorized, unencrypted files supplied by the user. 
 
 ## Immediate next experiments
 
-- Inventory the full import table and identify which APIs are actually required at startup.
+- Use the on-device inspector to inventory imported module names and individual function/ordinal symbols from the actual file.
 - Determine whether the executable is self-contained or expects additional game data and runtime libraries.
 - Identify the exact Xbox graphics and memory interfaces used, using public documentation and synthetic test programs.
-- Build a small, independent PE inspection tool and a Metal capability test app before attempting a title runtime.
+- Extend the inspector with delay-load imports, exports, relocations and exception metadata, then add synthetic Swift parser tests.
 - Record each finding as **verified**, **inferred**, or **unknown**.
