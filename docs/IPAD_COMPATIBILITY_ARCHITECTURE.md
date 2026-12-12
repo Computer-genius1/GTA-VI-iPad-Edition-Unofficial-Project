@@ -9,7 +9,7 @@ Investigate whether an authorized, unencrypted Xbox Scarlett-targeted x86-64 exe
 | Component | Responsibility | Initial status |
 |---|---|---|
 | Binary Inspector | Read PE headers, sections, import modules and symbols, relocations, TLS and metadata | Read-only PE32+ header/section/import-symbol inspector; synthetic tests cover the separate Python tool, while Swift parser test coverage remains pending |
-| Executable Runtime | Map and execute compatible x86-64 code | Experimental interpreter for a tiny synthetic instruction subset; real executable loading/execution unproven |
+| Executable Runtime | Map and execute compatible x86-64 code | Experimental bounded interpreter for selected synthetic instructions, short conditional branches and isolated stack operations; real executable loading/execution unproven |
 | Xbox API Compatibility | Implement only documented/observed platform interfaces | Not started |
 | Graphics Translation | Translate Xbox D3D12.X commands, resources and shaders toward Metal | Not started |
 | Memory/Streaming | Model allocation, texture layouts, storage queues and fences | Not started |
@@ -22,7 +22,7 @@ An Xbox Scarlett PE executable is not an iPad application. The CPU architecture 
 
 Apple's Metal API provides the native GPU rendering and compute foundation. The app should query actual GPU capabilities at runtime and select appropriate rendering paths instead of assuming every iPad supports the same features. The current probe checks Metal 3, Metal 4 (on iPadOS 26+), and Apple GPU family 9 support.
 
-The native probe is a first independent milestone only. Its small x86-64 interpreter demonstrates a few operations on synthetic byte sequences, not real program execution. It does not run the supplied executable or establish that the Xbox graphics pipeline can be translated.
+The native probe is a first independent milestone only. Its bounded x86-64 interpreter demonstrates a limited set of operations on synthetic byte sequences, including a zero-flag branch model and an isolated stack, not real program execution. It does not run the supplied executable or establish that the Xbox graphics pipeline can be translated.
 
 ## Development principles
 
@@ -53,7 +53,7 @@ The native probe is a first independent milestone only. Its small x86-64 interpr
 - [ ] Add malformed-file and synthetic PE fixtures for the Swift parser; add delay-load imports, exports, relocation and exception-directory analysis.
 - [ ] Install and run the unsigned device build on physical M4 iPad Pro hardware (requires signing and device access).
 - [ ] Document iPadOS execution, signing, JIT and sandbox constraints.
-- [x] Add an interpreter-only x86-64 subset prototype (MOV immediate/register, ADD, SUB, XOR, NOP, RET) with bounded synthetic self-tests; no JIT or executable loading.
+- [x] Add an interpreter-only x86-64 subset prototype (MOV immediate/register, ADD, SUB, XOR, CMP, short JMP/JZ/JNZ, PUSH/POP, NOP, RET) with bounded synthetic self-tests; no JIT or executable loading.
 - [ ] Determine a legally and technically viable CPU execution strategy for real workloads.
 
 ### Phase 2 — Compatibility foundations
