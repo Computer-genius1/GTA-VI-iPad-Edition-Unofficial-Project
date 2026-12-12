@@ -8,7 +8,7 @@ Investigate whether an authorized, unencrypted Xbox Scarlett-targeted x86-64 exe
 
 | Component | Responsibility | Initial status |
 |---|---|---|
-| Binary Inspector | Read PE headers, sections, imports, relocations, TLS and metadata | Read-only PE32+ metadata inspector implemented with synthetic tests |
+| Binary Inspector | Read PE headers, sections, import modules and symbols, relocations, TLS and metadata | Read-only PE32+ header/section/import-symbol inspector; synthetic tests cover the separate Python tool, while Swift parser test coverage remains pending |
 | Executable Runtime | Map and execute compatible x86-64 code | Unproven on iPadOS |
 | Xbox API Compatibility | Implement only documented/observed platform interfaces | Not started |
 | Graphics Translation | Translate Xbox D3D12.X commands, resources and shaders toward Metal | Not started |
@@ -48,13 +48,16 @@ The native probe is a first independent milestone only. It does not run the supp
 - [x] Add runtime GPU capability and memory-limit diagnostics.
 - [x] Add GitHub Actions to compile the app for the iOS Simulator.
 - [x] Confirm successful simulator and unsigned iOS device-target builds in CI (Xcode 16.4).
-- [x] Add in-app document-picker import and local SHA-256 / PE32+ header / section / import inspection for an authorized executable.
+- [x] Add in-app document-picker import and local SHA-256 / PE32+ header / section / import-module inspection for an authorized executable.
+- [x] Parse named and ordinal symbols from PE32+ import lookup tables to build a first-pass API dependency inventory.
+- [ ] Add malformed-file and synthetic PE fixtures for the Swift parser; add delay-load imports, exports, relocation and exception-directory analysis.
 - [ ] Install and run the unsigned device build on physical M4 iPad Pro hardware (requires signing and device access).
 - [ ] Document iPadOS execution, signing, JIT and sandbox constraints.
 - [ ] Determine a legally and technically viable CPU execution strategy.
 
 ### Phase 2 — Compatibility foundations
-- [ ] Implement synthetic tests for PE parsing and import resolution.
+- [ ] Add Swift unit tests for PE parsing, malformed inputs, import symbol decoding and import resolution.
+- [ ] Build an import-resolution model that maps each observed module/symbol to a documented compatibility status.
 - [ ] Define Xbox API compatibility interfaces from documented behavior.
 - [ ] Prototype texture-format and shader translation with synthetic inputs.
 - [ ] Test memory, synchronization, storage and audio abstractions.
