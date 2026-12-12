@@ -60,7 +60,7 @@ struct X64Sandbox {
     static let maximumCallDepth = 64
 
     /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
-    /// short conditional/unconditional branches, relative CALL/RET, PUSH/POP register and NOP.
+    /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register and NOP.
     /// MOV supports register operands and bounded SIB/base/displacement memory forms.
     /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil) throws -> Result {
@@ -143,26 +143,36 @@ struct X64Sandbox {
                 continue
             }
 
-            // Short relative branches. Displacement is relative to the next instruction.
-            if [UInt8(0xEB),0x72,0x73,0x74,0x75,0x7C,0x7D,0x7E,0x7F].contains(opcode) && rex == 0 {
+            // Relative JMP and short Jcc. Displacements are relative to the next instruction.
+            if opcode == 0xEB && rex == 0 {
                 let displacement = Int(Int8(bitPattern: try readByte(bytes, at: &ip)))
-                let shouldBranch: Bool
-                switch opcode {
-                case 0xEB: shouldBranch = true
-                case 0x72: shouldBranch = flags.carry
-                case 0x73: shouldBranch = !flags.carry
-                case 0x74: shouldBranch = flags.zero
-                case 0x75: shouldBranch = !flags.zero
-                case 0x7C: shouldBranch = flags.sign != flags.overflow
-                case 0x7D: shouldBranch = flags.sign == flags.overflow
-                case 0x7E: shouldBranch = flags.zero || (flags.sign != flags.overflow)
-                case 0x7F: shouldBranch = !flags.zero && (flags.sign == flags.overflow)
-                default: shouldBranch = false
+                try branch(to: Int64(ip) + Int64(displacement), bytesCount: bytes.count, ip: &ip)
+                executed += 1
+                continue
+            }
+            if opcode == 0xE9 && rex == 0 {
+                let displacement = Int32(bitPattern: try readUInt32(bytes, at: &ip))
+                try branch(to: Int64(ip) + Int64(displacement), bytesCount: bytes.count, ip: &ip)
+                executed += 1
+                continue
+            }
+            if opcode >= 0x72 && opcode <= 0x7F && rex == 0 {
+                let displacement = Int(Int8(bitPattern: try readByte(bytes, at: &ip)))
+                if let take = condition(for: opcode & 0x0F, flags: flags), take {
+                    try branch(to: Int64(ip) + Int64(displacement), bytesCount: bytes.count, ip: &ip)
                 }
-                if shouldBranch {
-                    let target = ip + displacement
-                    guard target >= 0 && target < bytes.count else { throw SandboxError.invalidBranchTarget }
-                    ip = target
+                executed += 1
+                continue
+            }
+            // Near conditional branches: 0F 8x rel32.
+            if opcode == 0x0F && rex == 0 {
+                let second = try readByte(bytes, at: &ip)
+                guard second >= 0x80 && second <= 0x8F else {
+                    throw SandboxError.unsupportedInstruction(String(format: "0F %02X", second))
+                }
+                let displacement = Int32(bitPattern: try readUInt32(bytes, at: &ip))
+                if let take = condition(for: second & 0x0F, flags: flags), take {
+                    try branch(to: Int64(ip) + Int64(displacement), bytesCount: bytes.count, ip: &ip)
                 }
                 executed += 1
                 continue
@@ -301,6 +311,27 @@ struct X64Sandbox {
                 return SelfTest(name: name, passed: false, detail: error.localizedDescription)
             }
         }
+    }
+
+    private static func condition(for code: UInt8, flags: Flags) -> Bool? {
+        switch code {
+        case 0x2: return flags.carry
+        case 0x3: return !flags.carry
+        case 0x4: return flags.zero
+        case 0x5: return !flags.zero
+        case 0x6: return flags.carry || flags.zero
+        case 0x7: return !flags.carry && !flags.zero
+        case 0xC: return flags.sign != flags.overflow
+        case 0xD: return flags.sign == flags.overflow
+        case 0xE: return flags.zero || (flags.sign != flags.overflow)
+        case 0xF: return !flags.zero && (flags.sign == flags.overflow)
+        default: return nil
+        }
+    }
+
+    private static func branch(to target: Int64, bytesCount: Int, ip: inout Int) throws {
+        guard target >= 0 && target < Int64(bytesCount) else { throw SandboxError.invalidBranchTarget }
+        ip = Int(target)
     }
 
     private static func effectiveAddress(
