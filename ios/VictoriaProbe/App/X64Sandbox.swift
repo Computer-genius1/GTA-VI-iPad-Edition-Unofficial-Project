@@ -158,7 +158,10 @@ struct X64Sandbox {
             }
             if opcode >= 0x72 && opcode <= 0x7F && rex == 0 {
                 let displacement = Int(Int8(bitPattern: try readByte(bytes, at: &ip)))
-                if let take = condition(for: opcode & 0x0F, flags: flags), take {
+                guard let take = condition(for: opcode & 0x0F, flags: flags) else {
+                    throw SandboxError.unsupportedInstruction(String(format: "short Jcc 0x%02X", opcode))
+                }
+                if take {
                     try branch(to: Int64(ip) + Int64(displacement), bytesCount: bytes.count, ip: &ip)
                 }
                 executed += 1
@@ -171,7 +174,10 @@ struct X64Sandbox {
                     throw SandboxError.unsupportedInstruction(String(format: "0F %02X", second))
                 }
                 let displacement = Int32(bitPattern: try readUInt32(bytes, at: &ip))
-                if let take = condition(for: second & 0x0F, flags: flags), take {
+                guard let take = condition(for: second & 0x0F, flags: flags) else {
+                    throw SandboxError.unsupportedInstruction(String(format: "near Jcc 0F %02X", second))
+                }
+                if take {
                     try branch(to: Int64(ip) + Int64(displacement), bytesCount: bytes.count, ip: &ip)
                 }
                 executed += 1
@@ -315,6 +321,8 @@ struct X64Sandbox {
 
     private static func condition(for code: UInt8, flags: Flags) -> Bool? {
         switch code {
+        case 0x0: return flags.overflow
+        case 0x1: return !flags.overflow
         case 0x2: return flags.carry
         case 0x3: return !flags.carry
         case 0x4: return flags.zero
