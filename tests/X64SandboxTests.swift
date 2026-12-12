@@ -51,6 +51,30 @@ enum X64SandboxTests {
         ])
         require(nearJump[.rax] == 2, "Near JMP rel32 failed")
 
+        // 32-bit register MOV zero-extends into the modeled 64-bit register.
+        let mov32Registers = try! X64Sandbox.execute([
+            0x48,0xBB,0x2A,0,0,0,0xFF,0xFF,0xFF,0xFF,
+            0x89,0xD8,       // MOV EAX, EBX
+            0x8B,0xC8,       // MOV ECX, EAX
+            0xC3
+        ])
+        require(mov32Registers[.rax] == 42 && mov32Registers[.rcx] == 42,
+                "32-bit register MOV did not zero-extend")
+
+        // 32-bit memory MOV transfers only four bytes.
+        let mov32MemoryProgram: [UInt8] = [
+            0x48,0xB8,0x01,0xEF,0xCD,0xAB,0x78,0x56,0x34,0x12,
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x89,0x03,             // MOV [RBX], EAX
+            0x8B,0x0B,             // MOV ECX, [RBX]
+            0xC3
+        ]
+        let mov32Memory = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
+        let mov32MemoryResult = try! X64Sandbox.execute(mov32MemoryProgram, memory: mov32Memory)
+        require(mov32MemoryResult[.rcx] == 0xABCDEF01, "32-bit memory MOV loaded incorrect value")
+        require(try! mov32MemoryResult.memory!.readUInt32(at: 0x12000) == 0xABCDEF01,
+                "32-bit memory MOV wrote incorrect width")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
