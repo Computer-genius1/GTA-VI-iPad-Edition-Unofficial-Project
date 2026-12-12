@@ -175,13 +175,23 @@ struct ContentView: View {
             }
 
             if !result.importedModules.isEmpty {
-                Text("IMPORTED MODULES")
+                Text("IMPORTS BY SUBSYSTEM")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundStyle(.cyan)
-                Text(result.importedModules.joined(separator: "\n"))
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .textSelection(.enabled)
+                Text("Filename-based grouping only; this does not prove API compatibility.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.55))
+                ForEach(result.importGroups) { group in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(group.name.uppercased())
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.58))
+                        Text(group.modules.joined(separator: "\n"))
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.82))
+                            .textSelection(.enabled)
+                    }
+                }
             }
 
             Text("SHA-256")
