@@ -8,6 +8,32 @@ enum X64SandboxTests {
             print("\(test.passed ? "PASS" : "FAIL"): \(test.name) — \(test.detail)")
         }
         require(selfTests.allSatisfy(\.passed), "Built-in arithmetic/register self-tests failed")
+        // SUB RAX, imm8 sets ZF when the result is zero.
+        let immediateSub = try! X64Sandbox.execute([
+            0x48,0xB8,5,0,0,0,0,0,0,0,
+            0x48,0x83,0xE8,0x05,0xC3
+        ])
+        require(immediateSub.zeroFlag, "Immediate SUB did not set ZF")
+        require(!immediateSub.flags.carry, "Immediate SUB reported an incorrect borrow")
+
+        // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
+        let signedOverflow = try! X64Sandbox.execute([
+            0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
+            0x48,0x83,0xC0,0x01,0xC3
+        ])
+        require(signedOverflow.flags.overflow && signedOverflow.flags.sign,
+                "ADD did not report signed overflow/sign")
+
+        // JB must branch when an unsigned subtraction borrows.
+        let carryBranch = try! X64Sandbox.execute([
+            0x48,0xB8,0,0,0,0,0,0,0,0,
+            0x48,0xBB,1,0,0,0,0,0,0,0,
+            0x48,0x39,0xD8,0x72,0x0B,
+            0x48,0xB8,1,0,0,0,0,0,0,0,0xC3,
+            0x48,0xB8,2,0,0,0,0,0,0,0,0xC3
+        ])
+        require(carryBranch[.rax] == 2, "JB did not take the unsigned-below branch")
+
 
         expectFailure("empty input", bytes: []) { error in
             if case X64Sandbox.SandboxError.emptyProgram = error { return true }
