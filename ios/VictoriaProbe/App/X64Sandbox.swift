@@ -88,8 +88,8 @@ struct X64Sandbox {
             }
 
             // PUSH/POP register (including R8-R15 via REX.B).
-            if rex == 0 && opcode >= 0x50 && opcode <= 0x5F {
-                let index = Int(opcode & 0x07)
+            if opcode >= 0x50 && opcode <= 0x5F && (rex == 0 || (rex & 0xF0) == 0x40) {
+                let index = Int(opcode & 0x07) + ((rex & 0x01) == 0 ? 0 : 8)
                 if opcode <= 0x57 {
                     guard stack.count < maximumStackEntries else { throw SandboxError.stackOverflow }
                     stack.append(registers[index])
@@ -101,20 +101,6 @@ struct X64Sandbox {
                 executed += 1
                 continue
             }
-            if (opcode >= 0x50 && opcode <= 0x5F) && (rex & 0x0F) == 1 {
-                let index = Int(opcode & 0x07) + 8
-                if opcode <= 0x57 {
-                    guard stack.count < maximumStackEntries else { throw SandboxError.stackOverflow }
-                    stack.append(registers[index])
-                } else {
-                    guard let value = stack.popLast() else { throw SandboxError.stackUnderflow }
-                    registers[index] = value
-                }
-                updateStackPointer()
-                executed += 1
-                continue
-            }
-
             // MOV r64, imm64.
             if opcode >= 0xB8 && opcode <= 0xBF && (rex & 0x08) != 0 {
                 let index = Int(opcode - 0xB8) + ((rex & 0x01) == 0 ? 0 : 8)
@@ -182,7 +168,7 @@ struct X64Sandbox {
             ("MOV immediate + XOR", [0x48,0xB8,15,0,0,0,0,0,0,0, 0x48,0xBB,10,0,0,0,0,0,0,0, 0x48,0x31,0xD8,0xC3], .rax, 5),
             ("Register-to-register MOV", [0x48,0xB8,42,0,0,0,0,0,0,0, 0x48,0x89,0xC3,0xC3], .rbx, 42),
             // CMP RAX,RBX; JZ +2; MOV RAX,1; RET; MOV RAX,2; RET
-            ("CMP + conditional branch", [0x48,0xB8,9,0,0,0,0,0,0,0, 0x48,0xBB,9,0,0,0,0,0,0,0, 0x48,0x39,0xD8,0x74,0x0A, 0x48,0xB8,1,0,0,0,0,0,0,0,0xC3, 0x48,0xB8,2,0,0,0,0,0,0,0,0xC3], .rax, 2),
+            ("CMP + conditional branch", [0x48,0xB8,9,0,0,0,0,0,0,0, 0x48,0xBB,9,0,0,0,0,0,0,0, 0x48,0x39,0xD8,0x74,0x0B, 0x48,0xB8,1,0,0,0,0,0,0,0,0xC3, 0x48,0xB8,2,0,0,0,0,0,0,0,0xC3], .rax, 2),
             ("PUSH + POP register", [0x48,0xB8,42,0,0,0,0,0,0,0, 0x50,0x48,0xB8,0,0,0,0,0,0,0,0, 0x58,0xC3], .rax, 42)
         ]
         return cases.map { item in
