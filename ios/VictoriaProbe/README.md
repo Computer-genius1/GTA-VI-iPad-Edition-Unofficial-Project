@@ -27,8 +27,15 @@ The `iPad Metal probe build` GitHub Actions workflow builds the app for the gene
 
 ## Local Scarlett executable inspection
 
-The probe includes a read-only PE32+ inspector. On iPad, choose **Select executable** and select your authorized `game_scarlett_master.exe` copy in Files. The app computes the SHA-256 and displays the PE machine/architecture, subsystem, section names, import-module names, imported function/ordinal symbols, and selected directory flags. The user can also share a JSON import inventory containing the file hash and symbol list (not the executable contents). The user can also share a JSON import inventory containing the file hash and symbol list (not the executable contents). It processes the file locally using the document picker's security-scoped access; it does not upload, execute, patch, unpack, or decrypt it.
+The probe includes a read-only PE32+ inspector. On iPad, choose **Select executable** and select your authorized `game_scarlett_master.exe` copy in Files. The app computes the SHA-256 and displays the PE machine/architecture, subsystem, section names, import-module names, imported function/ordinal symbols, and selected directory flags. The user can also share a JSON import inventory containing the file hash and symbol list (not the executable contents). It processes the file locally using the document picker's security-scoped access; it does not upload, execute, patch, unpack, or decrypt it.
 
 The imported-symbol inventory reads PE32+ import lookup tables and shows up to 24 entries per module in the UI. The **Share API inventory (JSON)** action exports module names and imported symbols alongside the file hash and basic PE metadata; it does not include executable bytes. This is an initial API dependency inventory; it does not resolve functions, implement Xbox services, or prove runtime compatibility.
 
 The app currently targets iPadOS 17 or later. The repository's GitHub Actions workflow builds both the iOS Simulator app and an unsigned iOS device app bundle. A signing identity is still required to install it on a physical iPad.
+
+
+## Experimental x86-64 instruction sandbox
+
+The app now contains an interpreter-only CPU feasibility prototype in `App/X64Sandbox.swift`. It executes short, original synthetic byte sequences against an isolated 16-register state. The initial subset includes 64-bit immediate MOV, register-to-register MOV, ADD, SUB, XOR, NOP, and RET. It enforces a 4 KiB program limit and a 256-instruction limit, and rejects memory addressing and all instructions outside the explicit subset.
+
+The app runs four built-in synthetic self-tests and displays their results. This is **not** a general x86-64 emulator: there is no PE loader, memory model, flags, branches, calls, exceptions, system-call interface, threading, or Xbox API support. It does not execute the selected executable. It uses no JIT, writable-executable memory, or dynamically generated native code. Passing these tests demonstrates only that this small interpreter subset behaves as expected in the app build; physical iPad execution and performance remain unverified.
