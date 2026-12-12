@@ -67,7 +67,7 @@ struct ContentView: View {
                             .foregroundStyle(.white.opacity(0.68))
                             .fixedSize(horizontal: false, vertical: true)
 
-                        diagnosticRow("Self-tests passed", value: "\(x64SelfTests.filter(\\.passed).count) / \(x64SelfTests.count)")
+                        diagnosticRow("Self-tests passed", value: "\(x64SelfTests.filter(\.passed).count) / \(x64SelfTests.count)")
                         ForEach(x64SelfTests) { test in
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack {
