@@ -7,6 +7,12 @@ struct PEImportGroup: Sendable, Identifiable {
     var id: String { name }
 }
 
+struct PEImportLibrary: Sendable, Identifiable {
+    let module: String
+    let symbols: [String]
+    var id: String { module.lowercased() }
+}
+
 struct PEInspectionReport: Sendable {
     let fileName: String
     let fileSize: Int
@@ -15,8 +21,11 @@ struct PEInspectionReport: Sendable {
     let machine: String
     let subsystem: String
     let sectionNames: [String]
-    let importedModules: [String]
+    let importLibraries: [PEImportLibrary]
     let hasCLRHeader: Bool
+
+    var importedModules: [String] { importLibraries.map(\.module) }
+    var importedSymbolCount: Int { importLibraries.reduce(0) { $0 + $1.symbols.count }
     let hasResourceDirectory: Bool
 
     var matchesRecordedReferenceHash: Bool {
@@ -173,7 +182,7 @@ enum PEInspector {
             return String(decoding: data[offset..<terminator], as: UTF8.self)
         }
 
-        var imports: [String] = []
+        var importLibraries: [PEImportLibrary] = []
         if directoryCount > 1, optionalSize >= 128 {
             let importRVA = try readUInt32(data, at: optional + 120)
             let importSize = try readUInt32(data, at: optional + 124)
@@ -189,7 +198,28 @@ enum PEInspector {
                     if fields.allSatisfy({ $0 == 0 }) { break }
                     guard fields[3] != 0 else { throw InspectionError.invalidImportName }
                     let nameOffset = try fileOffset(for: fields[3])
-                    imports.append(try readCString(at: nameOffset))
+                    let moduleName = try readCString(at: nameOffset)
+                    let lookupRVA = fields[0] != 0 ? fields[0] : fields[4]
+                    var symbols: [String] = []
+                    if lookupRVA != 0 {
+                        for thunkIndex in 0..<65_536 {
+                            let (thunkRVA, thunkOverflow) = lookupRVA.addingReportingOverflow(UInt32(thunkIndex * 8))
+                            guard !thunkOverflow else { throw InspectionError.invalidRVA }
+                            let thunkOffset = try fileOffset(for: thunkRVA, length: 8)
+                            let thunk = try readUInt64(data, at: thunkOffset)
+                            if thunk == 0 { break }
+                            if (thunk & 0x8000_0000_0000_0000) != 0 {
+                                symbols.append("Ordinal \(thunk & 0xFFFF)")
+                            } else if thunk <= UInt64(UInt32.max) {
+                                let importNameOffset = try fileOffset(for: UInt32(thunk), length: 2)
+                                let symbolName = try readCString(at: importNameOffset + 2)
+                                symbols.append(symbolName)
+                            } else {
+                                symbols.append("Unresolved thunk (0x\(String(thunk, radix: 16)))")
+                            }
+                        }
+                    }
+                    importLibraries.append(PEImportLibrary(module: moduleName, symbols: symbols))
                 }
             }
         }
@@ -221,7 +251,7 @@ enum PEInspector {
             machine: String(format: "0x%04x", machineValue),
             subsystem: subsystemNames[subsystemValue] ?? "Unknown (\(subsystemValue))",
             sectionNames: sectionNames,
-            importedModules: imports,
+            importLibraries: importLibraries,
             hasCLRHeader: clrPresent,
             hasResourceDirectory: resourcePresent
         )
@@ -232,6 +262,20 @@ enum PEInspector {
             throw InspectionError.truncatedFile
         }
         return UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
+    }
+
+    private static func readUInt64(_ data: Data, at offset: Int) throws -> UInt64 {
+        guard offset >= 0, offset <= data.count - 8 else {
+            throw InspectionError.truncatedFile
+        }
+        return UInt64(data[offset])
+            | (UInt64(data[offset + 1]) << 8)
+            | (UInt64(data[offset + 2]) << 16)
+            | (UInt64(data[offset + 3]) << 24)
+            | (UInt64(data[offset + 4]) << 32)
+            | (UInt64(data[offset + 5]) << 40)
+            | (UInt64(data[offset + 6]) << 48)
+            | (UInt64(data[offset + 7]) << 56)
     }
 
     private static func readUInt32(_ data: Data, at offset: Int) throws -> UInt32 {
