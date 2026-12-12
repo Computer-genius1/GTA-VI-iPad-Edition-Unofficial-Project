@@ -1,0 +1,220 @@
+import CryptoKit
+import Foundation
+
+struct PEInspectionReport {
+    let fileName: String
+    let fileSize: Int
+    let sha256: String
+    let architecture: String
+    let machine: String
+    let subsystem: String
+    let sectionNames: [String]
+    let importedModules: [String]
+    let hasCLRHeader: Bool
+    let hasResourceDirectory: Bool
+
+    var formattedSize: String {
+        ByteCountFormatter.string(fromByteCount: Int64(fileSize), countStyle: .file)
+    }
+}
+
+enum PEInspector {
+    static func inspect(url: URL) throws -> PEInspectionReport {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { url.stopAccessingSecurityScopedResource() }
+        }
+
+        let data = try Data(contentsOf: url, options: [.mappedIfSafe])
+        guard data.count >= 0x40, data[0] == 0x4D, data[1] == 0x5A else {
+            throw InspectionError.invalidDOSHeader
+        }
+
+        let peOffset = Int(try readUInt32(data, at: 0x3C))
+        guard peOffset >= 0, peOffset <= data.count - 24,
+              data[peOffset] == 0x50, data[peOffset + 1] == 0x45,
+              data[peOffset + 2] == 0, data[peOffset + 3] == 0 else {
+            throw InspectionError.invalidPEHeader
+        }
+
+        let coff = peOffset + 4
+        let machineValue = try readUInt16(data, at: coff)
+        let sectionCount = Int(try readUInt16(data, at: coff + 2))
+        let optionalSize = Int(try readUInt16(data, at: coff + 16))
+        let optional = coff + 20
+        guard optionalSize >= 112, optional <= data.count,
+              optionalSize <= data.count - optional else {
+            throw InspectionError.invalidOptionalHeader
+        }
+
+        let magic = try readUInt16(data, at: optional)
+        guard magic == 0x20B else {
+            throw InspectionError.unsupportedPEFormat(magic)
+        }
+
+        let subsystemValue = try readUInt16(data, at: optional + 68)
+        let sizeOfHeaders = Int(try readUInt32(data, at: optional + 60))
+        let directoryCount = Int(try readUInt32(data, at: optional + 108))
+        let sectionTable = optional + optionalSize
+        guard sectionCount <= 4096,
+              sectionTable <= data.count,
+              sectionCount * 40 <= data.count - sectionTable else {
+            throw InspectionError.invalidSectionTable
+        }
+
+        var sections: [Section] = []
+        var sectionNames: [String] = []
+        for index in 0..<sectionCount {
+            let offset = sectionTable + index * 40
+            let nameBytes = data[offset..<offset + 8].prefix { $0 != 0 }
+            let name = String(decoding: nameBytes, as: UTF8.self)
+            let virtualSize = try readUInt32(data, at: offset + 8)
+            let virtualAddress = try readUInt32(data, at: offset + 12)
+            let rawSize = try readUInt32(data, at: offset + 16)
+            let rawPointer = try readUInt32(data, at: offset + 20)
+            sections.append(Section(
+                name: name,
+                virtualSize: virtualSize,
+                virtualAddress: virtualAddress,
+                rawSize: rawSize,
+                rawPointer: rawPointer
+            ))
+            sectionNames.append(name.isEmpty ? "(unnamed)" : name)
+        }
+
+        func fileOffset(for rva: UInt32, length: Int = 1) throws -> Int {
+            if rva < sizeOfHeaders {
+                let offset = Int(rva)
+                guard offset <= data.count, length <= data.count - offset else {
+                    throw InspectionError.invalidRVA
+                }
+                return offset
+            }
+            for section in sections {
+                let span = max(section.virtualSize, section.rawSize)
+                guard rva >= section.virtualAddress,
+                      rva - section.virtualAddress < span else { continue }
+                let delta = rva - section.virtualAddress
+                guard delta <= section.rawSize,
+                      UInt64(delta) + UInt64(length) <= UInt64(section.rawSize) else {
+                    throw InspectionError.invalidRVA
+                }
+                let offset = UInt64(section.rawPointer) + UInt64(delta)
+                guard offset <= UInt64(data.count),
+                      UInt64(length) <= UInt64(data.count) - offset else {
+                    throw InspectionError.invalidRVA
+                }
+                return Int(offset)
+            }
+            throw InspectionError.invalidRVA
+        }
+
+        func readCString(at offset: Int) throws -> String {
+            guard offset >= 0, offset < data.count else {
+                throw InspectionError.invalidImportName
+            }
+            let endLimit = min(data.count, offset + 4096)
+            guard let terminator = data[offset..<endLimit].firstIndex(of: 0) else {
+                throw InspectionError.invalidImportName
+            }
+            return String(decoding: data[offset..<terminator], as: UTF8.self)
+        }
+
+        var imports: [String] = []
+        if directoryCount > 1, optionalSize >= 128 {
+            let importRVA = try readUInt32(data, at: optional + 120)
+            let importSize = try readUInt32(data, at: optional + 124)
+            if importRVA != 0, importSize >= 20 {
+                let maxDescriptors = min(Int(importSize / 20), 4096)
+                for index in 0..<maxDescriptors {
+                    let descriptorRVA = importRVA + UInt32(index * 20)
+                    let descriptor = try fileOffset(for: descriptorRVA, length: 20)
+                    let fields = try (0..<5).map {
+                        try readUInt32(data, at: descriptor + $0 * 4)
+                    }
+                    if fields.allSatisfy({ $0 == 0 }) { break }
+                    guard fields[3] != 0 else { throw InspectionError.invalidImportName }
+                    let nameOffset = try fileOffset(for: fields[3])
+                    imports.append(try readCString(at: nameOffset))
+                }
+            }
+        }
+
+        let resourcePresent = directoryCount > 2 && optionalSize >= 136
+            && ((try readUInt32(data, at: optional + 128)) != 0)
+        let clrPresent = directoryCount > 14 && optionalSize >= 232
+            && ((try readUInt32(data, at: optional + 112 + 14 * 8)) != 0)
+
+        let machineNames: [UInt16: String] = [
+            0x8664: "x86-64", 0xAA64: "ARM64", 0x14C: "x86"
+        ]
+        let subsystemNames: [UInt16: String] = [
+            2: "Windows GUI", 3: "Windows console"
+        ]
+        let digest = SHA256.hash(data: data)
+            .map { String(format: "%02x", $0) }
+            .joined()
+
+        return PEInspectionReport(
+            fileName: url.lastPathComponent,
+            fileSize: data.count,
+            sha256: digest,
+            architecture: machineNames[machineValue] ?? "Unknown",
+            machine: String(format: "0x%04x", machineValue),
+            subsystem: subsystemNames[subsystemValue] ?? "Unknown (\(subsystemValue))",
+            sectionNames: sectionNames,
+            importedModules: imports,
+            hasCLRHeader: clrPresent,
+            hasResourceDirectory: resourcePresent
+        )
+    }
+
+    private static func readUInt16(_ data: Data, at offset: Int) throws -> UInt16 {
+        guard offset >= 0, offset <= data.count - 2 else {
+            throw InspectionError.truncatedFile
+        }
+        return UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
+    }
+
+    private static func readUInt32(_ data: Data, at offset: Int) throws -> UInt32 {
+        guard offset >= 0, offset <= data.count - 4 else {
+            throw InspectionError.truncatedFile
+        }
+        return UInt32(data[offset])
+            | (UInt32(data[offset + 1]) << 8)
+            | (UInt32(data[offset + 2]) << 16)
+            | (UInt32(data[offset + 3]) << 24)
+    }
+
+    private struct Section {
+        let name: String
+        let virtualSize: UInt32
+        let virtualAddress: UInt32
+        let rawSize: UInt32
+        let rawPointer: UInt32
+    }
+
+    private enum InspectionError: LocalizedError {
+        case invalidDOSHeader
+        case invalidPEHeader
+        case invalidOptionalHeader
+        case unsupportedPEFormat(UInt16)
+        case invalidSectionTable
+        case invalidRVA
+        case invalidImportName
+        case truncatedFile
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidDOSHeader: return "The selected file does not have a valid DOS executable header."
+            case .invalidPEHeader: return "The selected file does not contain a valid PE signature."
+            case .invalidOptionalHeader: return "The PE optional header is incomplete."
+            case .unsupportedPEFormat(let magic): return String(format: "Only PE32+ is supported (found 0x%04x).", magic)
+            case .invalidSectionTable: return "The PE section table is invalid or truncated."
+            case .invalidRVA: return "The PE contains an invalid relative virtual address."
+            case .invalidImportName: return "The PE import table contains an invalid module name."
+            case .truncatedFile: return "The selected file is truncated or malformed."
+            }
+        }
+    }
+}
