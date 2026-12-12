@@ -1,6 +1,12 @@
 import CryptoKit
 import Foundation
 
+struct PEImportGroup: Sendable, Identifiable {
+    let name: String
+    let modules: [String]
+    var id: String { name }
+}
+
 struct PEInspectionReport: Sendable {
     let fileName: String
     let fileSize: Int
@@ -12,6 +18,45 @@ struct PEInspectionReport: Sendable {
     let importedModules: [String]
     let hasCLRHeader: Bool
     let hasResourceDirectory: Bool
+
+    var importGroups: [PEImportGroup] {
+        var grouped: [String: [String]] = [:]
+        for module in importedModules {
+            let name = module.lowercased()
+            let category: String
+            if name.contains("d3d12") || name.contains("bvh") {
+                category = "Graphics and GPU"
+            } else if name.contains("xmem") || name.contains("memory") {
+                category = "Memory"
+            } else if name.contains("xapu") || name.contains("acphal")
+                        || name.contains("bink") || name.contains("xaudio")
+                        || name.contains("xma") {
+                category = "Audio and video"
+            } else if name.contains("gameinput") || name.contains("xinput") {
+                category = "Input"
+            } else if name.contains("directstorage") || name.contains("storage") {
+                category = "Storage"
+            } else if name.contains("http") || name.contains("socket")
+                        || name.contains("wininet") {
+                category = "Networking"
+            } else if name.contains("xg_") || name.contains("xgame")
+                        || name.contains("xuser") || name.contains("xasync") {
+                category = "Xbox platform services"
+            } else {
+                category = "Other"
+            }
+            grouped[category, default: []].append(module)
+        }
+
+        let order = [
+            "Graphics and GPU", "Memory", "Xbox platform services",
+            "Storage", "Audio and video", "Input", "Networking", "Other"
+        ]
+        return order.compactMap { category in
+            guard let modules = grouped[category], !modules.isEmpty else { return nil }
+            return PEImportGroup(name: category, modules: modules.sorted())
+        }
+    }
 
     var formattedSize: String {
         ByteCountFormatter.string(fromByteCount: Int64(fileSize), countStyle: .file)
