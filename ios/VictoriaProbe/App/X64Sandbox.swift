@@ -33,7 +33,7 @@ struct X64Sandbox {
     enum SandboxError: LocalizedError {
         case emptyProgram, programTooLarge, instructionLimit, truncatedInstruction
         case unsupportedInstruction(String), unsupportedAddressingMode, missingReturn
-        case invalidBranchTarget, stackUnderflow, stackOverflow, memoryNotMapped
+        case invalidBranchTarget, stackUnderflow, stackOverflow, memoryNotMapped, effectiveAddressOverflow
 
         var errorDescription: String? {
             switch self {
@@ -48,6 +48,7 @@ struct X64Sandbox {
             case .stackUnderflow: return "The synthetic stack is empty."
             case .stackOverflow: return "The synthetic stack reached its safety limit."
             case .memoryNotMapped: return "This instruction requires a mapped synthetic memory region."
+            case .effectiveAddressOverflow: return "The calculated synthetic memory address overflowed."
             }
         }
     }
@@ -200,12 +201,11 @@ struct X64Sandbox {
             let rmLow = Int(modRM & 7)
             let rm = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
 
-            // MOV supports register operands or a simple base-register memory operand.
-            // SIB, displacement, RIP-relative and other addressing forms remain rejected.
-            if mode == 0 && (opcode == 0x89 || opcode == 0x8B) {
-                guard rmLow != 4 && rmLow != 5 else { throw SandboxError.unsupportedAddressingMode }
+            // MOV supports register operands and bounded base/index/scale/displacement forms.
+            if mode != 0b11 && (opcode == 0x89 || opcode == 0x8B) {
                 guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
-                let address = registers[rm]
+                let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                   rmLow: rmLow, rex: rex, registers: registers)
                 if opcode == 0x89 {
                     try mapped.writeUInt64(registers[reg], at: address)
                 } else {
@@ -278,6 +278,61 @@ struct X64Sandbox {
             } catch {
                 return SelfTest(name: name, passed: false, detail: error.localizedDescription)
             }
+        }
+    }
+
+    private static func effectiveAddress(
+        bytes: [UInt8], ip: inout Int, mod: UInt8, rmLow: Int,
+        rex: UInt8, registers: [UInt64]
+    ) throws -> UInt64 {
+        var base: UInt64 = 0
+        var indexValue: UInt64 = 0
+        var scale = 1
+        var displacement: Int64 = 0
+
+        if rmLow == 4 {
+            let sib = try readByte(bytes, at: &ip)
+            scale = 1 << Int(sib >> 6)
+            let indexLow = Int((sib >> 3) & 7)
+            let baseLow = Int(sib & 7)
+            if indexLow != 4 || (rex & 0x02) != 0 {
+                let indexRegister = indexLow + ((rex & 0x02) == 0 ? 0 : 8)
+                indexValue = registers[indexRegister]
+            }
+            if !(mod == 0 && baseLow == 5) {
+                let baseRegister = baseLow + ((rex & 0x01) == 0 ? 0 : 8)
+                base = registers[baseRegister]
+            } else {
+                displacement = Int64(bitPattern: UInt64(bitPattern: Int64(Int32(bitPattern: try readUInt32(bytes, at: &ip)))))
+            }
+        } else {
+            guard !(mod == 0 && rmLow == 5) else {
+                // This encoding is RIP-relative in 64-bit mode; intentionally not implemented.
+                throw SandboxError.unsupportedAddressingMode
+            }
+            let baseRegister = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+            base = registers[baseRegister]
+        }
+
+        if mod == 1 {
+            displacement += Int64(Int8(bitPattern: try readByte(bytes, at: &ip)))
+        } else if mod == 2 {
+            displacement += Int64(Int32(bitPattern: try readUInt32(bytes, at: &ip)))
+        }
+
+        let (scaledIndex, multiplyOverflow) = indexValue.multipliedReportingOverflow(by: UInt64(scale))
+        guard !multiplyOverflow else { throw SandboxError.effectiveAddressOverflow }
+        let (withIndex, indexOverflow) = base.addingReportingOverflow(scaledIndex)
+        guard !indexOverflow else { throw SandboxError.effectiveAddressOverflow }
+        if displacement >= 0 {
+            let (result, overflow) = withIndex.addingReportingOverflow(UInt64(displacement))
+            guard !overflow else { throw SandboxError.effectiveAddressOverflow }
+            return result
+        } else {
+            let magnitude = UInt64(-displacement)
+            let (result, underflow) = withIndex.subtractingReportingOverflow(magnitude)
+            guard !underflow else { throw SandboxError.effectiveAddressOverflow }
+            return result
         }
     }
 
