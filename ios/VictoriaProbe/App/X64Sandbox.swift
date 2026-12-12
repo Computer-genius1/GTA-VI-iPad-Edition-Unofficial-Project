@@ -32,7 +32,7 @@ struct X64Sandbox {
 
     enum SandboxError: LocalizedError {
         case emptyProgram, programTooLarge, instructionLimit, truncatedInstruction
-        case unsupportedInstruction(String), unsupportedAddressingMode, missingReturn
+        case unsupportedInstruction(String), unsupportedAddressingMode, missingReturn, callStackOverflow
         case invalidBranchTarget, stackUnderflow, stackOverflow, memoryNotMapped, effectiveAddressOverflow
 
         var errorDescription: String? {
@@ -44,6 +44,7 @@ struct X64Sandbox {
             case .unsupportedInstruction(let detail): return "Unsupported x86-64 instruction: \(detail)"
             case .unsupportedAddressingMode: return "This x86-64 addressing form is not implemented."
             case .missingReturn: return "The program did not reach a RET instruction."
+            case .callStackOverflow: return "The synthetic call stack reached its safety limit."
             case .invalidBranchTarget: return "A branch target is outside the synthetic program."
             case .stackUnderflow: return "The synthetic stack is empty."
             case .stackOverflow: return "The synthetic stack reached its safety limit."
@@ -56,17 +57,19 @@ struct X64Sandbox {
     static let maximumProgramBytes = 4_096
     static let maximumInstructions = 256
     static let maximumStackEntries = 256
+    static let maximumCallDepth = 64
 
     /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
-    /// short conditional/unconditional branches, PUSH/POP register, NOP and RET.
+    /// short conditional/unconditional branches, relative CALL/RET, PUSH/POP register and NOP.
     /// MOV supports register operands and bounded SIB/base/displacement memory forms.
-    /// Other memory opcodes, calls, syscalls, exceptions and PE loading are absent.
+    /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
         guard bytes.count <= maximumProgramBytes else { throw SandboxError.programTooLarge }
 
         var registers = Array(repeating: UInt64.zero, count: 16)
         var stack: [UInt64] = []
+        var callStack: [Int] = []
         var ip = 0
         var executed = 0
         var flags = Flags()
@@ -95,8 +98,27 @@ struct X64Sandbox {
             }
             if opcode == 0xC3 && rex == 0 {
                 executed += 1
+                if let returnAddress = callStack.popLast() {
+                    ip = returnAddress
+                    continue
+                }
                 return Result(registers: registers, instructionsExecuted: executed,
                               stoppedByReturn: true, flags: flags, memory: memoryState)
+            }
+
+            // CALL rel32: save the next instruction address, then enter a bounded target.
+            if opcode == 0xE8 && rex == 0 {
+                guard callStack.count < maximumCallDepth else { throw SandboxError.callStackOverflow }
+                let rawDisplacement = try readUInt32(bytes, at: &ip)
+                let displacement = Int64(Int32(bitPattern: rawDisplacement))
+                let target64 = Int64(ip) + displacement
+                guard target64 >= 0 && target64 < Int64(bytes.count) else {
+                    throw SandboxError.invalidBranchTarget
+                }
+                callStack.append(ip)
+                ip = Int(target64)
+                executed += 1
+                continue
             }
 
             // PUSH/POP register (including R8-R15 via REX.B).
