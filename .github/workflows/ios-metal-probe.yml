@@ -1,0 +1,30 @@
+name: iPad Metal probe build
+
+on:
+  push:
+    paths:
+      - 'ios/VictoriaProbe/**'
+      - '.github/workflows/ios-metal-probe.yml'
+  pull_request:
+    paths:
+      - 'ios/VictoriaProbe/**'
+      - '.github/workflows/ios-metal-probe.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios-simulator:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Build iPad app for simulator
+        run: |
+          xcodebuild \
+            -project ios/VictoriaProbe/VictoriaProbe.xcodeproj \
+            -scheme VictoriaProbe \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build
