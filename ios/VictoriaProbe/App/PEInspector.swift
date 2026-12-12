@@ -74,6 +74,33 @@ struct PEInspectionReport: Sendable {
     var formattedSize: String {
         ByteCountFormatter.string(fromByteCount: Int64(fileSize), countStyle: .file)
     }
+
+    var manifestJSON: String {
+        let payload: [String: Any] = [
+            "format": "Victoria PE Import Inventory",
+            "schemaVersion": 1,
+            "fileName": fileName,
+            "fileSize": fileSize,
+            "sha256": sha256,
+            "architecture": architecture,
+            "machine": machine,
+            "subsystem": subsystem,
+            "imports": importLibraries.map { library in
+                [
+                    "module": library.module,
+                    "symbols": library.symbols
+                ] as [String: Any]
+            }
+        ]
+        guard let data = try? JSONSerialization.data(
+            withJSONObject: payload,
+            options: [.prettyPrinted, .sortedKeys]
+        ), let json = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return json
+    }
+
 }
 
 enum PEInspector {
