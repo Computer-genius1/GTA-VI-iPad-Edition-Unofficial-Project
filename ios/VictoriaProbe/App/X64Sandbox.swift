@@ -174,7 +174,8 @@ struct X64Sandbox {
             ], .rbx, 42)
         ]
 
-        return cases.map { name, bytes, register, expected in
+        return cases.map { item in
+            let (name, bytes, register, expected) = item
             do {
                 let result = try execute(bytes)
                 let actual = result[register]
