@@ -23,3 +23,10 @@ This is not an Xbox executable loader, x86-64 emulator, Xbox API implementation,
 ## Build in CI
 
 The `iPad Metal probe build` GitHub Actions workflow builds the app for the generic iOS Simulator destination without code signing. A simulator build does not produce an installable device IPA and does not replace testing on physical iPad hardware.
+
+
+## Local Scarlett executable inspection
+
+The probe includes a read-only PE32+ inspector. On iPad, choose **Select executable** and select your authorized `game_scarlett_master.exe` copy in Files. The app computes the SHA-256 and displays the PE machine/architecture, subsystem, section names, import-module names, and selected directory flags. It processes the file locally using the document picker's security-scoped access; it does not upload, execute, patch, unpack, or decrypt it.
+
+The app currently targets iPadOS 17 or later. The repository's GitHub Actions workflow builds both the iOS Simulator app and an unsigned iOS device app bundle. A signing identity is still required to install it on a physical iPad.
