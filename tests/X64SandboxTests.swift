@@ -25,6 +25,14 @@ enum X64SandboxTests {
             if case X64Sandbox.SandboxError.missingReturn = error { return true }
             return false
         }
+        expectFailure("stack underflow", bytes: [0x58, 0xC3]) { error in
+            if case X64Sandbox.SandboxError.stackUnderflow = error { return true }
+            return false
+        }
+        expectFailure("out-of-range branch", bytes: [0xEB, 0x7F, 0xC3]) { error in
+            if case X64Sandbox.SandboxError.invalidBranchTarget = error { return true }
+            return false
+        }
         expectFailure("program-size limit", bytes: Array(repeating: 0x90, count: X64Sandbox.maximumProgramBytes + 1)) { error in
             if case X64Sandbox.SandboxError.programTooLarge = error { return true }
             return false
