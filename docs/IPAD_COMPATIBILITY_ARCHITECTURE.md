@@ -14,7 +14,7 @@ Investigate whether an authorized, unencrypted Xbox Scarlett-targeted x86-64 exe
 | Graphics Translation | Translate Xbox D3D12.X commands, resources and shaders toward Metal | Not started |
 | Memory/Streaming | Model allocation, texture layouts, storage queues and fences | Not started |
 | Audio/Input | Bridge supported audio and controller/touch input | Not started |
-| iPad Host App | Native app lifecycle, file import, diagnostics and Metal device checks | Metal probe scaffold implemented; physical-device validation pending |
+| iPad Host App | Native app lifecycle, file import, diagnostics and Metal device checks | Metal probe plus local read-only PE import/inspection scaffold implemented; physical-device validation pending |
 
 ## Platform reality
 
@@ -47,8 +47,9 @@ The native probe is a first independent milestone only. It does not run the supp
 - [x] Add a runtime Metal shader, render pipeline, and full-screen triangle.
 - [x] Add runtime GPU capability and memory-limit diagnostics.
 - [x] Add GitHub Actions to compile the app for the iOS Simulator.
-- [x] Confirm a successful simulator build in CI (Xcode 16.4; iOS Simulator target).
-- [ ] Run the probe on physical M4 iPad Pro hardware and record the results (requires device access).
+- [x] Confirm successful simulator and unsigned iOS device-target builds in CI (Xcode 16.4).
+- [x] Add in-app document-picker import and local SHA-256 / PE32+ header / section / import inspection for an authorized executable.
+- [ ] Install and run the unsigned device build on physical M4 iPad Pro hardware (requires signing and device access).
 - [ ] Document iPadOS execution, signing, JIT and sandbox constraints.
 - [ ] Determine a legally and technically viable CPU execution strategy.
 
