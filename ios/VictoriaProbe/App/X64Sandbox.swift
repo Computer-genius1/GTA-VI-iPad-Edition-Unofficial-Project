@@ -25,6 +25,7 @@ struct X64Sandbox {
         let instructionsExecuted: Int
         let stoppedByReturn: Bool
         let flags: Flags
+        let memory: X64VirtualMemory?
         var zeroFlag: Bool { flags.zero }
         subscript(_ register: Register) -> UInt64 { registers[register.rawValue] }
     }
@@ -32,7 +33,7 @@ struct X64Sandbox {
     enum SandboxError: LocalizedError {
         case emptyProgram, programTooLarge, instructionLimit, truncatedInstruction
         case unsupportedInstruction(String), unsupportedAddressingMode, missingReturn
-        case invalidBranchTarget, stackUnderflow, stackOverflow
+        case invalidBranchTarget, stackUnderflow, stackOverflow, memoryNotMapped
 
         var errorDescription: String? {
             switch self {
@@ -46,6 +47,7 @@ struct X64Sandbox {
             case .invalidBranchTarget: return "A branch target is outside the synthetic program."
             case .stackUnderflow: return "The synthetic stack is empty."
             case .stackOverflow: return "The synthetic stack reached its safety limit."
+            case .memoryNotMapped: return "This instruction requires a mapped synthetic memory region."
             }
         }
     }
@@ -58,7 +60,7 @@ struct X64Sandbox {
     /// short conditional/unconditional branches, PUSH/POP register, NOP and RET.
     /// The stack is isolated interpreter storage. General memory operands,
     /// calls, syscalls, exceptions and PE loading are absent.
-    static func execute(_ bytes: [UInt8]) throws -> Result {
+    static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
         guard bytes.count <= maximumProgramBytes else { throw SandboxError.programTooLarge }
 
@@ -67,6 +69,7 @@ struct X64Sandbox {
         var ip = 0
         var executed = 0
         var flags = Flags()
+        var memoryState = memory
 
         func updateStackPointer() {
             registers[Register.rsp.rawValue] = UInt64(maximumStackEntries - stack.count) * 8
@@ -92,7 +95,7 @@ struct X64Sandbox {
             if opcode == 0xC3 && rex == 0 {
                 executed += 1
                 return Result(registers: registers, instructionsExecuted: executed,
-                              stoppedByReturn: true, flags: flags)
+                              stoppedByReturn: true, flags: flags, memory: memoryState)
             }
 
             // PUSH/POP register (including R8-R15 via REX.B).
@@ -192,9 +195,27 @@ struct X64Sandbox {
             }
 
             let modRM = try readByte(bytes, at: &ip)
-            guard (modRM >> 6) == 0b11 else { throw SandboxError.unsupportedAddressingMode }
+            let mode = modRM >> 6
             let reg = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
-            let rm = Int(modRM & 7) + ((rex & 0x01) == 0 ? 0 : 8)
+            let rmLow = Int(modRM & 7)
+            let rm = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+
+            // MOV supports register operands or a simple base-register memory operand.
+            // SIB, displacement, RIP-relative and other addressing forms remain rejected.
+            if mode == 0 && (opcode == 0x89 || opcode == 0x8B) {
+                guard rmLow != 4 && rmLow != 5 else { throw SandboxError.unsupportedAddressingMode }
+                guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                let address = registers[rm]
+                if opcode == 0x89 {
+                    try mapped.writeUInt64(registers[reg], at: address)
+                } else {
+                    registers[reg] = try mapped.readUInt64(at: address)
+                }
+                memoryState = mapped
+                executed += 1
+                continue
+            }
+            guard mode == 0b11 else { throw SandboxError.unsupportedAddressingMode }
             let left = registers[rm]
             let right = registers[reg]
 
