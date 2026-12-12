@@ -197,6 +197,11 @@ enum X64SandboxTests {
             if case X64Sandbox.SandboxError.truncatedInstruction = error { return true }
             return false
         }
+        expectFailure("RIP-relative address underflow", bytes: [0x48,0x8B,0x05,0xF8,0xFF,0xFF,0xFF,0xC3],
+                      memory: try! X64VirtualMemory(baseAddress: 0, size: 16)) { error in
+            if case X64Sandbox.SandboxError.effectiveAddressOverflow = error { return true }
+            return false
+        }
         expectFailure("out-of-range branch", bytes: [0xEB, 0x7F, 0xC3]) { error in
             if case X64Sandbox.SandboxError.invalidBranchTarget = error { return true }
             return false
@@ -262,6 +267,30 @@ enum X64SandboxTests {
             0xC3
         ])
         require(lea32[.rax] == 0x12008, "32-bit LEA did not zero-extend its result")
+
+        // RIP-relative MOV resolves against the synthetic code base and next IP.
+        var ripMemory = try! X64VirtualMemory(baseAddress: 0x40010, size: 16)
+        try! ripMemory.writeUInt64(0x1122334455667788, at: 0x40010)
+        let ripRelative = try! X64Sandbox.execute(
+            [0x48,0x8B,0x05,0x09,0,0,0,0xC3],
+            memory: ripMemory,
+            programBaseAddress: 0x40000
+        )
+        require(ripRelative[.rax] == 0x1122334455667788, "RIP-relative MOV loaded from the wrong address")
+
+        // A negative RIP displacement is also relative to the end of the instruction.
+        let ripNegative = try! X64Sandbox.execute(
+            [0x48,0x8B,0x05,0xF9,0xFF,0xFF,0xFF,0xC3],
+            memory: ripMemory,
+            programBaseAddress: 0x40010
+        )
+        require(ripNegative[.rax] == 0x1122334455667788, "Negative RIP-relative MOV failed")
+
+        let ripLEA = try! X64Sandbox.execute(
+            [0x48,0x8D,0x05,0x09,0,0,0,0xC3],
+            programBaseAddress: 0x40000
+        )
+        require(ripLEA[.rax] == 0x40010, "RIP-relative LEA calculated the wrong address")
 
         // Base + 32-bit displacement form: [RBX + 16].
         let disp32Program: [UInt8] = [
