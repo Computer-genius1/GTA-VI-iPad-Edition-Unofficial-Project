@@ -68,6 +68,37 @@ enum X64SandboxTests {
             return false
         }
 
+        // Bounded synthetic virtual memory: byte access and little-endian words.
+        var memory = try! X64VirtualMemory(baseAddress: 0x2000, size: 64)
+        try! memory.write([0x11, 0x22, 0x33, 0x44], at: 0x2004)
+        require(try! memory.read(at: 0x2004, count: 4) == [0x11, 0x22, 0x33, 0x44],
+                "Virtual-memory byte round-trip failed")
+        try! memory.writeUInt64(0x8877665544332211, at: 0x2010)
+        require(try! memory.readUInt64(at: 0x2010) == 0x8877665544332211,
+                "Virtual-memory UInt64 round-trip failed")
+        require(try! memory.read(at: 0x2000, count: 4) == [0, 0, 0, 0],
+                "Virtual memory was not zero-initialized")
+
+        expectMemoryFailure("read before region", matching: .addressOutOfRange) {
+            _ = try memory.read(at: 0x1FFF, count: 1)
+        }
+        expectMemoryFailure("read beyond region", matching: .addressOutOfRange) {
+            _ = try memory.read(at: 0x203F, count: 2)
+        }
+        expectMemoryFailure("negative read length", matching: .addressOutOfRange) {
+            _ = try memory.read(at: 0x2000, count: -1)
+        }
+        expectMemoryFailure("zero-sized region", matching: .invalidSize) {
+            _ = try X64VirtualMemory(size: 0)
+        }
+        expectMemoryFailure("oversized region", matching: .regionTooLarge) {
+            _ = try X64VirtualMemory(size: X64VirtualMemory.maximumRegionBytes + 1)
+        }
+        var readOnly = try! X64VirtualMemory(baseAddress: 0x3000, size: 16, access: .readOnly)
+        expectMemoryFailure("write to read-only region", matching: .writeDenied) {
+            try readOnly.write([1], at: 0x3000)
+        }
+
         print("All x86-64 sandbox tests passed.")
     }
 
@@ -84,6 +115,32 @@ enum X64SandboxTests {
             print("PASS: \(name)")
         } catch {
             fatalError("FAIL: \(name) returned non-sandbox error: \(error)")
+        }
+    }
+
+
+    private static func expectMemoryFailure(
+        _ name: String,
+        matching expected: X64VirtualMemory.MemoryError,
+        operation: () throws -> Void
+    ) {
+        do {
+            try operation()
+            fatalError("FAIL: \(name) unexpectedly succeeded")
+        } catch let error as X64VirtualMemory.MemoryError {
+            let matches: Bool
+            switch (expected, error) {
+            case (.invalidSize, .invalidSize),
+                 (.regionTooLarge, .regionTooLarge),
+                 (.addressOutOfRange, .addressOutOfRange),
+                 (.writeDenied, .writeDenied):
+                matches = true
+            default: matches = false
+            }
+            require(matches, "FAIL: \(name) returned unexpected error: \(error)")
+            print("PASS: \(name)")
+        } catch {
+            fatalError("FAIL: \(name) returned non-memory error: \(error)")
         }
     }
 
