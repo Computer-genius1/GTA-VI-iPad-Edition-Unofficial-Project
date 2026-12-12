@@ -19,6 +19,10 @@ struct PEInspectionReport: Sendable {
     let hasCLRHeader: Bool
     let hasResourceDirectory: Bool
 
+    var matchesRecordedReferenceHash: Bool {
+        sha256.caseInsensitiveCompare(PEInspector.recordedReferenceSHA256) == .orderedSame
+    }
+
     var importGroups: [PEImportGroup] {
         var grouped: [String: [String]] = [:]
         for module in importedModules {
@@ -64,6 +68,10 @@ struct PEInspectionReport: Sendable {
 }
 
 enum PEInspector {
+    // Previously published in the project README; the app compares against it
+    // but does not treat a hash match as proof of provenance or authenticity.
+    static let recordedReferenceSHA256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+
     static func inspect(url: URL) throws -> PEInspectionReport {
         let accessed = url.startAccessingSecurityScopedResource()
         defer {
