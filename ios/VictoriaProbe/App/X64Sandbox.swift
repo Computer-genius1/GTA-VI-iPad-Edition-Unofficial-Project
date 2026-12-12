@@ -184,6 +184,35 @@ struct X64Sandbox {
                 continue
             }
 
+            // MOV r/m32 or r/m64, imm32 (C7 /0); 64-bit form sign-extends.
+            if opcode == 0xC7 {
+                let modRM = try readByte(bytes, at: &ip)
+                guard ((modRM >> 3) & 7) == 0 else {
+                    throw SandboxError.unsupportedInstruction("C7 group operation")
+                }
+                let mode = modRM >> 6
+                let rmLow = Int(modRM & 7)
+                let destination = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                let rawImmediate = try readUInt32(bytes, at: &ip)
+                if mode == 0b11 {
+                    registers[destination] = (rex & 0x08) != 0
+                        ? UInt64(bitPattern: Int64(Int32(bitPattern: rawImmediate)))
+                        : UInt64(rawImmediate)
+                } else {
+                    guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                    let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                       rmLow: rmLow, rex: rex, registers: registers)
+                    if (rex & 0x08) != 0 {
+                        try mapped.writeUInt64(UInt64(bitPattern: Int64(Int32(bitPattern: rawImmediate))), at: address)
+                    } else {
+                        try mapped.writeUInt32(rawImmediate, at: address)
+                    }
+                    memoryState = mapped
+                }
+                executed += 1
+                continue
+            }
+
             // Group-1 immediate arithmetic: ADD/SUB/XOR/CMP r/m64, imm32/imm8.
             if (opcode == 0x81 || opcode == 0x83) && (rex & 0x08) != 0 {
                 let modRM = try readByte(bytes, at: &ip)
