@@ -163,6 +163,12 @@ struct ContentView: View {
             diagnosticRow("Sections", value: "\(result.sectionNames.count)")
             diagnosticRow("CLR/.NET header", value: result.hasCLRHeader ? "Present" : "Not present")
             diagnosticRow("Resource directory", value: result.hasResourceDirectory ? "Present" : "Not present")
+            diagnosticRow("Recorded hash check", value: result.matchesRecordedReferenceHash ? "Matches" : "Different")
+
+            Text("The comparison uses the SHA-256 previously published in this repository. A match checks file identity against that recorded value; it does not prove who created the file or that it is an authentic game build.")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.55))
+                .fixedSize(horizontal: false, vertical: true)
 
             if !result.sectionNames.isEmpty {
                 Text("SECTIONS")
