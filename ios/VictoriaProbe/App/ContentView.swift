@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     private let report = GPUReport.current
+    private let x64SelfTests = X64Sandbox.runSelfTests()
     @State private var isImportingExecutable = false
     @State private var isInspectingExecutable = false
     @State private var executableReport: PEInspectionReport?
@@ -51,6 +52,37 @@ struct ContentView: View {
                         diagnosticRow("Apple GPU family 9", value: report.apple9 ? "Supported" : "Not reported")
                         diagnosticRow("Maximum buffer", value: report.maxBuffer)
                         diagnosticRow("Recommended working set", value: report.workingSet)
+                    }
+                    .padding(18)
+                    .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("X86-64 CPU PROTOTYPE")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .tracking(2)
+                            .foregroundStyle(.cyan)
+
+                        Text("Interpreter-only sandbox using original synthetic instruction bytes. No executable file is loaded and no JIT or generated machine code is used.")
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.68))
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        diagnosticRow("Self-tests passed", value: "\(x64SelfTests.filter(\\.passed).count) / \(x64SelfTests.count)")
+                        ForEach(x64SelfTests) { test in
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack {
+                                    Text(test.name)
+                                        .foregroundStyle(.white)
+                                    Spacer()
+                                    Image(systemName: test.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                                        .foregroundStyle(test.passed ? .green : .orange)
+                                }
+                                Text(test.detail)
+                                    .font(.caption2.monospaced())
+                                    .foregroundStyle(.white.opacity(0.62))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                     }
                     .padding(18)
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
