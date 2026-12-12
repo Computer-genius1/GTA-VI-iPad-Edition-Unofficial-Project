@@ -184,6 +184,50 @@ struct X64Sandbox {
                 continue
             }
 
+            // Group-2 immediate/count-one shifts on register operands: SHL, SHR, SAR.
+            if opcode == 0xC1 || opcode == 0xD1 {
+                let modRM = try readByte(bytes, at: &ip)
+                guard (modRM >> 6) == 0b11 else { throw SandboxError.unsupportedAddressingMode }
+                let operation = (modRM >> 3) & 7
+                guard operation == 4 || operation == 5 || operation == 7 else {
+                    throw SandboxError.unsupportedInstruction("group-2 shift operation \(operation)")
+                }
+                let destination = Int(modRM & 7) + ((rex & 0x01) == 0 ? 0 : 8)
+                let width64 = (rex & 0x08) != 0
+                let width = width64 ? 64 : 32
+                let mask = width64 ? 0x3F : 0x1F
+                let count = Int((opcode == 0xD1 ? 1 : try readByte(bytes, at: &ip)) & UInt8(mask))
+                if count > 0 {
+                    let original = width64 ? registers[destination] : UInt64(UInt32(truncatingIfNeeded: registers[destination]))
+                    let value: UInt64
+                    let carry: Bool
+                    switch operation {
+                    case 4: // SHL
+                        carry = ((original >> (width - count)) & 1) != 0
+                        value = width64 ? (original << count) : UInt64(UInt32(truncatingIfNeeded: UInt32(truncatingIfNeeded: original) << count))
+                        flags.overflow = count == 1 ? (((value >> (width - 1)) & 1) != (carry ? 1 : 0)) : false
+                    case 5: // SHR
+                        carry = ((original >> (count - 1)) & 1) != 0
+                        value = original >> count
+                        flags.overflow = count == 1 ? ((original >> (width - 1)) & 1) != 0 : false
+                    default: // SAR
+                        carry = ((original >> (count - 1)) & 1) != 0
+                        if width64 {
+                            value = UInt64(bitPattern: Int64(bitPattern: original) >> count)
+                        } else {
+                            value = UInt64(UInt32(bitPattern: Int32(bitPattern: UInt32(truncatingIfNeeded: original)) >> count))
+                        }
+                        flags.overflow = count == 1 ? false : false
+                    }
+                    registers[destination] = width64 ? value : UInt64(UInt32(truncatingIfNeeded: value))
+                    flags.carry = carry
+                    flags.zero = value == 0
+                    flags.sign = ((value >> (width - 1)) & 1) != 0
+                }
+                executed += 1
+                continue
+            }
+
             // MOV r/m32 or r/m64, imm32 (C7 /0); 64-bit form sign-extends.
             if opcode == 0xC7 {
                 let modRM = try readByte(bytes, at: &ip)
