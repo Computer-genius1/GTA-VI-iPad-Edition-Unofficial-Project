@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-struct PEInspectionReport {
+struct PEInspectionReport: Sendable {
     let fileName: String
     let fileSize: Int
     let sha256: String
