@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - 'ios/VictoriaProbe/**'
+      - 'tests/X64SandboxTests.swift'
       - '.github/workflows/ios-metal-probe.yml'
   workflow_dispatch:
 
