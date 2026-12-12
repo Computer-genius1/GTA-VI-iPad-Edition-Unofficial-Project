@@ -9,7 +9,7 @@ Investigate whether an authorized, unencrypted Xbox Scarlett-targeted x86-64 exe
 | Component | Responsibility | Initial status |
 |---|---|---|
 | Binary Inspector | Read PE headers, sections, import modules and symbols, relocations, TLS and metadata | Read-only PE32+ header/section/import-symbol inspector; synthetic tests cover the separate Python tool, while Swift parser test coverage remains pending |
-| Executable Runtime | Map and execute compatible x86-64 code | Experimental bounded interpreter for selected synthetic instructions, arithmetic flags, short conditional branches and isolated stack operations; bounded synthetic memory region is wired to a narrow base-register MOV load/store addressing form |
+| Executable Runtime | Map and execute compatible x86-64 code | Experimental bounded interpreter for selected synthetic instructions, arithmetic flags, short conditional branches, relative CALL/RET with a 64-entry return stack, and isolated PUSH/POP; synthetic memory is wired to bounded MOV base/SIB/displacement addressing forms |
 | Xbox API Compatibility | Implement only documented/observed platform interfaces | Not started |
 | Graphics Translation | Translate Xbox D3D12.X commands, resources and shaders toward Metal | Not started |
 | Memory/Streaming | Model allocation, texture layouts, storage queues and fences | Not started |
@@ -22,7 +22,7 @@ An Xbox Scarlett PE executable is not an iPad application. The CPU architecture 
 
 Apple's Metal API provides the native GPU rendering and compute foundation. The app should query actual GPU capabilities at runtime and select appropriate rendering paths instead of assuming every iPad supports the same features. The current probe checks Metal 3, Metal 4 (on iPadOS 26+), and Apple GPU family 9 support.
 
-The native probe is a first independent milestone only. Its bounded x86-64 interpreter demonstrates a limited set of operations on synthetic byte sequences, including arithmetic flags and an isolated stack. A fixed-size memory helper supports checked byte/word reads and writes with read-only/read-write modes; the interpreter can use it for a narrow `[base-register]` MOV load/store form. SIB, displacement and RIP-relative addressing remain unsupported. None of this is real program execution. It does not run the supplied executable or establish that the Xbox graphics pipeline can be translated.
+The native probe is a first independent milestone only. Its bounded x86-64 interpreter demonstrates a limited set of operations on synthetic byte sequences, including arithmetic flags, a bounded data stack, and nested relative CALL/RET using a separate 64-entry return-address stack. A fixed-size memory helper supports checked byte/word reads and writes with read-only/read-write modes; MOV load/store supports base-register, SIB base/index/scale, and signed 8-bit/32-bit displacement forms. RIP-relative addressing and other unimplemented forms remain unsupported. None of this is real program execution. It does not run the supplied executable or establish that the Xbox graphics pipeline can be translated.
 
 ## Development principles
 
