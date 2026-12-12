@@ -96,6 +96,28 @@ enum X64SandboxTests {
         require(try! movImmediateMemoryResult.memory!.readUInt64(at: 0x12000) == UInt64.max,
                 "C7 memory immediate did not write the sign-extended value")
 
+        // OR, AND, TEST and immediate bitwise operations.
+        let bitwiseProgram = try! X64Sandbox.execute([
+            0x48,0xB8,0x0F,0,0,0,0,0,0,0,
+            0x48,0xBB,0x03,0,0,0,0,0,0,0,
+            0x48,0x09,0xD8,       // OR RAX, RBX -> 15
+            0x48,0x21,0xD8,       // AND RAX, RBX -> 3
+            0x48,0x85,0xD8,       // TEST RAX, RBX -> ZF clear
+            0x48,0x83,0xE8,0x03,  // SUB RAX, 3 -> 0
+            0x48,0x83,0xC8,0x04,  // OR RAX, 4 -> 4
+            0x48,0x83,0xE0,0x06,  // AND RAX, 6 -> 4
+            0xC3
+        ])
+        require(bitwiseProgram[.rax] == 4 && !bitwiseProgram.zeroFlag,
+                "Register/immediate bitwise operations failed")
+
+        let testZero = try! X64Sandbox.execute([
+            0x48,0xB8,1,0,0,0,0,0,0,0,
+            0x48,0xBB,2,0,0,0,0,0,0,0,
+            0x48,0x85,0xD8,0xC3
+        ])
+        require(testZero.zeroFlag, "TEST did not set ZF when the bitwise result was zero")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
