@@ -1,8 +1,13 @@
 import SwiftUI
 import Metal
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     private let report = GPUReport.current
+    @State private var isImportingExecutable = false
+    @State private var isInspectingExecutable = false
+    @State private var executableReport: PEInspectionReport?
+    @State private var inspectionError: String?
 
     var body: some View {
         ZStack {
@@ -18,13 +23,13 @@ struct ContentView: View {
                         Text("Metal Compatibility Probe")
                             .font(.system(size: 30, weight: .bold, design: .rounded))
                             .foregroundStyle(.white)
-                        Text("A native graphics diagnostic for the iPad compatibility research project.")
+                        Text("Native iPad graphics diagnostics and read-only Scarlett executable inspection.")
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.68))
                     }
 
                     MetalCanvas()
-                        .frame(height: 270)
+                        .frame(height: 230)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         .overlay(alignment: .bottomLeading) {
                             Text("LIVE METAL RENDER")
@@ -50,7 +55,57 @@ struct ContentView: View {
                     .padding(18)
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
 
-                    Text("This app tests native Metal rendering and reports device capabilities. It does not load or execute the supplied Xbox executable.")
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("SCARLETT EXECUTABLE")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .tracking(2)
+                            .foregroundStyle(.cyan)
+
+                        Text("Select your authorized game_scarlett_master.exe copy to inspect its PE32+ headers, imports and SHA-256 locally. The file is not uploaded, launched, modified or decrypted.")
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.68))
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Button {
+                            isImportingExecutable = true
+                        } label: {
+                            HStack {
+                                Image(systemName: "doc.badge.magnifyingglass")
+                                Text("Select executable")
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                            }
+                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(14)
+                            .background(.cyan.opacity(0.18), in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .disabled(isInspectingExecutable)
+
+                        if isInspectingExecutable {
+                            HStack(spacing: 10) {
+                                ProgressView().tint(.cyan)
+                                Text("Inspecting file locally…")
+                                    .font(.footnote)
+                                    .foregroundStyle(.white.opacity(0.7))
+                            }
+                        }
+
+                        if let error = inspectionError {
+                            Text(error)
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        if let executableReport {
+                            executableCard(executableReport)
+                        }
+                    }
+                    .padding(18)
+                    .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
+
+                    Text("This prototype tests native Metal rendering and performs static PE metadata inspection only. It does not execute Xbox code or provide a playable GTA VI port.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
@@ -61,6 +116,84 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .fileImporter(
+            isPresented: $isImportingExecutable,
+            allowedContentTypes: [.item],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                inspect(url)
+            case .failure(let error):
+                inspectionError = error.localizedDescription
+            }
+        }
+    }
+
+    private func inspect(_ url: URL) {
+        isInspectingExecutable = true
+        inspectionError = nil
+        executableReport = nil
+
+        Task {
+            do {
+                let result = try await Task.detached(priority: .userInitiated) {
+                    try PEInspector.inspect(url: url)
+                }.value
+                executableReport = result
+            } catch {
+                inspectionError = error.localizedDescription
+            }
+            isInspectingExecutable = false
+        }
+    }
+
+    private func executableCard(_ result: PEInspectionReport) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(result.fileName)
+                .font(.system(.headline, design: .rounded))
+                .foregroundStyle(.white)
+                .textSelection(.enabled)
+            diagnosticRow("File size", value: result.formattedSize)
+            diagnosticRow("Format", value: "PE32+")
+            diagnosticRow("Architecture", value: result.architecture)
+            diagnosticRow("Machine", value: result.machine)
+            diagnosticRow("Subsystem", value: result.subsystem)
+            diagnosticRow("Sections", value: "\(result.sectionNames.count)")
+            diagnosticRow("CLR/.NET header", value: result.hasCLRHeader ? "Present" : "Not present")
+            diagnosticRow("Resource directory", value: result.hasResourceDirectory ? "Present" : "Not present")
+
+            if !result.sectionNames.isEmpty {
+                Text("SECTIONS")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.cyan)
+                Text(result.sectionNames.joined(separator: " · "))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .textSelection(.enabled)
+            }
+
+            if !result.importedModules.isEmpty {
+                Text("IMPORTED MODULES")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.cyan)
+                Text(result.importedModules.joined(separator: "\n"))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .textSelection(.enabled)
+            }
+
+            Text("SHA-256")
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundStyle(.cyan)
+            Text(result.sha256)
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.75))
+                .textSelection(.enabled)
+        }
+        .padding(14)
+        .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func diagnosticRow(_ title: String, value: String) -> some View {
@@ -72,6 +205,7 @@ struct ContentView: View {
                 .font(.system(.subheadline, design: .monospaced))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.trailing)
+                .textSelection(.enabled)
         }
         .font(.subheadline)
     }
