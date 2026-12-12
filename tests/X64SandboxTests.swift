@@ -16,6 +16,22 @@ enum X64SandboxTests {
         require(immediateSub.zeroFlag, "Immediate SUB did not set ZF")
         require(!immediateSub.flags.carry, "Immediate SUB reported an incorrect borrow")
 
+        // CALL rel32 enters a function; RET resumes after CALL.
+        let callReturn = try! X64Sandbox.execute([
+            0x48,0xB8,1,0,0,0,0,0,0,0,
+            0xE8,0x01,0x00,0x00,0x00,0xC3,
+            0x48,0x83,0xC0,0x02,0xC3
+        ])
+        require(callReturn[.rax] == 3, "CALL/RET did not return to the caller")
+
+        // Nested calls must unwind in last-in, first-out order.
+        let nestedCalls = try! X64Sandbox.execute([
+            0xE8,0x06,0x00,0x00,0x00,0xC3,
+            0xE8,0x05,0x00,0x00,0x00,0xC3,
+            0x48,0xB8,0x2A,0,0,0,0,0,0,0,0xC3
+        ])
+        require(nestedCalls[.rax] == 42, "Nested CALL/RET sequence failed")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
@@ -53,6 +69,18 @@ enum X64SandboxTests {
         }
         expectFailure("stack underflow", bytes: [0x58, 0xC3]) { error in
             if case X64Sandbox.SandboxError.stackUnderflow = error { return true }
+            return false
+        }
+        expectFailure("truncated CALL", bytes: [0xE8,0x01,0x00]) { error in
+            if case X64Sandbox.SandboxError.truncatedInstruction = error { return true }
+            return false
+        }
+        expectFailure("out-of-range CALL", bytes: [0xE8,0x7F,0x00,0x00,0x00,0xC3]) { error in
+            if case X64Sandbox.SandboxError.invalidBranchTarget = error { return true }
+            return false
+        }
+        expectFailure("call-depth limit", bytes: [0xE8,0xFB,0xFF,0xFF,0xFF]) { error in
+            if case X64Sandbox.SandboxError.callStackOverflow = error { return true }
             return false
         }
         expectFailure("out-of-range branch", bytes: [0xEB, 0x7F, 0xC3]) { error in
