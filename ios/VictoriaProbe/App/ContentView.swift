@@ -42,7 +42,7 @@ struct ContentView: View {
 
                         diagnosticRow("GPU device", value: report.deviceName)
                         diagnosticRow("Metal 3", value: report.metal3 ? "Supported" : "Not reported")
-                        diagnosticRow("Metal 4", value: report.metal4 ? "Supported" : "Not reported")
+                        diagnosticRow("Metal 4", value: report.metal4Status)
                         diagnosticRow("Apple GPU family 9", value: report.apple9 ? "Supported" : "Not reported")
                         diagnosticRow("Maximum buffer", value: report.maxBuffer)
                         diagnosticRow("Recommended working set", value: report.workingSet)
@@ -80,7 +80,7 @@ struct ContentView: View {
 private struct GPUReport {
     let deviceName: String
     let metal3: Bool
-    let metal4: Bool
+    let metal4Status: String
     let apple9: Bool
     let maxBuffer: String
     let workingSet: String
@@ -89,22 +89,15 @@ private struct GPUReport {
         guard let device = MTLCreateSystemDefaultDevice() else {
             return GPUReport(
                 deviceName: "No Metal device available",
-                metal3: false, metal4: false, apple9: false,
+                metal3: false, metal4Status: "Unavailable", apple9: false,
                 maxBuffer: "Unavailable", workingSet: "Unavailable"
             )
-        }
-
-        let metal4: Bool
-        if #available(iOS 26.0, *) {
-            metal4 = device.supportsFamily(.metal4)
-        } else {
-            metal4 = false
         }
 
         return GPUReport(
             deviceName: device.name,
             metal3: device.supportsFamily(.metal3),
-            metal4: metal4,
+            metal4Status: "Requires an iOS 26 SDK query",
             apple9: device.supportsFamily(.apple9),
             maxBuffer: ByteCountFormatter.string(fromByteCount: Int64(device.maxBufferLength), countStyle: .memory),
             workingSet: ByteCountFormatter.string(fromByteCount: Int64(device.recommendedMaxWorkingSetSize), countStyle: .memory)
