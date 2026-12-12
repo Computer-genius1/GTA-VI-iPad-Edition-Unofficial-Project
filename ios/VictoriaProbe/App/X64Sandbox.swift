@@ -61,7 +61,7 @@ struct X64Sandbox {
 
     /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
     /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register and NOP.
-    /// MOV supports register operands and bounded SIB/base/displacement memory forms.
+    /// MOV supports 32-bit and 64-bit register operands plus bounded SIB/base/displacement memory forms.
     /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
@@ -227,9 +227,10 @@ struct X64Sandbox {
                 continue
             }
 
-            guard (opcode == 0x89 || opcode == 0x8B || opcode == 0x01 ||
-                   opcode == 0x29 || opcode == 0x31 || opcode == 0x39 ||
-                   opcode == 0x3B), (rex & 0x08) != 0 else {
+            let isMove = opcode == 0x89 || opcode == 0x8B
+            let isArithmetic = opcode == 0x01 || opcode == 0x29 || opcode == 0x31 ||
+                               opcode == 0x39 || opcode == 0x3B
+            guard isMove || (isArithmetic && (rex & 0x08) != 0) else {
                 throw SandboxError.unsupportedInstruction(String(format: "0x%02X at byte %d", opcode, start))
             }
 
@@ -245,9 +246,17 @@ struct X64Sandbox {
                 let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                    rmLow: rmLow, rex: rex, registers: registers)
                 if opcode == 0x89 {
-                    try mapped.writeUInt64(registers[reg], at: address)
+                    if (rex & 0x08) != 0 {
+                        try mapped.writeUInt64(registers[reg], at: address)
+                    } else {
+                        try mapped.writeUInt32(UInt32(truncatingIfNeeded: registers[reg]), at: address)
+                    }
                 } else {
-                    registers[reg] = try mapped.readUInt64(at: address)
+                    if (rex & 0x08) != 0 {
+                        registers[reg] = try mapped.readUInt64(at: address)
+                    } else {
+                        registers[reg] = UInt64(try mapped.readUInt32(at: address))
+                    }
                 }
                 memoryState = mapped
                 executed += 1
@@ -258,8 +267,10 @@ struct X64Sandbox {
             let right = registers[reg]
 
             switch opcode {
-            case 0x89: registers[rm] = right
-            case 0x8B: registers[reg] = left
+            case 0x89:
+                registers[rm] = (rex & 0x08) != 0 ? right : UInt64(UInt32(truncatingIfNeeded: right))
+            case 0x8B:
+                registers[reg] = (rex & 0x08) != 0 ? left : UInt64(UInt32(truncatingIfNeeded: left))
             case 0x01:
                 let (value, carry) = left.addingReportingOverflow(right)
                 registers[rm] = value
@@ -461,6 +472,18 @@ struct X64VirtualMemory {
         guard access == .readWrite else { throw MemoryError.writeDenied }
         let range = try checkedRange(address: address, count: bytes.count)
         storage.replaceSubrange(range, with: bytes)
+    }
+
+    func readUInt32(at address: UInt64) throws -> UInt32 {
+        let bytes = try read(at: address, count: 4)
+        return bytes.enumerated().reduce(UInt32.zero) { value, item in
+            value | (UInt32(item.element) << (item.offset * 8))
+        }
+    }
+
+    mutating func writeUInt32(_ value: UInt32, at address: UInt64) throws {
+        let bytes = (0..<4).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }
+        try write(bytes, at: address)
     }
 
     func readUInt64(at address: UInt64) throws -> UInt64 {
