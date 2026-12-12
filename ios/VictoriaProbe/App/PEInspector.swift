@@ -295,14 +295,12 @@ enum PEInspector {
         guard offset >= 0, offset <= data.count - 8 else {
             throw InspectionError.truncatedFile
         }
-        return UInt64(data[offset])
-            | (UInt64(data[offset + 1]) << 8)
-            | (UInt64(data[offset + 2]) << 16)
-            | (UInt64(data[offset + 3]) << 24)
-            | (UInt64(data[offset + 4]) << 32)
-            | (UInt64(data[offset + 5]) << 40)
-            | (UInt64(data[offset + 6]) << 48)
-            | (UInt64(data[offset + 7]) << 56)
+        var value: UInt64 = 0
+        for index in 0..<8 {
+            let byte = UInt64(data[offset + index])
+            value |= byte << (index * 8)
+        }
+        return value
     }
 
     private static func readUInt32(_ data: Data, at offset: Int) throws -> UInt32 {
