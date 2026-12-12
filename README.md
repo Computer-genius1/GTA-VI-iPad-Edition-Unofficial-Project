@@ -16,7 +16,8 @@ The supplied file's PE headers and imports indicate an Xbox Scarlett / GDK-orien
 - [x] Record the input file's SHA-256 in the assessment.
 - [x] Document the proposed compatibility architecture.
 - [x] Add a dependency-free, read-only PE32+ inspector with synthetic unit tests and GitHub Actions CI.
-- [x] Build a native iPad Metal capability prototype (SwiftUI + MetalKit; simulator build pending).
+- [x] Build a native iPad Metal capability prototype (SwiftUI + MetalKit); simulator and unsigned device-target builds pass in CI.
+- [x] Add an on-device, read-only PE32+ inspector that imports a user-selected executable, reports its headers/imported modules, and computes SHA-256 locally.
 - [ ] Prove a viable x86-64 execution strategy under iPadOS.
 - [ ] Research Xbox runtime, graphics, memory, storage and audio interfaces.
 - [ ] Demonstrate any game execution on physical iPad hardware.
@@ -27,9 +28,9 @@ The supplied file's PE headers and imports indicate an Xbox Scarlett / GDK-orien
 
 A standard-library-only, read-only PE32+ metadata inspector is available at [`tools/inspect_pe.py`](tools/inspect_pe.py). It reports architecture, sections, data directories, imported module names, file size, and SHA-256. It does not execute or modify the input. See [tools/README.md](tools/README.md). Synthetic unit tests run through the **PE inspector tests** GitHub Actions workflow.
 
-## Native iPad Metal probe
+## Native iPad probe and executable inspection
 
-A minimal SwiftUI/MetalKit iPad app now lives in [`ios/VictoriaProbe`](ios/VictoriaProbe). It discovers the Metal device, reports supported GPU families and memory limits, compiles a small Metal shader at runtime, and draws a live full-screen triangle. It is a graphics-platform probe only; it does not load or run the Xbox executable. See [the probe guide](ios/VictoriaProbe/README.md).
+A SwiftUI/MetalKit iPad app lives in [`ios/VictoriaProbe`](ios/VictoriaProbe). It discovers the Metal device, reports supported GPU families and memory limits, compiles a small Metal shader at runtime, and draws a live full-screen triangle. It also lets the user select an authorized executable through the iPad document picker and inspect PE32+ headers, sections, imported module names, and SHA-256 locally. The selected file is not uploaded, launched, modified, or decrypted. The app does not load or execute Xbox code. See [the probe guide](ios/VictoriaProbe/README.md).
 
 ## Architecture and research notes
 
