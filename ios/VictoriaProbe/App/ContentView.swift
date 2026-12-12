@@ -200,6 +200,36 @@ struct ContentView: View {
                 }
             }
 
+            if !result.importLibraries.isEmpty {
+                diagnosticRow("Imported symbols", value: "\(result.importedSymbolCount)")
+                Text("IMPORTED FUNCTION SYMBOLS")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.cyan)
+                Text("Names are read from the PE import lookup tables. Ordinal imports are shown by ordinal; this inventory is not an implementation or compatibility guarantee.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(result.importLibraries) { library in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(library.module.uppercased())
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.62))
+                        if library.symbols.isEmpty {
+                            Text("No named lookup entries available")
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.55))
+                        } else {
+                            Text(library.symbols.prefix(24).joined(separator: "\n")
+                                 + (library.symbols.count > 24 ? "\n… and \(library.symbols.count - 24) more" : ""))
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.82))
+                                .textSelection(.enabled)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+            }
+
             Text("SHA-256")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .foregroundStyle(.cyan)
