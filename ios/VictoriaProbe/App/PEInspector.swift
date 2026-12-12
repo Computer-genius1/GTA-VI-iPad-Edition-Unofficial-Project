@@ -127,7 +127,8 @@ enum PEInspector {
             if importRVA != 0, importSize >= 20 {
                 let maxDescriptors = min(Int(importSize / 20), 4096)
                 for index in 0..<maxDescriptors {
-                    let descriptorRVA = importRVA + UInt32(index * 20)
+                    let (descriptorRVA, overflow) = importRVA.addingReportingOverflow(UInt32(index * 20))
+                    guard !overflow else { throw InspectionError.invalidRVA }
                     let descriptor = try fileOffset(for: descriptorRVA, length: 20)
                     let fields = try (0..<5).map {
                         try readUInt32(data, at: descriptor + $0 * 4)
@@ -140,10 +141,14 @@ enum PEInspector {
             }
         }
 
-        let resourcePresent = directoryCount > 2 && optionalSize >= 136
-            && ((try readUInt32(data, at: optional + 128)) != 0)
-        let clrPresent = directoryCount > 14 && optionalSize >= 232
-            && ((try readUInt32(data, at: optional + 112 + 14 * 8)) != 0)
+        var resourcePresent = false
+        if directoryCount > 2 && optionalSize >= 136 {
+            resourcePresent = try readUInt32(data, at: optional + 128) != 0
+        }
+        var clrPresent = false
+        if directoryCount > 14 && optionalSize >= 232 {
+            clrPresent = try readUInt32(data, at: optional + 112 + 14 * 8) != 0
+        }
 
         let machineNames: [UInt16: String] = [
             0x8664: "x86-64", 0xAA64: "ARM64", 0x14C: "x86"
