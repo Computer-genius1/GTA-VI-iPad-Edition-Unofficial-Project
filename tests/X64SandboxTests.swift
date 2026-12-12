@@ -118,6 +118,26 @@ enum X64SandboxTests {
         ])
         require(testZero.zeroFlag, "TEST did not set ZF when the bitwise result was zero")
 
+        // 32-bit ADD and immediate SUB wrap at 32 bits and set flags.
+        let arithmetic32 = try! X64Sandbox.execute([
+            0xC7,0xC0,0xFF,0xFF,0xFF,0x7F, // MOV EAX, 0x7fffffff
+            0xC7,0xC3,1,0,0,0,             // MOV EBX, 1
+            0x01,0xD8,                     // ADD EAX, EBX -> 0x80000000
+            0x83,0xE8,0x01,                // SUB EAX, 1 -> 0x7fffffff
+            0xC3
+        ])
+        require(arithmetic32[.rax] == 0x7FFFFFFF && !arithmetic32.flags.overflow,
+                "32-bit arithmetic width or flags were incorrect")
+
+        let arithmetic32Overflow = try! X64Sandbox.execute([
+            0xC7,0xC0,0xFF,0xFF,0xFF,0x7F,
+            0x83,0xC0,0x01,
+            0xC3
+        ])
+        require(arithmetic32Overflow[.rax] == 0x80000000 &&
+                arithmetic32Overflow.flags.overflow && arithmetic32Overflow.flags.sign,
+                "32-bit immediate ADD did not report signed overflow")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
