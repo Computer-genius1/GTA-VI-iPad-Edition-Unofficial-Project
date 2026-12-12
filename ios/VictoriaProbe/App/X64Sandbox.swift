@@ -235,6 +235,13 @@ struct X64Sandbox {
                     flags.overflow = ((~(lhs ^ immediate) & (lhs ^ value)) >> 63) != 0
                     flags.zero = value == 0
                     flags.sign = (value >> 63) != 0
+                case 1, 4:
+                    let value = operation == 1 ? (lhs | immediate) : (lhs & immediate)
+                    registers[destination] = value
+                    flags.carry = false
+                    flags.overflow = false
+                    flags.zero = value == 0
+                    flags.sign = (value >> 63) != 0
                 case 5, 7:
                     let (value, borrow) = lhs.subtractingReportingOverflow(immediate)
                     if operation == 5 { registers[destination] = value }
@@ -257,8 +264,9 @@ struct X64Sandbox {
             }
 
             let isMove = opcode == 0x89 || opcode == 0x8B
-            let isArithmetic = opcode == 0x01 || opcode == 0x29 || opcode == 0x31 ||
-                               opcode == 0x39 || opcode == 0x3B
+            let isArithmetic = opcode == 0x01 || opcode == 0x09 || opcode == 0x21 ||
+                               opcode == 0x29 || opcode == 0x31 || opcode == 0x39 ||
+                               opcode == 0x3B || opcode == 0x85
             guard isMove || (isArithmetic && (rex & 0x08) != 0) else {
                 throw SandboxError.unsupportedInstruction(String(format: "0x%02X at byte %d", opcode, start))
             }
@@ -305,6 +313,13 @@ struct X64Sandbox {
                 registers[rm] = value
                 flags.carry = carry
                 flags.overflow = ((~(left ^ right) & (left ^ value)) >> 63) != 0
+                flags.zero = value == 0
+                flags.sign = (value >> 63) != 0
+            case 0x09, 0x21, 0x85:
+                let value = opcode == 0x09 ? (left | right) : (left & right)
+                if opcode != 0x85 { registers[rm] = value }
+                flags.carry = false
+                flags.overflow = false
                 flags.zero = value == 0
                 flags.sign = (value >> 63) != 0
             case 0x29:
