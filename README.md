@@ -16,7 +16,7 @@ Development is restarting around `game_scarlett_master.exe` as the named static-
 - [x] Add a dependency-free, read-only PE32+ inspector with synthetic unit tests and GitHub Actions CI.
 - [x] Build a native iPad Metal capability prototype (SwiftUI + MetalKit); simulator and unsigned device-target builds pass in CI.
 - [x] Add an on-device, read-only PE32+ inspector that imports a user-selected executable, reports its headers/imported modules, and computes SHA-256 locally.
-- [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (initial subset only; not a general emulator).
+- [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (limited subset; not a general emulator).
 - [ ] Prove a viable x86-64 execution strategy for real workloads under iPadOS.
 - [ ] Research Xbox runtime, graphics, memory, storage and audio interfaces.
 - [ ] Demonstrate any game execution on physical iPad hardware.
