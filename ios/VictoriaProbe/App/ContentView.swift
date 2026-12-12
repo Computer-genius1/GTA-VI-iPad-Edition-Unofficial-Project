@@ -228,6 +228,12 @@ struct ContentView: View {
                     }
                     .padding(.top, 4)
                 }
+                ShareLink(item: result.manifestJSON) {
+                    Label("Share API inventory (JSON)", systemImage: "square.and.arrow.up")
+                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                        .foregroundStyle(.cyan)
+                        .padding(.top, 8)
+                }
             }
 
             Text("SHA-256")
