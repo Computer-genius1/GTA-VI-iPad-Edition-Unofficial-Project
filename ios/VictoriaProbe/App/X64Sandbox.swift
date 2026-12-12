@@ -256,7 +256,7 @@ struct X64Sandbox {
             if opcode == 0x8D {
                 guard mode != 0b11 else { throw SandboxError.unsupportedAddressingMode }
                 let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
-                                                   rmLow: rmLow, rex: rex, registers: registers)
+                                                   rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress)
                 registers[reg] = (rex & 0x08) != 0 ? address : UInt64(UInt32(truncatingIfNeeded: address))
                 executed += 1
                 continue
@@ -266,7 +266,7 @@ struct X64Sandbox {
             if mode != 0b11 && (opcode == 0x89 || opcode == 0x8B) {
                 guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
                 let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
-                                                   rmLow: rmLow, rex: rex, registers: registers)
+                                                   rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress)
                 if opcode == 0x89 {
                     if (rex & 0x08) != 0 {
                         try mapped.writeUInt64(registers[reg], at: address)
