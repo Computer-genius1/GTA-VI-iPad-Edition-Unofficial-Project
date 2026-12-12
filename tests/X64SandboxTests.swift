@@ -27,11 +27,10 @@ enum X64SandboxTests {
         // Nested calls must unwind in last-in, first-out order.
         let nestedCalls = try! X64Sandbox.execute([
             0xE8,0x01,0x00,0x00,0x00,0xC3,
-            0xE8,0x05,0x00,0x00,0x00,0xC3,
-            0x90,0x90,0x90,0x90,
+            0xE8,0x01,0x00,0x00,0x00,0xC3,
             0x48,0xB8,0x2A,0,0,0,0,0,0,0,0xC3
         ])
-        require(nestedCalls[.rax] == 42, "Nested CALL/RET sequence failed")
+        require(nestedCalls[.rax] == 42, "Nested CALL/RET sequence failed; RAX=\(nestedCalls[.rax]), instructions=\(nestedCalls.instructionsExecuted)")
 
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
