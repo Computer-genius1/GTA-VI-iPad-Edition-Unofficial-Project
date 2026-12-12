@@ -61,7 +61,7 @@ struct X64Sandbox {
 
     /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
     /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register and NOP.
-    /// MOV supports 32-bit and 64-bit register operands plus bounded SIB/base/displacement memory forms.
+    /// MOV supports 32-bit and 64-bit register operands plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
     /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
@@ -238,10 +238,11 @@ struct X64Sandbox {
             }
 
             let isMove = opcode == 0x89 || opcode == 0x8B
+            let isLEA = opcode == 0x8D
             let isArithmetic = opcode == 0x01 || opcode == 0x09 || opcode == 0x21 ||
                                opcode == 0x29 || opcode == 0x31 || opcode == 0x39 ||
                                opcode == 0x3B || opcode == 0x85
-            guard isMove || isArithmetic else {
+            guard isMove || isLEA || isArithmetic else {
                 throw SandboxError.unsupportedInstruction(String(format: "0x%02X at byte %d", opcode, start))
             }
 
@@ -250,6 +251,16 @@ struct X64Sandbox {
             let reg = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
             let rmLow = Int(modRM & 7)
             let rm = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+
+            // LEA computes a bounded effective address without reading memory.
+            if opcode == 0x8D {
+                guard mode != 0b11 else { throw SandboxError.unsupportedAddressingMode }
+                let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                   rmLow: rmLow, rex: rex, registers: registers)
+                registers[reg] = (rex & 0x08) != 0 ? address : UInt64(UInt32(truncatingIfNeeded: address))
+                executed += 1
+                continue
+            }
 
             // MOV supports register operands and bounded base/index/scale/displacement forms.
             if mode != 0b11 && (opcode == 0x89 || opcode == 0x8B) {
