@@ -63,7 +63,7 @@ struct X64Sandbox {
     /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register and NOP.
     /// MOV supports 32-bit and 64-bit register operands plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
     /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
-    static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil) throws -> Result {
+    static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil, programBaseAddress: UInt64 = 0x4_0000) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
         guard bytes.count <= maximumProgramBytes else { throw SandboxError.programTooLarge }
 
@@ -201,7 +201,7 @@ struct X64Sandbox {
                 } else {
                     guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
                     let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
-                                                       rmLow: rmLow, rex: rex, registers: registers)
+                                                       rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress)
                     if (rex & 0x08) != 0 {
                         try mapped.writeUInt64(UInt64(bitPattern: Int64(Int32(bitPattern: rawImmediate))), at: address)
                     } else {
@@ -439,7 +439,7 @@ struct X64Sandbox {
 
     private static func effectiveAddress(
         bytes: [UInt8], ip: inout Int, mod: UInt8, rmLow: Int,
-        rex: UInt8, registers: [UInt64]
+        rex: UInt8, registers: [UInt64], programBaseAddress: UInt64
     ) throws -> UInt64 {
         var base: UInt64 = 0
         var indexValue: UInt64 = 0
@@ -461,11 +461,21 @@ struct X64Sandbox {
             } else {
                 displacement = Int64(bitPattern: UInt64(bitPattern: Int64(Int32(bitPattern: try readUInt32(bytes, at: &ip)))))
             }
-        } else {
-            guard !(mod == 0 && rmLow == 5) else {
-                // This encoding is RIP-relative in 64-bit mode; intentionally not implemented.
-                throw SandboxError.unsupportedAddressingMode
+        } else if mod == 0 && rmLow == 5 {
+            // RIP-relative disp32 is based on the address after the displacement.
+            let displacement = Int64(Int32(bitPattern: try readUInt32(bytes, at: &ip)))
+            let (nextRIP, ripOverflow) = programBaseAddress.addingReportingOverflow(UInt64(ip))
+            guard !ripOverflow else { throw SandboxError.effectiveAddressOverflow }
+            if displacement >= 0 {
+                let (address, overflow) = nextRIP.addingReportingOverflow(UInt64(displacement))
+                guard !overflow else { throw SandboxError.effectiveAddressOverflow }
+                base = address
+            } else {
+                let (address, underflow) = nextRIP.subtractingReportingOverflow(UInt64(-displacement))
+                guard !underflow else { throw SandboxError.effectiveAddressOverflow }
+                base = address
             }
+        } else {
             let baseRegister = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
             base = registers[baseRegister]
         }
