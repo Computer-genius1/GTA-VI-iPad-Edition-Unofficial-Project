@@ -68,6 +68,28 @@ enum X64SandboxTests {
             return false
         }
 
+        // MOV [RBX],RAX then MOV RCX,[RBX] through the bounded region.
+        let memoryProgram: [UInt8] = [
+            0x48,0xB8,0x78,0x56,0x34,0x12,0,0,0,0,
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0x89,0x03,
+            0x48,0x8B,0x0B,
+            0xC3
+        ]
+        let initialMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 64)
+        let memoryExecution = try! X64Sandbox.execute(memoryProgram, memory: initialMemory)
+        require(memoryExecution[.rcx] == 0x12345678, "MOV memory round-trip failed")
+        require(try! memoryExecution.memory!.readUInt64(at: 0x12000) == 0x12345678,
+                "Interpreter did not preserve its memory write")
+        expectFailure("memory operand without mapped region", bytes: [
+            0x48,0xB8,1,0,0,0,0,0,0,0,
+            0x48,0xBB,0,0x20,0x01,0,0,0,0,0,
+            0x48,0x89,0x03,0xC3
+        ]) { error in
+            if case X64Sandbox.SandboxError.memoryNotMapped = error { return true }
+            return false
+        }
+
         // Bounded synthetic virtual memory: byte access and little-endian words.
         var memory = try! X64VirtualMemory(baseAddress: 0x2000, size: 64)
         try! memory.write([0x11, 0x22, 0x33, 0x44], at: 0x2004)
