@@ -13,11 +13,19 @@ struct X64Sandbox {
         }
     }
 
+    struct Flags {
+        var carry = false
+        var zero = false
+        var sign = false
+        var overflow = false
+    }
+
     struct Result {
         let registers: [UInt64]
         let instructionsExecuted: Int
         let stoppedByReturn: Bool
-        let zeroFlag: Bool
+        let flags: Flags
+        var zeroFlag: Bool { flags.zero }
         subscript(_ register: Register) -> UInt64 { registers[register.rawValue] }
     }
 
@@ -46,10 +54,10 @@ struct X64Sandbox {
     static let maximumInstructions = 256
     static let maximumStackEntries = 256
 
-    /// Supported: 64-bit MOV immediate/register, ADD, SUB, XOR, CMP,
-    /// short JMP/JZ/JNZ, PUSH/POP register, NOP and RET.
+    /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
+    /// short conditional/unconditional branches, PUSH/POP register, NOP and RET.
     /// The stack is isolated interpreter storage. General memory operands,
-    /// calls, syscalls, flags other than ZF, exceptions and PE loading are absent.
+    /// calls, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8]) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
         guard bytes.count <= maximumProgramBytes else { throw SandboxError.programTooLarge }
@@ -58,7 +66,7 @@ struct X64Sandbox {
         var stack: [UInt64] = []
         var ip = 0
         var executed = 0
-        var zeroFlag = false
+        var flags = Flags()
 
         func updateStackPointer() {
             registers[Register.rsp.rawValue] = UInt64(maximumStackEntries - stack.count) * 8
@@ -84,7 +92,7 @@ struct X64Sandbox {
             if opcode == 0xC3 && rex == 0 {
                 executed += 1
                 return Result(registers: registers, instructionsExecuted: executed,
-                              stoppedByReturn: true, zeroFlag: zeroFlag)
+                              stoppedByReturn: true, flags: flags)
             }
 
             // PUSH/POP register (including R8-R15 via REX.B).
@@ -110,14 +118,68 @@ struct X64Sandbox {
             }
 
             // Short relative branches. Displacement is relative to the next instruction.
-            if (opcode == 0xEB || opcode == 0x74 || opcode == 0x75) && rex == 0 {
+            if [UInt8(0xEB),0x72,0x73,0x74,0x75,0x7C,0x7D,0x7E,0x7F].contains(opcode) && rex == 0 {
                 let displacement = Int(Int8(bitPattern: try readByte(bytes, at: &ip)))
-                let shouldBranch = opcode == 0xEB || (opcode == 0x74 && zeroFlag) ||
-                                   (opcode == 0x75 && !zeroFlag)
+                let shouldBranch: Bool
+                switch opcode {
+                case 0xEB: shouldBranch = true
+                case 0x72: shouldBranch = flags.carry
+                case 0x73: shouldBranch = !flags.carry
+                case 0x74: shouldBranch = flags.zero
+                case 0x75: shouldBranch = !flags.zero
+                case 0x7C: shouldBranch = flags.sign != flags.overflow
+                case 0x7D: shouldBranch = flags.sign == flags.overflow
+                case 0x7E: shouldBranch = flags.zero || (flags.sign != flags.overflow)
+                case 0x7F: shouldBranch = !flags.zero && (flags.sign == flags.overflow)
+                default: shouldBranch = false
+                }
                 if shouldBranch {
                     let target = ip + displacement
                     guard target >= 0 && target < bytes.count else { throw SandboxError.invalidBranchTarget }
                     ip = target
+                }
+                executed += 1
+                continue
+            }
+
+            // Group-1 immediate arithmetic: ADD/SUB/XOR/CMP r/m64, imm32/imm8.
+            if (opcode == 0x81 || opcode == 0x83) && (rex & 0x08) != 0 {
+                let modRM = try readByte(bytes, at: &ip)
+                guard (modRM >> 6) == 0b11 else { throw SandboxError.unsupportedAddressingMode }
+                let operation = (modRM >> 3) & 7
+                let destination = Int(modRM & 7) + ((rex & 0x01) == 0 ? 0 : 8)
+                let immediate: UInt64
+                if opcode == 0x83 {
+                    immediate = UInt64(bitPattern: Int64(Int8(bitPattern: try readByte(bytes, at: &ip))))
+                } else {
+                    let raw = try readUInt32(bytes, at: &ip)
+                    immediate = UInt64(bitPattern: Int64(Int32(bitPattern: raw)))
+                }
+                let lhs = registers[destination]
+                switch operation {
+                case 0:
+                    let (value, carry) = lhs.addingReportingOverflow(immediate)
+                    registers[destination] = value
+                    flags.carry = carry
+                    flags.overflow = ((~(lhs ^ immediate) & (lhs ^ value)) >> 63) != 0
+                    flags.zero = value == 0
+                    flags.sign = (value >> 63) != 0
+                case 5, 7:
+                    let (value, borrow) = lhs.subtractingReportingOverflow(immediate)
+                    if operation == 5 { registers[destination] = value }
+                    flags.carry = borrow
+                    flags.overflow = (((lhs ^ immediate) & (lhs ^ value)) >> 63) != 0
+                    flags.zero = value == 0
+                    flags.sign = (value >> 63) != 0
+                case 6:
+                    let value = lhs ^ immediate
+                    registers[destination] = value
+                    flags.carry = false
+                    flags.overflow = false
+                    flags.zero = value == 0
+                    flags.sign = (value >> 63) != 0
+                default:
+                    throw SandboxError.unsupportedInstruction(String(format: "group-1 operation %d", operation))
                 }
                 executed += 1
                 continue
@@ -140,20 +202,34 @@ struct X64Sandbox {
             case 0x89: registers[rm] = right
             case 0x8B: registers[reg] = left
             case 0x01:
-                let (value, overflow) = left.addingReportingOverflow(right)
+                let (value, carry) = left.addingReportingOverflow(right)
                 registers[rm] = value
-                zeroFlag = value == 0
-                _ = overflow
+                flags.carry = carry
+                flags.overflow = ((~(left ^ right) & (left ^ value)) >> 63) != 0
+                flags.zero = value == 0
+                flags.sign = (value >> 63) != 0
             case 0x29:
-                let value = left &- right
+                let (value, borrow) = left.subtractingReportingOverflow(right)
                 registers[rm] = value
-                zeroFlag = value == 0
+                flags.carry = borrow
+                flags.overflow = (((left ^ right) & (left ^ value)) >> 63) != 0
+                flags.zero = value == 0
+                flags.sign = (value >> 63) != 0
             case 0x31:
                 let value = left ^ right
                 registers[rm] = value
-                zeroFlag = value == 0
-            case 0x39: zeroFlag = left == right
-            case 0x3B: zeroFlag = right == left
+                flags.carry = false
+                flags.overflow = false
+                flags.zero = value == 0
+                flags.sign = (value >> 63) != 0
+            case 0x39, 0x3B:
+                let a = opcode == 0x39 ? left : right
+                let b = opcode == 0x39 ? right : left
+                let (value, borrow) = a.subtractingReportingOverflow(b)
+                flags.carry = borrow
+                flags.overflow = (((a ^ b) & (a ^ value)) >> 63) != 0
+                flags.zero = value == 0
+                flags.sign = (value >> 63) != 0
             default: throw SandboxError.unsupportedInstruction(String(format: "0x%02X", opcode))
             }
             executed += 1
@@ -188,6 +264,14 @@ struct X64Sandbox {
         guard index < bytes.count else { throw SandboxError.truncatedInstruction }
         defer { index += 1 }
         return bytes[index]
+    }
+
+    private static func readUInt32(_ bytes: [UInt8], at index: inout Int) throws -> UInt32 {
+        guard index <= bytes.count && bytes.count - index >= 4 else { throw SandboxError.truncatedInstruction }
+        var value: UInt32 = 0
+        for shift in 0..<4 { value |= UInt32(bytes[index + shift]) << (shift * 8) }
+        index += 4
+        return value
     }
 
     private static func readUInt64(_ bytes: [UInt8], at index: inout Int) throws -> UInt64 {
