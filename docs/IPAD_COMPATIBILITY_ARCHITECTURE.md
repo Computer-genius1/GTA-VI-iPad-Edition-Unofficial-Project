@@ -8,19 +8,21 @@ Investigate whether an authorized, unencrypted Xbox Scarlett-targeted x86-64 exe
 
 | Component | Responsibility | Initial status |
 |---|---|---|
-| Binary Inspector | Read PE headers, sections, imports, relocations, TLS and metadata | Static inspection completed manually; tool not yet implemented |
+| Binary Inspector | Read PE headers, sections, imports, relocations, TLS and metadata | Read-only PE32+ metadata inspector implemented with synthetic tests |
 | Executable Runtime | Map and execute compatible x86-64 code | Unproven on iPadOS |
 | Xbox API Compatibility | Implement only documented/observed platform interfaces | Not started |
 | Graphics Translation | Translate Xbox D3D12.X commands, resources and shaders toward Metal | Not started |
 | Memory/Streaming | Model allocation, texture layouts, storage queues and fences | Not started |
 | Audio/Input | Bridge supported audio and controller/touch input | Not started |
-| iPad Host App | Native app lifecycle, file import, diagnostics and Metal device checks | Not started |
+| iPad Host App | Native app lifecycle, file import, diagnostics and Metal device checks | Metal probe scaffold implemented; physical-device validation pending |
 
 ## Platform reality
 
 An Xbox Scarlett PE executable is not an iPad application. The CPU architecture being x86-64 does not make the binary directly executable on an Apple Silicon iPad. The project must first prove a viable execution model under iPadOS restrictions, then establish that the Xbox APIs and graphics workload can be implemented.
 
-Apple's Metal APIs and shader-conversion tools may inform the graphics research, but they are not a substitute for the Xbox runtime, executable loader, or system services.
+Apple's Metal API provides the native GPU rendering and compute foundation. The app should query actual GPU capabilities at runtime and select appropriate rendering paths instead of assuming every iPad supports the same features. The current probe checks Metal 3, Metal 4 (on iPadOS 26+), and Apple GPU family 9 support.
+
+The native probe is a first independent milestone only. It does not run the supplied executable or establish that the Xbox graphics pipeline can be translated.
 
 ## Development principles
 
@@ -39,9 +41,14 @@ Apple's Metal APIs and shader-conversion tools may inform the graphics research,
 - [x] Identify Xbox-specific imported modules.
 - [ ] Establish provenance and completeness of the supplied input.
 
-### Phase 1 — Feasibility prototypes
-- [ ] Create a standalone PE metadata inspector with unit tests.
-- [ ] Create a native iPad Metal capability and rendering test app.
+### Phase 1 — Native platform and feasibility prototypes
+- [x] Create a dependency-free, read-only PE metadata inspector with synthetic unit tests.
+- [x] Create a native SwiftUI/MetalKit iPad app scaffold.
+- [x] Add a runtime Metal shader, render pipeline, and full-screen triangle.
+- [x] Add runtime GPU capability and memory-limit diagnostics.
+- [x] Add GitHub Actions to compile the app for the iOS Simulator.
+- [ ] Confirm a successful simulator build in CI.
+- [ ] Run the probe on physical M4 iPad Pro hardware and record the results.
 - [ ] Document iPadOS execution, signing, JIT and sandbox constraints.
 - [ ] Determine a legally and technically viable CPU execution strategy.
 
@@ -59,4 +66,4 @@ Apple's Metal APIs and shader-conversion tools may inform the graphics research,
 
 ## Current status
 
-No GTA VI gameplay is running on iPad. The existing Godot city prototype is not the Xbox executable runtime and must not be represented as one. It is retained in the repository as historical prototype material until a deliberate archival or removal decision is made.
+The repository contains a native Metal diagnostic app and a static executable inspector. The app is a platform probe, not a game engine or compatibility runtime. No GTA VI gameplay is running on iPad. The existing Godot city prototype is not the Xbox executable runtime and must not be represented as one. It is retained as historical prototype material until a deliberate archival or removal decision is made.
