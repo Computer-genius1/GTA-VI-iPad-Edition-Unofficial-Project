@@ -25,7 +25,7 @@ struct PEInspectionReport: Sendable {
     let hasCLRHeader: Bool
 
     var importedModules: [String] { importLibraries.map(\.module) }
-    var importedSymbolCount: Int { importLibraries.reduce(0) { $0 + $1.symbols.count }
+    var importedSymbolCount: Int { importLibraries.reduce(0) { $0 + $1.symbols.count } }
     let hasResourceDirectory: Bool
 
     var matchesRecordedReferenceHash: Bool {
