@@ -247,6 +247,22 @@ enum X64SandboxTests {
         require(try! sibResult.memory!.readUInt64(at: 0x12010) == 0xDEADBEEF,
                 "SIB displacement wrote to the wrong address")
 
+        // LEA computes SIB base + scaled index + displacement without mapped memory.
+        let leaSIB = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0xBE,3,0,0,0,0,0,0,0,
+            0x48,0x8D,0x44,0xB3,0x08,
+            0xC3
+        ])
+        require(leaSIB[.rax] == 0x12014, "LEA SIB effective address was incorrect")
+
+        let lea32 = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x8D,0x43,0x08,
+            0xC3
+        ])
+        require(lea32[.rax] == 0x12008, "32-bit LEA did not zero-extend its result")
+
         // Base + 32-bit displacement form: [RBX + 16].
         let disp32Program: [UInt8] = [
             0x48,0xB8,0x34,0x12,0,0,0,0,0,0,
