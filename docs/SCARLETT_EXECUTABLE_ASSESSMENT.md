@@ -1,13 +1,13 @@
 # Scarlett Executable Assessment
 
-**Status:** Phase 0 — static inspection only  
+**Status:** Phase 0 — prior metadata review; direct binary verification pending  
 **Input:** `game_scarlett_master.exe`  
-**SHA-256:** `e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993`  
-**File size:** 120,181,760 bytes (approximately 120.18 MB)
+**README-published SHA-256:** `e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993` (not recomputed from the executable in this session)  
+**Previously reported file size:** 120,181,760 bytes (approximately 120.18 MB; not independently verified in this session)
 
 ## Findings
 
-The supplied file is a Windows PE32+ executable for x86-64. Static inspection found:
+The existing project notes and previously supplied metadata describe the file as a Windows PE32+ executable for x86-64. The actual executable bytes were not available to re-open in this session, so the following findings are **reported metadata, not a fresh independent inspection**:
 
 - PE machine: AMD64 / x86-64 (`0x8664`)
 - PE optional-header format: PE32+ (`0x20b`)
@@ -26,7 +26,7 @@ The supplied file is a Windows PE32+ executable for x86-64. Static inspection fo
   - `Bink2Scarlett.dll`
   - `libHttpClient.GDK.dll`
 
-These imports strongly indicate an Xbox Series X|S / GDK-oriented executable. They do **not** establish that this particular file is a complete or authentic GTA VI build. The filename and user-provided description are not sufficient to prove its provenance or contents.
+If confirmed against the file, these imports would be consistent with an Xbox Series X|S / GDK-oriented executable. They do **not** establish that this particular file is a complete or authentic GTA VI build. The filename and user-provided description are not sufficient to prove its provenance or contents.
 
 ## What this means for iPad
 
@@ -43,7 +43,7 @@ A Windows compatibility layer that works on Windows or macOS is not automaticall
 
 ## Inspection limits
 
-This assessment used static PE-header, section, and import-table inspection. The executable was not launched, modified, decrypted, unpacked, or patched. No conclusion is made about gameplay, rendering, assets, DRM state, or whether the file is complete.
+The historical metadata summary records PE-header, section, and import-table findings, but the executable itself was not available for fresh verification in this session. The project will use the new on-device inspector to compare the selected file's actual headers and SHA-256 against these recorded values. The executable will not be launched, modified, decrypted, unpacked, or patched as part of this inspection. No conclusion is made about gameplay, rendering, assets, DRM state, or whether the file is complete.
 
 Further analysis should use authorized, unencrypted files supplied by the user. This project will not implement DRM circumvention or redistribute proprietary game content.
 
