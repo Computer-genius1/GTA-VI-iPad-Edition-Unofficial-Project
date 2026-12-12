@@ -1,75 +1,45 @@
-# Leonida iPad Prototype — Unofficial GTA VI-Inspired Fan Project
+# GTA VI iPad Edition — Unofficial Compatibility Research
 
-An open-source, original South-Florida-inspired city prototype targeting Apple Silicon iPads (M3 and newer). It is **not** GTA VI itself, not a Rockstar port, and does not contain Rockstar code, map files, models, textures, audio, or other proprietary assets.
+An independent research project investigating the feasibility of running an authorized Xbox Scarlett-targeted x86-64 executable locally on Apple Silicon iPad hardware.
 
-## Modes
+**This is not an official Rockstar Games product, not affiliated with Rockstar Games or Take-Two Interactive, and not currently a working GTA VI port.** The repository does not distribute Rockstar source code, game binaries, map data, models, textures, audio, or other proprietary content.
 
-- **Story Mode:** an original, small mission sequence with objective text and a destination marker. Complete five original checkpoint missions in order, earn mission rewards, and save checkpoint progress.
-- **Sandbox Mode:** free roam with no active mission objectives.
-- The mode-selection menu appears when the prototype starts. Missions currently use simple reach-the-location objectives; this is a prototype, not a complete narrative campaign.
+## Fresh development direction
 
-## Native iPad project
+Development is restarting around the supplied `game_scarlett_master.exe` as a static-analysis input. The immediate goal is to establish a technically honest compatibility architecture before attempting game execution.
 
-The repository now focuses on the Godot native 3D prototype only. The separate browser game has been removed. The 3D project is still a prototype and has not yet been built or tested on iPad.
+The supplied file's PE headers and imports indicate an Xbox Scarlett / GDK-oriented x86-64 executable, including imports such as `d3d12_xs.dll`, `xmem.dll`, `xg_xs.dll`, `XboxBvhBuilder.dll`, and Xbox audio/input components. This does not independently verify the file's provenance or prove that it is a complete GTA VI build.
 
-## Build 0.1 enhancement pass
+## Technical status
 
-- Godot story missions expanded to five and now save mission index, wallet, and player checkpoint.
-- Godot player sprint now uses stamina. Vehicle gains a collider placeholder, handbrake, and reset hotkey (R); handbrake (H).
+- [x] Inspect executable format, architecture, sections and imported modules.
+- [x] Record the input file's SHA-256 in the assessment.
+- [x] Document the proposed compatibility architecture.
+- [ ] Prove a viable x86-64 execution strategy under iPadOS.
+- [ ] Implement and test a PE metadata inspector.
+- [ ] Build a native iPad Metal capability prototype.
+- [ ] Research Xbox runtime, graphics, memory, storage and audio interfaces.
+- [ ] Demonstrate any game execution on physical iPad hardware.
 
-## Development update — Beta-preparation features
+**No GTA VI gameplay is currently running on iPad.** An Xbox executable cannot simply be renamed, wrapped, or exported as an IPA. iPadOS has different executable-loading, code-signing, JIT, sandbox, and graphics constraints. The feasibility of local execution remains unproven.
 
-- Ambient loop-route traffic placeholders and strolling pedestrian placeholders.
-- Road crosswalks, street lamps, promenade planters and additional environmental props.
-- Toggleable night ambience (**N**) and cloudy ambience (**V**) for visual testing.
-- Night-only streetlamp illumination at selected intersections.
-- Original traffic-signal props added to selected downtown intersections.
-- Additional separate scripts for traffic and pedestrians.
+## Architecture and research notes
 
-## Test Build 0.1.0 — prototype feature set
+- [Scarlett executable assessment](docs/SCARLETT_EXECUTABLE_ASSESSMENT.md)
+- [iPad compatibility architecture and milestones](docs/IPAD_COMPATIBILITY_ARCHITECTURE.md)
 
-- Procedural city blockout with downtown towers, low-rise blocks, beach edge, ocean, promenade, pier, palms, street grid, sidewalks and boulevard median.
-- Original placeholder building facades and rooftop silhouettes.
-- Third-person player with acceleration/braking, sprint, jump, mouse-look and touch-drag camera.
-- First drivable placeholder car: acceleration, reverse, steering, brake/roll-off, enter/exit and chase camera.
-- On-screen HUD with current test build and interaction hints.
-- Story/Sandbox selection menu and three sequential location-based story missions.
-- Mobile touch buttons for forward/back/left/right, sprint, jump and enter/exit.
-- Landscape display setup and mobile renderer configuration.
-- Deterministic map layout for repeatable testing.
+## Existing prototype
 
-## Build 0.1 status
+The earlier Godot/GDScript procedural city prototype remains in the repository as historical material. It is not the Xbox compatibility runtime and is not the basis for claims of GTA VI compatibility. It will be archived or removed only as a deliberate repository change.
 
-**Implemented, but not yet validated in a Godot runtime:** five story objectives and save/reward handling, sprint stamina, vehicle handbrake and reset hotkeys, plus touch brake/reset controls. See `TEST_BUILD_0.1.0.md` for limitations.
+## Development rules
 
-## How to test
+- Use authorized, unencrypted inputs and public technical documentation.
+- Do not implement DRM circumvention or redistribute proprietary game files.
+- Start with synthetic test binaries and isolated compatibility tests.
+- Label findings as verified, inferred, or unknown.
+- Do not claim success until reproducible tests run on actual iPad hardware.
 
-1. Install Godot 4.x (mobile renderer recommended).
-2. Clone or download this repository and open the folder in Godot.
-3. Run the main scene `scenes/main.tscn`.
-4. Desktop controls: **W/A/S/D** move/drive; **Shift** sprint; **Space** jump; mouse drag/look; **E** enter/exit vehicle; **Esc** release cursor.
-5. On a touch device, use the on-screen movement buttons; drag the screen to rotate the camera.
+## License and trademarks
 
-**Status:** source scaffold and feature implementation are committed, but this prototype has not yet been compiled or run in an installed Godot environment. It is not an installable iPad build yet. iPad deployment requires Godot's iOS export workflow and Xcode on a Mac, plus device testing.
-
-## iOS export
-
-Use the **iOS export project** workflow from the GitHub Actions tab (or wait for it to run after a project change). It exports an Xcode project artifact for 14 days. This is an unsigned Xcode project—not an IPA. Open it in Xcode on a Mac, replace the placeholder Apple Team ID in the export preset with your own Team ID, and configure signing/provisioning to build an installable app.
-
-## Roadmap
-
-- Test/fix Godot parser and runtime issues; tune controls and mobile frame rate.
-- Replace primitive NPC/traffic with animated models, navigation and collision-aware behavior.
-- Implement real weather particles, wet road materials and proper time-of-day transitions.
-- Improve road markings, building variety, water/coast visuals, vegetation, props and material quality.
-- Add vehicle collision, more vehicle models, road traffic and pedestrians.
-- Expand map districts and transitions; add weather and time-of-day.
-- Add proper iPad export and beta testing workflow.
-
-## Legal note
-
-“Grand Theft Auto”, “GTA”, “GTA VI”, “Vice City”, and related marks belong to their respective owners. This project is unofficial, non-affiliated and not endorsed by Rockstar Games or Take-Two Interactive. The map, scripts and placeholder geometry in this repository are original work; please do not add or redistribute copyrighted game assets without permission.
-
-## License
-
-MIT License for original source code. See [LICENSE](LICENSE).
+The project's original code and documentation are licensed under the terms in [LICENSE](LICENSE). All Grand Theft Auto and related trademarks and proprietary game content remain the property of their respective owners. This unofficial project is not endorsed by or associated with Rockstar Games or Take-Two Interactive.
