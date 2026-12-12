@@ -252,6 +252,23 @@ enum X64SandboxTests {
         require(try! sibResult.memory!.readUInt64(at: 0x12010) == 0xDEADBEEF,
                 "SIB displacement wrote to the wrong address")
 
+        // MOVSXD sign-extends a register and a mapped 32-bit memory value.
+        let movsxdRegister = try! X64Sandbox.execute([
+            0x48,0xC7,0xC3,0xFE,0xFF,0xFF,0xFF,
+            0x48,0x63,0xC3,
+            0xC3
+        ])
+        require(movsxdRegister[.rax] == UInt64.max - 1, "MOVSXD register sign extension failed")
+
+        var movsxdMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! movsxdMemory.writeUInt32(0xFFFF_FFFE, at: 0x12000)
+        let movsxdMemoryResult = try! X64Sandbox.execute([
+            0x48,0xBF,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0x63,0x07,
+            0xC3
+        ], memory: movsxdMemory)
+        require(movsxdMemoryResult[.rax] == UInt64.max - 1, "MOVSXD memory sign extension failed")
+
         // LEA computes SIB base + scaled index + displacement without mapped memory.
         let leaSIB = try! X64Sandbox.execute([
             0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
