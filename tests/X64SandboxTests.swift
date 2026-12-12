@@ -75,6 +75,27 @@ enum X64SandboxTests {
         require(try! mov32MemoryResult.memory!.readUInt32(at: 0x12000) == 0xABCDEF01,
                 "32-bit memory MOV wrote incorrect width")
 
+        // C7 /0 MOV r64, imm32 sign-extends; 32-bit form zero-extends.
+        let movSignExtended = try! X64Sandbox.execute([
+            0x48,0xC7,0xC0,0xFF,0xFF,0xFF,0xFF,0xC3
+        ])
+        require(movSignExtended[.rax] == UInt64.max, "C7 64-bit immediate did not sign-extend")
+        let mov32Immediate = try! X64Sandbox.execute([
+            0xC7,0xC0,0x78,0x56,0x34,0x12,0xC3
+        ])
+        require(mov32Immediate[.rax] == 0x12345678, "C7 32-bit immediate MOV failed")
+
+        // C7 /0 stores a sign-extended immediate into a bounded memory region.
+        let movImmediateMemoryProgram: [UInt8] = [
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0xC7,0x03,0xFF,0xFF,0xFF,0xFF,
+            0xC3
+        ]
+        let movImmediateMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
+        let movImmediateMemoryResult = try! X64Sandbox.execute(movImmediateMemoryProgram, memory: movImmediateMemory)
+        require(try! movImmediateMemoryResult.memory!.readUInt64(at: 0x12000) == UInt64.max,
+                "C7 memory immediate did not write the sign-extended value")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
