@@ -198,7 +198,7 @@ enum X64SandboxTests {
             return false
         }
         expectFailure("RIP-relative address underflow", bytes: [0x48,0x8B,0x05,0xF8,0xFF,0xFF,0xFF,0xC3],
-                      memory: try! X64VirtualMemory(baseAddress: 0, size: 16)) { error in
+                      memory: try! X64VirtualMemory(baseAddress: 0, size: 16), programBaseAddress: 0) { error in
             if case X64Sandbox.SandboxError.effectiveAddressOverflow = error { return true }
             return false
         }
@@ -358,10 +358,11 @@ enum X64SandboxTests {
         _ name: String,
         bytes: [UInt8],
         memory: X64VirtualMemory? = nil,
+        programBaseAddress: UInt64 = 0x4_0000,
         matching predicate: (X64Sandbox.SandboxError) -> Bool
     ) {
         do {
-            _ = try X64Sandbox.execute(bytes, memory: memory)
+            _ = try X64Sandbox.execute(bytes, memory: memory, programBaseAddress: programBaseAddress)
             fatalError("FAIL: \(name) unexpectedly succeeded")
         } catch let error as X64Sandbox.SandboxError {
             require(predicate(error), "FAIL: \(name) returned unexpected error: \(error)")
