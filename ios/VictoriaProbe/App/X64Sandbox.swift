@@ -283,6 +283,71 @@ struct X64Sandbox {
     }
 }
 
+
+/// Fixed-size synthetic memory region; not a process address space or PE mapper.
+struct X64VirtualMemory {
+    enum Access: Equatable { case readOnly, readWrite }
+    enum MemoryError: LocalizedError {
+        case invalidSize, regionTooLarge, addressOutOfRange, writeDenied
+        var errorDescription: String? {
+            switch self {
+            case .invalidSize: return "Virtual memory size must be greater than zero."
+            case .regionTooLarge: return "Virtual memory region exceeds the 1 MiB safety limit."
+            case .addressOutOfRange: return "Memory access is outside the mapped synthetic region."
+            case .writeDenied: return "The synthetic memory region is read-only."
+            }
+        }
+    }
+
+    static let maximumRegionBytes = 1_048_576
+    let baseAddress: UInt64
+    let access: Access
+    private var storage: [UInt8]
+
+    init(baseAddress: UInt64 = 0x1_0000, size: Int, access: Access = .readWrite) throws {
+        guard size > 0 else { throw MemoryError.invalidSize }
+        guard size <= Self.maximumRegionBytes else { throw MemoryError.regionTooLarge }
+        guard UInt64(size) <= UInt64.max - baseAddress else { throw MemoryError.addressOutOfRange }
+        self.baseAddress = baseAddress
+        self.access = access
+        self.storage = Array(repeating: 0, count: size)
+    }
+
+    var size: Int { storage.count }
+
+    func read(at address: UInt64, count: Int) throws -> [UInt8] {
+        let range = try checkedRange(address: address, count: count)
+        return Array(storage[range])
+    }
+
+    mutating func write(_ bytes: [UInt8], at address: UInt64) throws {
+        guard access == .readWrite else { throw MemoryError.writeDenied }
+        let range = try checkedRange(address: address, count: bytes.count)
+        storage.replaceSubrange(range, with: bytes)
+    }
+
+    func readUInt64(at address: UInt64) throws -> UInt64 {
+        let bytes = try read(at: address, count: 8)
+        return bytes.enumerated().reduce(UInt64.zero) { value, item in
+            value | (UInt64(item.element) << (item.offset * 8))
+        }
+    }
+
+    mutating func writeUInt64(_ value: UInt64, at address: UInt64) throws {
+        let bytes = (0..<8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }
+        try write(bytes, at: address)
+    }
+
+    private func checkedRange(address: UInt64, count: Int) throws -> Range<Int> {
+        guard count >= 0, address >= baseAddress else { throw MemoryError.addressOutOfRange }
+        let delta = address - baseAddress
+        guard delta <= UInt64(storage.count) else { throw MemoryError.addressOutOfRange }
+        let offset = Int(delta)
+        guard count <= storage.count - offset else { throw MemoryError.addressOutOfRange }
+        return offset..<(offset + count)
+    }
+}
+
 struct SelfTest: Identifiable {
     let name: String
     let passed: Bool
