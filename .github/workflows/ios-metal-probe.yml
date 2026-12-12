@@ -29,10 +29,28 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             build
+      - name: Compile native iPad device target (unsigned)
+        run: |
+          xcodebuild \
+            -project ios/VictoriaProbe/VictoriaProbe.xcodeproj \
+            -scheme VictoriaProbe \
+            -sdk iphoneos \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DeviceDerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
       - name: Upload simulator app bundle
         uses: actions/upload-artifact@v4
         with:
           name: victoria-probe-ios-simulator
           path: build/DerivedData/Build/Products/Debug-iphonesimulator/VictoriaProbe.app
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload unsigned device app bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: victoria-probe-ios-device-unsigned
+          path: build/DeviceDerivedData/Build/Products/Debug-iphoneos/VictoriaProbe.app
           if-no-files-found: error
           retention-days: 14
