@@ -16,9 +16,8 @@ The supplied file's PE headers and imports indicate an Xbox Scarlett / GDK-orien
 - [x] Record the input file's SHA-256 in the assessment.
 - [x] Document the proposed compatibility architecture.
 - [x] Add a dependency-free, read-only PE32+ inspector with synthetic unit tests and GitHub Actions CI.
+- [x] Build a native iPad Metal capability prototype (SwiftUI + MetalKit; simulator build pending).
 - [ ] Prove a viable x86-64 execution strategy under iPadOS.
-- [ ] Implement and test a PE metadata inspector.
-- [ ] Build a native iPad Metal capability prototype.
 - [ ] Research Xbox runtime, graphics, memory, storage and audio interfaces.
 - [ ] Demonstrate any game execution on physical iPad hardware.
 
@@ -26,7 +25,11 @@ The supplied file's PE headers and imports indicate an Xbox Scarlett / GDK-orien
 
 ## PE inspector
 
-A standard-library-only, read-only PE32+ metadata inspector is available at `tools/inspect_pe.py`. It reports architecture, sections, data directories, imported module names, file size, and SHA-256. It does not execute or modify the input. See [tools/README.md](tools/README.md). Synthetic unit tests run through the **PE inspector tests** GitHub Actions workflow.
+A standard-library-only, read-only PE32+ metadata inspector is available at [`tools/inspect_pe.py`](tools/inspect_pe.py). It reports architecture, sections, data directories, imported module names, file size, and SHA-256. It does not execute or modify the input. See [tools/README.md](tools/README.md). Synthetic unit tests run through the **PE inspector tests** GitHub Actions workflow.
+
+## Native iPad Metal probe
+
+A minimal SwiftUI/MetalKit iPad app now lives in [`ios/VictoriaProbe`](ios/VictoriaProbe). It discovers the Metal device, reports supported GPU families and memory limits, compiles a small Metal shader at runtime, and draws a live full-screen triangle. It is a graphics-platform probe only; it does not load or run the Xbox executable. See [the probe guide](ios/VictoriaProbe/README.md).
 
 ## Architecture and research notes
 
