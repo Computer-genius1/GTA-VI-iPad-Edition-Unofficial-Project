@@ -32,6 +32,25 @@ enum X64SandboxTests {
         ])
         require(nestedCalls[.rax] == 42, "Nested CALL/RET sequence failed; RAX=\(nestedCalls[.rax]), instructions=\(nestedCalls.instructionsExecuted)")
 
+        // Near JZ (0F 84 rel32) must select the second result.
+        let nearConditional = try! X64Sandbox.execute([
+            0x48,0xB8,9,0,0,0,0,0,0,0,
+            0x48,0xBB,9,0,0,0,0,0,0,0,
+            0x48,0x39,0xD8,
+            0x0F,0x84,0x0B,0,0,0,
+            0x48,0xB8,1,0,0,0,0,0,0,0,0xC3,
+            0x48,0xB8,2,0,0,0,0,0,0,0,0xC3
+        ])
+        require(nearConditional[.rax] == 2, "Near JZ rel32 failed")
+
+        // Near JMP rel32 skips a complete instruction and its RET.
+        let nearJump = try! X64Sandbox.execute([
+            0xE9,0x0B,0,0,0,
+            0x48,0xB8,1,0,0,0,0,0,0,0,0xC3,
+            0x48,0xB8,2,0,0,0,0,0,0,0,0xC3
+        ])
+        require(nearJump[.rax] == 2, "Near JMP rel32 failed")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
@@ -81,6 +100,14 @@ enum X64SandboxTests {
         }
         expectFailure("call-depth limit", bytes: [0xE8,0xFB,0xFF,0xFF,0xFF]) { error in
             if case X64Sandbox.SandboxError.callStackOverflow = error { return true }
+            return false
+        }
+        expectFailure("unsupported parity branch", bytes: [0x0F,0x8A,0,0,0,0,0xC3]) { error in
+            if case X64Sandbox.SandboxError.unsupportedInstruction = error { return true }
+            return false
+        }
+        expectFailure("truncated near branch", bytes: [0x0F,0x84,0x01,0x00]) { error in
+            if case X64Sandbox.SandboxError.truncatedInstruction = error { return true }
             return false
         }
         expectFailure("out-of-range branch", bytes: [0xEB, 0x7F, 0xC3]) { error in
