@@ -37,7 +37,7 @@ The native probe is a first independent milestone only. It does not run the supp
 
 ### Phase 0 — Input assessment
 - [x] Record the supplied executable's SHA-256 and size.
-- [x] Confirm PE32+ x86-64 format and inspect sections/imports.
+- [x] Review reported PE32+ x86-64 metadata and imports (fresh verification of the actual file pending).
 - [x] Identify Xbox-specific imported modules.
 - [ ] Establish provenance and completeness of the supplied input.
 
