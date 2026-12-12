@@ -55,8 +55,8 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [ ] Document iPadOS execution, signing, JIT and sandbox constraints.
 - [x] Add an interpreter-only x86-64 subset prototype (MOV immediate/register, ADD, SUB, XOR, CMP, short JMP/JZ/JNZ, PUSH/POP, NOP, RET) with bounded synthetic self-tests; no JIT or executable loading.
 - [x] Add a fixed-size synthetic virtual-memory region with bounded reads/writes, little-endian 64-bit access and read-only/read-write protection.
-- [x] Connect a deliberately narrow, bounds-checked base-register MOV load/store form to the synthetic memory region.
-- [ ] Add SIB and displacement addressing only after dedicated decoder and bounds tests.
+- [x] Connect bounds-checked MOV load/store forms to the synthetic memory region, including SIB base/index/scale and signed displacement decoding.
+- [ ] Expand the addressing decoder incrementally; RIP-relative and other unimplemented forms remain explicitly rejected.
 - [ ] Determine a legally and technically viable CPU execution strategy for real workloads.
 
 ### Phase 2 — Compatibility foundations
