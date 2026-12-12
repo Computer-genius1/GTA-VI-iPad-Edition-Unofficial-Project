@@ -6,9 +6,7 @@ An independent research project investigating the feasibility of running an auth
 
 ## Fresh development direction
 
-Development is restarting around the supplied `game_scarlett_master.exe` as a static-analysis input. The immediate goal is to establish a technically honest compatibility architecture before attempting game execution.
-
-The supplied file's PE headers and imports indicate an Xbox Scarlett / GDK-oriented x86-64 executable, including imports such as `d3d12_xs.dll`, `xmem.dll`, `xg_xs.dll`, `XboxBvhBuilder.dll`, and Xbox audio/input components. This does not independently verify the file's provenance or prove that it is a complete GTA VI build.
+Development is restarting around `game_scarlett_master.exe` as the named static-analysis input. The actual executable bytes are not stored in this repository and were not available to re-open in this session. Existing project notes report an x86-64 PE32+ file with Xbox Scarlett / GDK-oriented imports such as `d3d12_xs.dll`, `xmem.dll`, `xg_xs.dll`, `XboxBvhBuilder.dll`, and Xbox audio/input components; those details still need to be verified against the actual file with the new local inspector. This does not establish the file's provenance or prove that it is a complete GTA VI build.
 
 ## Technical status
 
