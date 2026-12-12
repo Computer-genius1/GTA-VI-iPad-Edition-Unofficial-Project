@@ -53,9 +53,10 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [ ] Add malformed-file and synthetic PE fixtures for the Swift parser; add delay-load imports, exports, relocation and exception-directory analysis.
 - [ ] Install and run the unsigned device build on physical M4 iPad Pro hardware (requires signing and device access).
 - [ ] Document iPadOS execution, signing, JIT and sandbox constraints.
-- [x] Add an interpreter-only x86-64 subset prototype (MOV immediate/register, ADD, SUB, XOR, CMP, short JMP/JZ/JNZ, PUSH/POP, NOP, RET) with bounded synthetic self-tests; no JIT or executable loading.
+- [x] Add an interpreter-only x86-64 subset prototype (MOV immediate/register, ADD, SUB, XOR, CMP, short JMP/JZ/JNZ, PUSH/POP, NOP, relative CALL/RET) with bounded synthetic self-tests; no JIT or executable loading.
 - [x] Add a fixed-size synthetic virtual-memory region with bounded reads/writes, little-endian 64-bit access and read-only/read-write protection.
 - [x] Connect bounds-checked MOV load/store forms to the synthetic memory region, including SIB base/index/scale and signed displacement decoding.
+- [x] Add bounded relative CALL/RET control flow with a separate 64-entry return-address stack and nested-call/depth-limit tests.
 - [ ] Expand the addressing decoder incrementally; RIP-relative and other unimplemented forms remain explicitly rejected.
 - [ ] Determine a legally and technically viable CPU execution strategy for real workloads.
 
