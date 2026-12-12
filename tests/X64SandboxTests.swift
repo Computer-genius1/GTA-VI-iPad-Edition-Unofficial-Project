@@ -138,6 +138,26 @@ enum X64SandboxTests {
                 arithmetic32Overflow.flags.overflow && arithmetic32Overflow.flags.sign,
                 "32-bit immediate ADD did not report signed overflow")
 
+        // SHL, SHR and arithmetic SAR are bounded to the selected operand width.
+        let shiftProgram = try! X64Sandbox.execute([
+            0x48,0xB8,3,0,0,0,0,0,0,0,
+            0x48,0xC1,0xE0,2,       // SHL RAX, 2 -> 12
+            0x48,0xC1,0xE8,1,       // SHR RAX, 1 -> 6
+            0x48,0xC7,0xC3,0xF8,0xFF,0xFF,0xFF, // RBX = -8
+            0x48,0xC1,0xFB,1,       // SAR RBX, 1 -> -4
+            0xC3
+        ])
+        require(shiftProgram[.rax] == 6 && shiftProgram[.rbx] == UInt64.max - 3,
+                "SHL/SHR/SAR register operations failed")
+
+        let shift32 = try! X64Sandbox.execute([
+            0xC7,0xC0,0x01,0,0,0,
+            0xC1,0xE0,0x1F,
+            0xC3
+        ])
+        require(shift32[.rax] == 0x80000000 && shift32.flags.sign,
+                "32-bit SHL did not preserve operand width")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
