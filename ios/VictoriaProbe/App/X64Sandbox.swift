@@ -283,10 +283,11 @@ struct X64Sandbox {
 
             let isMove = opcode == 0x89 || opcode == 0x8B
             let isLEA = opcode == 0x8D
+            let isMOVSXD = opcode == 0x63 && (rex & 0x08) != 0
             let isArithmetic = opcode == 0x01 || opcode == 0x09 || opcode == 0x21 ||
                                opcode == 0x29 || opcode == 0x31 || opcode == 0x39 ||
                                opcode == 0x3B || opcode == 0x85
-            guard isMove || isLEA || isArithmetic else {
+            guard isMove || isLEA || isMOVSXD || isArithmetic else {
                 throw SandboxError.unsupportedInstruction(String(format: "0x%02X at byte %d", opcode, start))
             }
 
