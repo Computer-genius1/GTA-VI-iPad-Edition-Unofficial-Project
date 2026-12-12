@@ -124,9 +124,13 @@ enum X64SandboxTests {
             0x48,0x89,0x03,0xC3
         ]
         let smallRegion = try! X64VirtualMemory(baseAddress: 0x12000, size: 64)
-        expectFailure("memory operand crosses mapped boundary", bytes: outOfBoundsProgram, memory: smallRegion) { error in
-            if case X64VirtualMemory.MemoryError.addressOutOfRange = error { return true }
-            return false
+        do {
+            _ = try X64Sandbox.execute(outOfBoundsProgram, memory: smallRegion)
+            fatalError("FAIL: memory operand crossing mapped boundary unexpectedly succeeded")
+        } catch X64VirtualMemory.MemoryError.addressOutOfRange {
+            print("PASS: memory operand crosses mapped boundary")
+        } catch {
+            fatalError("FAIL: memory boundary check returned unexpected error: \(error)")
         }
 
         // Bounded synthetic virtual memory: byte access and little-endian words.
