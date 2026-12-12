@@ -204,7 +204,7 @@ struct X64Sandbox {
                     switch operation {
                     case 4: // SHL
                         carry = ((original >> (width - count)) & 1) != 0
-                        value = width64 ? (original << count) : UInt64(UInt32(truncatingIfNeeded: UInt32(truncatingIfNeeded: original) << count))
+                        value = width64 ? (original << count) : UInt64(UInt32(truncatingIfNeeded: original) << count)
                         flags.overflow = count == 1 ? (((value >> (width - 1)) & 1) != (carry ? 1 : 0)) : false
                     case 5: // SHR
                         carry = ((original >> (count - 1)) & 1) != 0
@@ -217,7 +217,7 @@ struct X64Sandbox {
                         } else {
                             value = UInt64(UInt32(bitPattern: Int32(bitPattern: UInt32(truncatingIfNeeded: original)) >> count))
                         }
-                        flags.overflow = count == 1 ? false : false
+                        flags.overflow = false
                     }
                     registers[destination] = width64 ? value : UInt64(UInt32(truncatingIfNeeded: value))
                     flags.carry = carry
