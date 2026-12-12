@@ -47,8 +47,8 @@ The native probe is a first independent milestone only. It does not run the supp
 - [x] Add a runtime Metal shader, render pipeline, and full-screen triangle.
 - [x] Add runtime GPU capability and memory-limit diagnostics.
 - [x] Add GitHub Actions to compile the app for the iOS Simulator.
-- [ ] Confirm a successful simulator build in CI.
-- [ ] Run the probe on physical M4 iPad Pro hardware and record the results.
+- [x] Confirm a successful simulator build in CI (Xcode 16.4; iOS Simulator target).
+- [ ] Run the probe on physical M4 iPad Pro hardware and record the results (requires device access).
 - [ ] Document iPadOS execution, signing, JIT and sandbox constraints.
 - [ ] Determine a legally and technically viable CPU execution strategy.
 
