@@ -61,7 +61,7 @@ struct X64Sandbox {
 
     /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
     /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register and NOP.
-    /// MOV supports 32-bit and 64-bit register operands plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
+    /// MOV supports 32-bit and 64-bit register operands, MOVSXD sign extension, plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
     /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil, programBaseAddress: UInt64 = 0x4_0000) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
@@ -251,6 +251,28 @@ struct X64Sandbox {
             let reg = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
             let rmLow = Int(modRM & 7)
             let rm = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+
+            // MOVSXD r64, r/m32 sign-extends a 32-bit source into a 64-bit destination.
+            if opcode == 0x63 && (rex & 0x08) != 0 {
+                let modRM = try readByte(bytes, at: &ip)
+                let mode = modRM >> 6
+                let destination = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
+                let rmLow = Int(modRM & 7)
+                let source: UInt32
+                if mode == 0b11 {
+                    let sourceRegister = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                    source = UInt32(truncatingIfNeeded: registers[sourceRegister])
+                } else {
+                    guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                    let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                       rmLow: rmLow, rex: rex, registers: registers,
+                                                       programBaseAddress: programBaseAddress)
+                    source = try mapped.readUInt32(at: address)
+                }
+                registers[destination] = UInt64(bitPattern: Int64(Int32(bitPattern: source)))
+                executed += 1
+                continue
+            }
 
             // LEA computes a bounded effective address without reading memory.
             if opcode == 0x8D {
