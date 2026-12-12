@@ -16,7 +16,8 @@ Development is restarting around `game_scarlett_master.exe` as the named static-
 - [x] Add a dependency-free, read-only PE32+ inspector with synthetic unit tests and GitHub Actions CI.
 - [x] Build a native iPad Metal capability prototype (SwiftUI + MetalKit); simulator and unsigned device-target builds pass in CI.
 - [x] Add an on-device, read-only PE32+ inspector that imports a user-selected executable, reports its headers/imported modules, and computes SHA-256 locally.
-- [ ] Prove a viable x86-64 execution strategy under iPadOS.
+- [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (initial subset only; not a general emulator).
+- [ ] Prove a viable x86-64 execution strategy for real workloads under iPadOS.
 - [ ] Research Xbox runtime, graphics, memory, storage and audio interfaces.
 - [ ] Demonstrate any game execution on physical iPad hardware.
 
@@ -28,7 +29,7 @@ A standard-library-only, read-only PE32+ metadata inspector is available at [`to
 
 ## Native iPad probe and executable inspection
 
-A SwiftUI/MetalKit iPad app lives in [`ios/VictoriaProbe`](ios/VictoriaProbe). It discovers the Metal device, reports supported GPU families and memory limits, compiles a small Metal shader at runtime, and draws a live full-screen triangle. It also lets the user select an authorized executable through the iPad document picker and inspect PE32+ headers, sections, imported module names, and SHA-256 locally. The selected file is not uploaded, launched, modified, or decrypted. The app does not load or execute Xbox code. See [the probe guide](ios/VictoriaProbe/README.md).
+A SwiftUI/MetalKit iPad app lives in [`ios/VictoriaProbe`](ios/VictoriaProbe). It discovers the Metal device, reports supported GPU families and memory limits, compiles a small Metal shader at runtime, and draws a live full-screen triangle. It also lets the user select an authorized executable through the iPad document picker and inspect PE32+ headers, sections, imported module names, and SHA-256 locally. The selected file is not uploaded, launched, modified, or decrypted. The app does not load or execute Xbox code. An additional interpreter-only sandbox runs a few original synthetic x86-64 instruction sequences; it is not a PE loader or general-purpose emulator. See [the probe guide](ios/VictoriaProbe/README.md).
 
 ## Architecture and research notes
 
