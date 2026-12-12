@@ -213,52 +213,26 @@ struct X64Sandbox {
                 continue
             }
 
-            // Group-1 immediate arithmetic: ADD/SUB/XOR/CMP r/m64, imm32/imm8.
-            if (opcode == 0x81 || opcode == 0x83) && (rex & 0x08) != 0 {
+            // Group-1 immediate arithmetic on register operands, 32-bit or 64-bit.
+            if (opcode == 0x81 || opcode == 0x83) {
                 let modRM = try readByte(bytes, at: &ip)
                 guard (modRM >> 6) == 0b11 else { throw SandboxError.unsupportedAddressingMode }
                 let operation = (modRM >> 3) & 7
                 let destination = Int(modRM & 7) + ((rex & 0x01) == 0 ? 0 : 8)
+                let width64 = (rex & 0x08) != 0
                 let immediate: UInt64
                 if opcode == 0x83 {
-                    immediate = UInt64(bitPattern: Int64(Int8(bitPattern: try readByte(bytes, at: &ip))))
+                    let signed = Int64(Int8(bitPattern: try readByte(bytes, at: &ip)))
+                    immediate = width64 ? UInt64(bitPattern: signed) : UInt64(UInt32(bitPattern: Int32(signed)))
                 } else {
                     let raw = try readUInt32(bytes, at: &ip)
-                    immediate = UInt64(bitPattern: Int64(Int32(bitPattern: raw)))
+                    immediate = width64
+                        ? UInt64(bitPattern: Int64(Int32(bitPattern: raw)))
+                        : UInt64(raw)
                 }
-                let lhs = registers[destination]
-                switch operation {
-                case 0:
-                    let (value, carry) = lhs.addingReportingOverflow(immediate)
-                    registers[destination] = value
-                    flags.carry = carry
-                    flags.overflow = ((~(lhs ^ immediate) & (lhs ^ value)) >> 63) != 0
-                    flags.zero = value == 0
-                    flags.sign = (value >> 63) != 0
-                case 1, 4:
-                    let value = operation == 1 ? (lhs | immediate) : (lhs & immediate)
-                    registers[destination] = value
-                    flags.carry = false
-                    flags.overflow = false
-                    flags.zero = value == 0
-                    flags.sign = (value >> 63) != 0
-                case 5, 7:
-                    let (value, borrow) = lhs.subtractingReportingOverflow(immediate)
-                    if operation == 5 { registers[destination] = value }
-                    flags.carry = borrow
-                    flags.overflow = (((lhs ^ immediate) & (lhs ^ value)) >> 63) != 0
-                    flags.zero = value == 0
-                    flags.sign = (value >> 63) != 0
-                case 6:
-                    let value = lhs ^ immediate
-                    registers[destination] = value
-                    flags.carry = false
-                    flags.overflow = false
-                    flags.zero = value == 0
-                    flags.sign = (value >> 63) != 0
-                default:
-                    throw SandboxError.unsupportedInstruction(String(format: "group-1 operation %d", operation))
-                }
+                let outcome = try applyArithmetic(operation, lhs: registers[destination],
+                                                  rhs: immediate, width64: width64, flags: &flags)
+                if outcome.writes { registers[destination] = outcome.value }
                 executed += 1
                 continue
             }
@@ -267,7 +241,7 @@ struct X64Sandbox {
             let isArithmetic = opcode == 0x01 || opcode == 0x09 || opcode == 0x21 ||
                                opcode == 0x29 || opcode == 0x31 || opcode == 0x39 ||
                                opcode == 0x3B || opcode == 0x85
-            guard isMove || (isArithmetic && (rex & 0x08) != 0) else {
+            guard isMove || isArithmetic else {
                 throw SandboxError.unsupportedInstruction(String(format: "0x%02X at byte %d", opcode, start))
             }
 
@@ -308,43 +282,27 @@ struct X64Sandbox {
                 registers[rm] = (rex & 0x08) != 0 ? right : UInt64(UInt32(truncatingIfNeeded: right))
             case 0x8B:
                 registers[reg] = (rex & 0x08) != 0 ? left : UInt64(UInt32(truncatingIfNeeded: left))
-            case 0x01:
-                let (value, carry) = left.addingReportingOverflow(right)
-                registers[rm] = value
-                flags.carry = carry
-                flags.overflow = ((~(left ^ right) & (left ^ value)) >> 63) != 0
-                flags.zero = value == 0
-                flags.sign = (value >> 63) != 0
-            case 0x09, 0x21, 0x85:
-                let value = opcode == 0x09 ? (left | right) : (left & right)
-                if opcode != 0x85 { registers[rm] = value }
-                flags.carry = false
-                flags.overflow = false
-                flags.zero = value == 0
-                flags.sign = (value >> 63) != 0
-            case 0x29:
-                let (value, borrow) = left.subtractingReportingOverflow(right)
-                registers[rm] = value
-                flags.carry = borrow
-                flags.overflow = (((left ^ right) & (left ^ value)) >> 63) != 0
-                flags.zero = value == 0
-                flags.sign = (value >> 63) != 0
-            case 0x31:
-                let value = left ^ right
-                registers[rm] = value
-                flags.carry = false
-                flags.overflow = false
-                flags.zero = value == 0
-                flags.sign = (value >> 63) != 0
-            case 0x39, 0x3B:
-                let a = opcode == 0x39 ? left : right
-                let b = opcode == 0x39 ? right : left
-                let (value, borrow) = a.subtractingReportingOverflow(b)
-                flags.carry = borrow
-                flags.overflow = (((a ^ b) & (a ^ value)) >> 63) != 0
-                flags.zero = value == 0
-                flags.sign = (value >> 63) != 0
-            default: throw SandboxError.unsupportedInstruction(String(format: "0x%02X", opcode))
+            default:
+                let operation: UInt8
+                let lhs: UInt64
+                let rhs: UInt64
+                switch opcode {
+                case 0x01: operation = 0; lhs = left; rhs = right
+                case 0x09: operation = 1; lhs = left; rhs = right
+                case 0x21: operation = 4; lhs = left; rhs = right
+                case 0x29: operation = 5; lhs = left; rhs = right
+                case 0x31: operation = 6; lhs = left; rhs = right
+                case 0x39: operation = 7; lhs = left; rhs = right
+                case 0x3B: operation = 7; lhs = right; rhs = left
+                case 0x85: operation = 8; lhs = left; rhs = right
+                default: throw SandboxError.unsupportedInstruction(String(format: "0x%02X", opcode))
+                }
+                let outcome = try applyArithmetic(operation, lhs: lhs, rhs: rhs,
+                                                  width64: (rex & 0x08) != 0, flags: &flags)
+                if outcome.writes {
+                    let destination = (opcode == 0x3B) ? reg : rm
+                    registers[destination] = outcome.value
+                }
             }
             executed += 1
         }
@@ -371,6 +329,77 @@ struct X64Sandbox {
             } catch {
                 return SelfTest(name: name, passed: false, detail: error.localizedDescription)
             }
+        }
+    }
+
+    private static func applyArithmetic(
+        _ operation: UInt8, lhs: UInt64, rhs: UInt64, width64: Bool,
+        flags: inout Flags
+    ) throws -> (value: UInt64, writes: Bool) {
+        if width64 {
+            switch operation {
+            case 0:
+                let (value, carry) = lhs.addingReportingOverflow(rhs)
+                flags.carry = carry
+                flags.overflow = ((~(lhs ^ rhs) & (lhs ^ value)) >> 63) != 0
+                flags.zero = value == 0
+                flags.sign = (value >> 63) != 0
+                return (value, true)
+            case 1, 4, 6, 8:
+                let value: UInt64
+                switch operation {
+                case 1: value = lhs | rhs
+                case 4, 8: value = lhs & rhs
+                default: value = lhs ^ rhs
+                }
+                flags.carry = false
+                flags.overflow = false
+                flags.zero = value == 0
+                flags.sign = (value >> 63) != 0
+                return (value, operation != 8)
+            case 5, 7:
+                let (value, borrow) = lhs.subtractingReportingOverflow(rhs)
+                flags.carry = borrow
+                flags.overflow = (((lhs ^ rhs) & (lhs ^ value)) >> 63) != 0
+                flags.zero = value == 0
+                flags.sign = (value >> 63) != 0
+                return (value, operation == 5)
+            default:
+                throw SandboxError.unsupportedInstruction("arithmetic operation \(operation)")
+            }
+        }
+
+        let a = UInt32(truncatingIfNeeded: lhs)
+        let b = UInt32(truncatingIfNeeded: rhs)
+        switch operation {
+        case 0:
+            let (value, carry) = a.addingReportingOverflow(b)
+            flags.carry = carry
+            flags.overflow = ((~(a ^ b) & (a ^ value)) >> 31) != 0
+            flags.zero = value == 0
+            flags.sign = (value >> 31) != 0
+            return (UInt64(value), true)
+        case 1, 4, 6, 8:
+            let value: UInt32
+            switch operation {
+            case 1: value = a | b
+            case 4, 8: value = a & b
+            default: value = a ^ b
+            }
+            flags.carry = false
+            flags.overflow = false
+            flags.zero = value == 0
+            flags.sign = (value >> 31) != 0
+            return (UInt64(value), operation != 8)
+        case 5, 7:
+            let (value, borrow) = a.subtractingReportingOverflow(b)
+            flags.carry = borrow
+            flags.overflow = (((a ^ b) & (a ^ value)) >> 31) != 0
+            flags.zero = value == 0
+            flags.sign = (value >> 31) != 0
+            return (UInt64(value), operation == 5)
+        default:
+            throw SandboxError.unsupportedInstruction("arithmetic operation \(operation)")
         }
     }
 
