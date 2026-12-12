@@ -90,6 +90,45 @@ enum X64SandboxTests {
             return false
         }
 
+        // SIB: [RBX + RSI*4 + 8], with an 8-bit displacement.
+        let sibProgram: [UInt8] = [
+            0x48,0xB8,0xEF,0xBE,0xAD,0xDE,0,0,0,0,
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0xBE,2,0,0,0,0,0,0,0,
+            0x48,0x89,0x44,0xB3,0x08,
+            0x48,0x8B,0x4C,0xB3,0x08,
+            0xC3
+        ]
+        let sibMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 128)
+        let sibResult = try! X64Sandbox.execute(sibProgram, memory: sibMemory)
+        require(sibResult[.rcx] == 0xDEADBEEF, "SIB indexed MOV round-trip failed")
+        require(try! sibResult.memory!.readUInt64(at: 0x12010) == 0xDEADBEEF,
+                "SIB displacement wrote to the wrong address")
+
+        // Base + 32-bit displacement form: [RBX + 16].
+        let disp32Program: [UInt8] = [
+            0x48,0xB8,0x34,0x12,0,0,0,0,0,0,
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0x89,0x83,0x10,0,0,0,
+            0x48,0x8B,0x8B,0x10,0,0,0,
+            0xC3
+        ]
+        let disp32Memory = try! X64VirtualMemory(baseAddress: 0x12000, size: 128)
+        let disp32Result = try! X64Sandbox.execute(disp32Program, memory: disp32Memory)
+        require(disp32Result[.rcx] == 0x1234, "32-bit displacement MOV failed")
+
+        // A decoded effective address outside the mapped region must be rejected.
+        let outOfBoundsProgram: [UInt8] = [
+            0x48,0xB8,1,0,0,0,0,0,0,0,
+            0x48,0xBB,0xF8,0x20,0x01,0,0,0,0,0,
+            0x48,0x89,0x03,0xC3
+        ]
+        let smallRegion = try! X64VirtualMemory(baseAddress: 0x12000, size: 64)
+        expectFailure("memory operand crosses mapped boundary", bytes: outOfBoundsProgram, memory: smallRegion) { error in
+            if case X64VirtualMemory.MemoryError.addressOutOfRange = error { return true }
+            return false
+        }
+
         // Bounded synthetic virtual memory: byte access and little-endian words.
         var memory = try! X64VirtualMemory(baseAddress: 0x2000, size: 64)
         try! memory.write([0x11, 0x22, 0x33, 0x44], at: 0x2004)
@@ -127,14 +166,21 @@ enum X64SandboxTests {
     private static func expectFailure(
         _ name: String,
         bytes: [UInt8],
+        memory: X64VirtualMemory? = nil,
         matching predicate: (X64Sandbox.SandboxError) -> Bool
     ) {
         do {
-            _ = try X64Sandbox.execute(bytes)
+            _ = try X64Sandbox.execute(bytes, memory: memory)
             fatalError("FAIL: \(name) unexpectedly succeeded")
         } catch let error as X64Sandbox.SandboxError {
             require(predicate(error), "FAIL: \(name) returned unexpected error: \(error)")
             print("PASS: \(name)")
+        } catch let error as X64VirtualMemory.MemoryError {
+            if case .addressOutOfRange = error {
+                print("PASS: \(name)")
+            } else {
+                fatalError("FAIL: \(name) returned unexpected memory error: \(error)")
+            }
         } catch {
             fatalError("FAIL: \(name) returned non-sandbox error: \(error)")
         }
