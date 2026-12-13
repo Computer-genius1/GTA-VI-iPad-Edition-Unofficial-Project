@@ -335,6 +335,96 @@ struct PEImageReadOnlyView: Sendable {
     }
 }
 
+enum PEImageWriteMode: Sendable {
+    case runtime
+    case loader
+}
+
+/// Bounded in-memory patch overlay over the read-only file-backed view.
+/// Writes never touch the source file; loader writes are distinct from runtime permissions.
+struct PEImagePatchOverlay: Sendable {
+    let base: PEImageReadOnlyView
+    let maximumPatchBytes: Int
+    private(set) var patches: [UInt32: UInt8] = [:]
+
+    init(base: PEImageReadOnlyView, maximumPatchBytes: Int = 1_048_576) {
+        self.base = base
+        self.maximumPatchBytes = max(0, maximumPatchBytes)
+    }
+
+    var patchByteCount: Int { patches.count }
+
+    mutating func write(rva: UInt32, bytes: Data, mode: PEImageWriteMode) throws {
+        if bytes.isEmpty { return }
+        guard bytes.count <= maximumPatchBytes else {
+            throw PEImageOverlayError.patchLimitExceeded
+        }
+
+        let start = UInt64(rva)
+        let length = UInt64(bytes.count)
+        let (end, overflow) = start.addingReportingOverflow(length)
+        guard !overflow,
+              let segment = base.segments.first(where: { candidate in
+                  let span = max(candidate.virtualSize, candidate.fileBackedSize)
+                  let segmentStart = UInt64(candidate.virtualAddress)
+                  return start >= segmentStart && end <= segmentStart + span
+              }) else {
+            throw PEImageOverlayError.unmappedRange
+        }
+
+        switch mode {
+        case .runtime:
+            guard segment.permissions.contains("W") else {
+                throw PEImageOverlayError.writeAccessDenied
+            }
+        case .loader:
+            guard segment.name != "headers" else {
+                throw PEImageOverlayError.headerWriteDenied
+            }
+        }
+
+        let newByteCount = (0..<bytes.count).reduce(into: 0) { count, index in
+            let address = UInt32(start + UInt64(index))
+            if patches[address] == nil { count += 1 }
+        }
+        guard newByteCount <= maximumPatchBytes - patches.count else {
+            throw PEImageOverlayError.patchLimitExceeded
+        }
+
+        for index in 0..<bytes.count {
+            let address = UInt32(start + UInt64(index))
+            patches[address] = bytes[index]
+        }
+    }
+
+    func read(rva: UInt32, count: Int) throws -> Data {
+        var result = try base.read(rva: rva, count: count)
+        for index in 0..<result.count {
+            let address = UInt64(rva) + UInt64(index)
+            guard address <= UInt64(UInt32.max),
+                  let replacement = patches[UInt32(address)] else { continue }
+            result[index] = replacement
+        }
+        return result
+    }
+}
+
+enum PEImageOverlayError: LocalizedError {
+    case unmappedRange
+    case writeAccessDenied
+    case headerWriteDenied
+    case patchLimitExceeded
+
+    var errorDescription: String? {
+        switch self {
+        case .unmappedRange: return "The patch range is outside a mapped PE segment."
+        case .writeAccessDenied: return "The section does not permit runtime writes."
+        case .headerWriteDenied: return "Loader overlay writes to PE headers are not permitted."
+        case .patchLimitExceeded: return "The bounded PE patch overlay limit was exceeded."
+        }
+    }
+}
+
 enum PEImageReadError: LocalizedError {
     case readLimitExceeded
     case unmappedRange
