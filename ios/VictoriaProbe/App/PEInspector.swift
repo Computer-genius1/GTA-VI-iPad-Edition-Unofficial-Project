@@ -303,6 +303,72 @@ enum PEInspector {
             ))
         }
 
+        // Validate the layout before any RVA-to-file translation. This is inventory
+        // validation only: no image allocation, section copying, or relocation occurs.
+        guard sectionAlignment > 0, fileAlignment > 0,
+              sectionAlignment.isMultiple(of: 1), fileAlignment.isMultiple(of: 1),
+              (sectionAlignment & (sectionAlignment - 1)) == 0,
+              (fileAlignment & (fileAlignment - 1)) == 0,
+              sectionAlignment >= fileAlignment,
+              (sectionAlignment >= 0x1000 || sectionAlignment == fileAlignment),
+              sizeOfImage > 0,
+              sizeOfImage % sectionAlignment == 0,
+              sizeOfHeaders > 0, sizeOfHeaders <= data.count,
+              sizeOfHeaders % Int(fileAlignment) == 0,
+              sectionTable + sectionCount * 40 <= sizeOfHeaders else {
+            throw InspectionError.invalidImageLayout
+        }
+
+        let virtualRanges: [(start: UInt64, end: UInt64)] = try sections.map { section in
+            let span = UInt64(max(section.virtualSize, section.rawSize))
+            let start = UInt64(section.virtualAddress)
+            let (unroundedEnd, overflow) = start.addingReportingOverflow(span)
+            guard !overflow else { throw InspectionError.invalidImageLayout }
+            let alignment = UInt64(sectionAlignment)
+            let (roundedInput, roundOverflow) = unroundedEnd.addingReportingOverflow(alignment - 1)
+            guard !roundOverflow else { throw InspectionError.invalidImageLayout }
+            let end = (roundedInput / alignment) * alignment
+            guard start >= UInt64(sizeOfHeaders),
+                  section.virtualAddress % sectionAlignment == 0,
+                  end <= UInt64(sizeOfImage) else {
+                throw InspectionError.invalidImageLayout
+            }
+            return (start, end)
+        }.sorted { $0.start < $1.start }
+        if virtualRanges.count > 1 {
+            for index in 1..<virtualRanges.count where virtualRanges[index].start < virtualRanges[index - 1].end {
+                throw InspectionError.invalidImageLayout
+            }
+        }
+
+        let rawRanges: [(start: UInt64, end: UInt64)] = try sections.compactMap { section in
+            guard section.rawSize > 0 else { return nil }
+            let start = UInt64(section.rawPointer)
+            let size = UInt64(section.rawSize)
+            let (end, overflow) = start.addingReportingOverflow(size)
+            guard !overflow, start >= UInt64(sizeOfHeaders),
+                  section.rawPointer % fileAlignment == 0,
+                  section.rawSize % fileAlignment == 0,
+                  end <= UInt64(data.count) else {
+                throw InspectionError.invalidImageLayout
+            }
+            return (start, end)
+        }.sorted { $0.start < $1.start }
+        if rawRanges.count > 1 {
+            for index in 1..<rawRanges.count where rawRanges[index].start < rawRanges[index - 1].end {
+                throw InspectionError.invalidImageLayout
+            }
+        }
+        if entryPointRVA != 0 {
+            let isExecutableEntry = sections.contains { section in
+                let span = max(section.virtualSize, section.rawSize)
+                return section.characteristics & 0x2000_0000 != 0 &&
+                    entryPointRVA >= section.virtualAddress &&
+                    UInt64(entryPointRVA) < UInt64(section.virtualAddress) + UInt64(span)
+            }
+            guard isExecutableEntry else { throw InspectionError.invalidImageLayout }
+        }
+
         func fileOffset(for rva: UInt32, length: Int = 1) throws -> Int {
             if rva < sizeOfHeaders {
                 let offset = Int(rva)
@@ -535,6 +601,7 @@ enum PEInspector {
         case invalidOptionalHeader
         case unsupportedPEFormat(UInt16)
         case invalidSectionTable
+        case invalidImageLayout
         case invalidRVA
         case invalidImportName
         case invalidRelocationTable
@@ -549,6 +616,7 @@ enum PEInspector {
             case .invalidOptionalHeader: return "The PE optional header is incomplete."
             case .unsupportedPEFormat(let magic): return String(format: "Only PE32+ is supported (found 0x%04x).", magic)
             case .invalidSectionTable: return "The PE section table is invalid or truncated."
+            case .invalidImageLayout: return "The PE image layout contains invalid alignment, overlapping sections, out-of-range data, or a non-executable entry point."
             case .invalidRVA: return "The PE contains an invalid relative virtual address."
             case .invalidImportName: return "The PE import table contains an invalid module name."
             case .invalidRelocationTable: return "The PE base-relocation directory is malformed or exceeds the safety limits."
