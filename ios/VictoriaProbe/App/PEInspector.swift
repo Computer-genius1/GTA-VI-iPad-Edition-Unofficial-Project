@@ -470,11 +470,12 @@ struct PEInspectionReport: Sendable {
 /// Read-only, file-backed view of a validated PE image. It reads only requested
 /// ranges and synthesizes zero-fill bytes; it never allocates SizeOfImage.
 struct PEImageReadOnlyView: Sendable {
+    static let maximumReadSize = 16_777_216
     let url: URL
     let segments: [PEImageMappingSegment]
     let maximumReadSize: Int
 
-    init(url: URL, report: PEInspectionReport, maximumReadSize: Int = 1_048_576) {
+    init(url: URL, report: PEInspectionReport, maximumReadSize: Int = Self.maximumReadSize) {
         self.url = url
         self.segments = report.imageMappingPlan
         self.maximumReadSize = maximumReadSize
@@ -505,6 +506,7 @@ struct PEImageReadOnlyView: Sendable {
             ? min(length, segment.fileBackedSize - delta)
             : 0
         var result = Data()
+        result.reserveCapacity(count)
 
         if fileAvailable > 0 {
             let accessed = url.startAccessingSecurityScopedResource()
@@ -562,6 +564,43 @@ struct PEImagePageCache: Sendable {
         let (end, overflow) = start.addingReportingOverflow(UInt64(count))
         guard !overflow, end <= UInt64(UInt32.max) + 1 else {
             throw PEImageReadError.unmappedRange
+        }
+
+        // The PE entry-point window is page-aligned and contiguous within one executable
+        // section. Read it in one file operation, then populate the bounded page cache.
+        // This avoids opening the selected file once for each of thousands of pages.
+        if rva % UInt32(Self.pageSize) == 0 && count % Self.pageSize == 0 {
+            let requestedSegment = base.segments.first { candidate in
+                let lower = UInt64(candidate.virtualAddress)
+                let upper = lower + candidate.mappedSize
+                return start >= lower && end <= upper && candidate.permissions.contains("X")
+            }
+            guard requestedSegment != nil else { throw PEImageReadError.executeAccessDenied }
+
+            let pageCount = count / Self.pageSize
+            let pageRVAs = (0..<pageCount).map { rva + UInt32($0 * Self.pageSize) }
+            if pageRVAs.allSatisfy({ pages[$0] != nil }) {
+                var cachedOutput = Data()
+                cachedOutput.reserveCapacity(count)
+                for pageRVA in pageRVAs {
+                    if let page = pages[pageRVA] { cachedOutput.append(page) }
+                }
+                return cachedOutput
+            }
+
+            let output = try base.read(rva: rva, count: count)
+            for (index, pageRVA) in pageRVAs.enumerated() {
+                let lower = index * Self.pageSize
+                let page = output.subdata(in: lower..<(lower + Self.pageSize))
+                pages[pageRVA] = page
+                accessOrder.removeAll { $0 == pageRVA }
+                accessOrder.append(pageRVA)
+                while pages.count > maximumCachedPages, let oldest = accessOrder.first {
+                    accessOrder.removeFirst()
+                    pages.removeValue(forKey: oldest)
+                }
+            }
+            return output
         }
 
         var output = Data()
