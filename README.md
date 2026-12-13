@@ -19,6 +19,7 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (limited subset; not a general emulator).
 - [x] Add a sparse PE image map plan, bounded file-backed RVA reader, zero-fill handling, and capped in-memory patch overlay.
 - [x] Add a sparse guest virtual-address space that translates image VAs to validated RVAs, supports bounded reads and permission-checked overlays, and avoids allocating the full PE image.
+- [x] Apply validated PE32+ DIR64 relocations to a rebased sparse guest image through a bounded loader-only overlay; the original executable remains unchanged.
 - [x] Add a shared x86-64 guest-memory interface and connect the sparse PE address space to the interpreter; synthetic PE tests now exercise RIP-relative image-data reads through that bridge.
 - [x] Connect the executable-only PE page cache to a bounded x86-64 interpreter probe that starts at the PE entry-point offset; the probe reads one 4 KiB page and enforces a 256-instruction budget.
 - [x] Validate all 598,282 non-ABSOLUTE relocation targets against mapped image ranges; apply DIR64 only to small synthetic test images.
