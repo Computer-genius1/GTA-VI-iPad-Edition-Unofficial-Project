@@ -220,7 +220,13 @@ enum PEInspector {
             if accessed { url.stopAccessingSecurityScopedResource() }
         }
 
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        if let size = attributes[.size] as? NSNumber,
+           size.int64Value > Int64(maximumFileSize) {
+            throw InspectionError.fileTooLarge
+        }
         let data = try Data(contentsOf: url, options: [.mappedIfSafe])
+        guard data.count <= maximumFileSize else { throw InspectionError.fileTooLarge }
         guard data.count >= 0x40, data[0] == 0x4D, data[1] == 0x5A else {
             throw InspectionError.invalidDOSHeader
         }
@@ -333,6 +339,7 @@ enum PEInspector {
         }
 
         var importLibraries: [PEImportLibrary] = []
+        var totalImportedSymbols = 0
         if directoryCount > 1, optionalSize >= 128 {
             let importRVA = try readUInt32(data, at: optional + 120)
             let importSize = try readUInt32(data, at: optional + 124)
@@ -358,14 +365,20 @@ enum PEInspector {
                             let thunkOffset = try fileOffset(for: thunkRVA, length: 8)
                             let thunk = try readUInt64(data, at: thunkOffset)
                             if thunk == 0 { break }
+                            guard totalImportedSymbols < maximumImportedSymbols else {
+                                throw InspectionError.invalidImportTable
+                            }
                             if (thunk & 0x8000_0000_0000_0000) != 0 {
                                 symbols.append("Ordinal \(thunk & 0xFFFF)")
+                                totalImportedSymbols += 1
                             } else if thunk <= UInt64(UInt32.max) {
                                 let importNameOffset = try fileOffset(for: UInt32(thunk), length: 2)
                                 let symbolName = try readCString(at: importNameOffset + 2)
                                 symbols.append(symbolName)
+                                totalImportedSymbols += 1
                             } else {
                                 symbols.append("Unresolved thunk (0x\(String(thunk, radix: 16)))")
+                                totalImportedSymbols += 1
                             }
                         }
                     }
@@ -522,6 +535,8 @@ enum PEInspector {
         case invalidRVA
         case invalidImportName
         case invalidRelocationTable
+        case invalidImportTable
+        case fileTooLarge
         case truncatedFile
 
         var errorDescription: String? {
@@ -534,6 +549,8 @@ enum PEInspector {
             case .invalidRVA: return "The PE contains an invalid relative virtual address."
             case .invalidImportName: return "The PE import table contains an invalid module name."
             case .invalidRelocationTable: return "The PE base-relocation directory is malformed or exceeds the safety limits."
+            case .invalidImportTable: return "The PE import table exceeds the symbol safety limit."
+            case .fileTooLarge: return "The selected executable exceeds the 512 MiB inspection safety limit."
             case .truncatedFile: return "The selected file is truncated or malformed."
             }
         }
