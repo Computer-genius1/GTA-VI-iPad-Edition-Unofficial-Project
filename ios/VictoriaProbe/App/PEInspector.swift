@@ -879,7 +879,7 @@ enum X64ProcessMemoryError: LocalizedError {
 
 struct X64ProcessMemory: Sendable, X64MemoryAccess {
     static let tlsBaseAddress: UInt64 = 0x0000_7FFE_0000_0000
-    static let tlsVectorBaseAddress: UInt64 = 0x0000_7FFE_0000_2000
+    static let tlsVectorBaseAddress: UInt64 = 0x0000_7FFE_4000_0000
     static let tlsVectorSize = 4_096
     static let environmentBaseAddress: UInt64 = 0x0000_7FFE_1000_0000
     static let tebBaseAddress: UInt64 = 0x0000_7FFE_2000_0000
@@ -911,7 +911,8 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         stackSize: Int = 65_536,
         maximumCachedPages: Int = 2,
         commandLine: String = "",
-        executableName: String = "game.exe"
+        executableName: String = "game.exe",
+        guestEnvironment: PEGuestBootstrapEnvironment = .testEnvironment
     ) throws {
         image = PEGuestAddressSpace(
             url: url, report: report, guestImageBase: guestImageBase,
@@ -929,13 +930,14 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
             size: Self.environmentBufferSize,
             access: .readWrite
         )
-        try environmentMemory.writeUInt64(Self.argvArrayAddress, at: Self.argvPointerVariableAddress)
-        try environmentMemory.writeUInt32(1, at: Self.argcVariableAddress)
+        try environmentMemory.writeUInt64(Self.argvArrayAddress, at: guestEnvironment.argvPointerVariableAddress)
+        try environmentMemory.writeUInt32(1, at: guestEnvironment.argcVariableAddress)
         try environmentMemory.writeUInt64(Self.argv0Address, at: Self.argvArrayAddress)
         try environmentMemory.writeUInt64(0, at: Self.argvArrayAddress + 8)
         try environmentMemory.write(executableNameBytes + [0], at: Self.argv0Address)
-        try environmentMemory.write(commandLineBytes + [0], at: Self.commandLineAddress)
+        try environmentMemory.write(commandLineBytes + [0], at: guestEnvironment.commandLineAddress)
         environment = environmentMemory
+        self.guestEnvironment = guestEnvironment
 
         var pebMemory = try X64VirtualMemory(
             baseAddress: Self.pebBaseAddress, size: 4_096, access: .readWrite
@@ -949,8 +951,8 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         try tebMemory.writeUInt64(UInt64(stack.baseAddress + UInt64(stack.size)), at: Self.tebBaseAddress + 0x08)
         try tebMemory.writeUInt64(stack.baseAddress, at: Self.tebBaseAddress + 0x10)
         try tebMemory.writeUInt64(Self.tebBaseAddress, at: Self.tebBaseAddress + 0x30)
-        try tebMemory.writeUInt64(0x2001, at: Self.tebBaseAddress + 0x40)
-        try tebMemory.writeUInt64(0x1001, at: Self.tebBaseAddress + 0x48)
+        try tebMemory.writeUInt64(UInt64(guestEnvironment.processID), at: Self.tebBaseAddress + 0x40)
+        try tebMemory.writeUInt64(UInt64(guestEnvironment.threadID), at: Self.tebBaseAddress + 0x48)
         try tebMemory.writeUInt64(0, at: Self.tebBaseAddress + 0x58)
         try tebMemory.writeUInt64(Self.pebBaseAddress, at: Self.tebBaseAddress + 0x60)
         try tebMemory.writeUInt32(0, at: Self.tebBaseAddress + 0x68)
@@ -967,6 +969,9 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     var initialStackPointer: UInt64 {
         stack.baseAddress + UInt64(stack.size) - 8
     }
+
+    var gsBaseAddress: UInt64? { Self.tebBaseAddress }
+
 
     /// Copies the validated PE TLS template into a bounded guest-only block, zero-fills
     /// its declared tail, initializes the image TLS index, and rebases callback pointers.
@@ -1214,7 +1219,7 @@ enum PEEntryPointExecutionProbe {
             )
             _ = try PEGuestRelocationLoader.apply(report: report, to: &processMemory.image)
             try processMemory.initializeTLS(report: report)
-            var dispatcher = X64GuestImportDispatcher()
+            var dispatcher = X64GuestImportDispatcher(environment: processMemory.guestEnvironment)
             _ = try PEGuestImportBinder.bind(libraries: report.importLibraries, image: &processMemory.image, dispatcher: &dispatcher)
             guestDispatcherToConfigure = dispatcher
             let (guestCodeAddress, guestCodeOverflow) = processMemory.image.imageBase.addingReportingOverflow(UInt64(windowRVA))
