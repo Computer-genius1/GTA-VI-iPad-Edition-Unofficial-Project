@@ -101,6 +101,17 @@ enum PEInspectorTests {
                 "Sparse view accepted an unmapped RVA")
         require((try? sparseView.read(rva: 0x1000, count: 1_048_577)) == nil,
                 "Sparse view exceeded its bounded read limit")
+
+        var unreadableSection = bytes
+        unreadableSection[section + 36] = 0
+        unreadableSection[section + 37] = 0
+        unreadableSection[section + 38] = 0
+        unreadableSection[section + 39] = 0
+        try Data(unreadableSection).write(to: url)
+        let unreadableReport = try PEInspector.inspect(url: url)
+        let unreadableView = PEImageReadOnlyView(url: url, report: unreadableReport)
+        require((try? unreadableView.read(rva: 0x1000, count: 1)) == nil,
+                "Sparse view allowed reads from a non-readable section")
         require(report.sectionDetails.first?.permissions == "RWX",
                 "PE section permission decoding failed")
         require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
