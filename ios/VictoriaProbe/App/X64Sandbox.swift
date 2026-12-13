@@ -98,6 +98,13 @@ struct X64Sandbox {
             let opcode = bytes[ip]
             ip += 1
 
+            // Do not silently execute 16-bit forms using 32-bit semantics.
+            // Only the explicitly implemented MOV forms accept operand-size override.
+            let supportsOperand16 = [UInt8(0x88),0x89,0x8A,0x8B,0xC6,0xC7,0x90].contains(opcode)
+            guard !operand16 || supportsOperand16 else {
+                throw SandboxError.unsupportedInstruction("16-bit operand-size override for opcode 0x\\(String(format: \"%02X\", opcode))")
+            }
+
             if opcode == 0x90 && rex == 0 {
                 executed += 1
                 continue
