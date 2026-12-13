@@ -521,6 +521,56 @@ struct X64Sandbox {
                 continue
             }
 
+            // Byte-width Group-3 TEST/NOT/NEG (F6).
+            if opcode == 0xF6 {
+                let modRM = try readByte(bytes, at: &ip)
+                let operation = (modRM >> 3) & 7
+                guard operation == 0 || operation == 2 || operation == 3 else {
+                    throw SandboxError.unsupportedInstruction("byte group-3 operation \(operation)")
+                }
+                let mode = modRM >> 6
+                let rmLow = Int(modRM & 7)
+                let destination = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                var mapped = memoryState
+                let address: UInt64?
+                let original: UInt8
+                if mode == 0b11 {
+                    address = nil
+                    original = byteRegisterValue(index: destination, hasREX: rex != 0, registers: registers)
+                } else {
+                    guard mapped != nil else { throw SandboxError.memoryNotMapped }
+                    address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                    rmLow: rmLow, rex: rex, registers: registers,
+                                                    programBaseAddress: programBaseAddress)
+                    original = try mapped!.readUInt8(at: address!)
+                }
+                let result: UInt8
+                switch operation {
+                case 0:
+                    let immediate = try readByte(bytes, at: &ip)
+                    result = original & immediate
+                    flags.carry = false
+                    flags.overflow = false
+                    flags.zero = result == 0
+                    flags.sign = (result & 0x80) != 0
+                case 2:
+                    result = ~original
+                default:
+                    result = 0 &- original
+                    flags.carry = original != 0
+                    flags.overflow = original == 0x80
+                    flags.zero = result == 0
+                    flags.sign = (result & 0x80) != 0
+                }
+                if operation != 0 {
+                    if let address { try mapped!.writeUInt8(result, at: address) }
+                    else { setByteRegisterValue(result, index: destination, hasREX: rex != 0, registers: &registers) }
+                }
+                memoryState = mapped
+                executed += 1
+                continue
+            }
+
             // Group-3 TEST/NOT/NEG for 32-bit and 64-bit register or mapped-memory operands.
             if opcode == 0xF7 {
                 guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
