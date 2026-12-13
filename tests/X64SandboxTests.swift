@@ -490,12 +490,18 @@ enum X64SandboxTests {
 
         // The first real Scarlett CRT initializer uses these exact Windows APIs.
         var syncBacking = try! X64VirtualMemory(baseAddress: 0x80000, size: 0x4000)
-        var syncMemory: (any X64MemoryAccess)? = syncBacking
-        var syncDispatcher = X64GuestImportDispatcher()
         let moduleNameBytes = Array("api-ms-win-core-synch-l1-2-0.dll".utf16.flatMap {
             [UInt8(truncatingIfNeeded: $0), UInt8(truncatingIfNeeded: $0 >> 8)]
         }) + [0, 0]
         try! syncBacking.write(moduleNameBytes, at: 0x80100)
+        try! syncBacking.write(Array("SleepConditionVariableCS".utf8) + [0], at: 0x80200)
+        try! syncBacking.write(Array("WakeAllConditionVariable".utf8) + [0], at: 0x80240)
+        try! syncBacking.write(Array("UnknownExport".utf8) + [0], at: 0x80280)
+        try! syncBacking.write(Array("missing-module.dll".utf16.flatMap {
+            [UInt8(truncatingIfNeeded: $0), UInt8(truncatingIfNeeded: $0 >> 8)]
+        }) + [0, 0], at: 0x80380)
+        var syncMemory: (any X64MemoryAccess)? = syncBacking
+        var syncDispatcher = X64GuestImportDispatcher()
         let moduleHandleResult = try! invokeGuestStub(
             .getModuleHandleW, rcx: 0x80100,
             dispatcher: &syncDispatcher, memory: &syncMemory
@@ -504,7 +510,6 @@ enum X64SandboxTests {
         require(moduleHandleResult[0] == syncModuleHandle,
                 "GetModuleHandleW did not resolve the supplied synchronization API-set contract")
 
-        try! syncBacking.write(Array("SleepConditionVariableCS".utf8) + [0], at: 0x80200)
         let sleepProcResult = try! invokeGuestStub(
             .getProcAddress, rcx: syncModuleHandle, rdx: 0x80200,
             dispatcher: &syncDispatcher, memory: &syncMemory
@@ -512,7 +517,6 @@ enum X64SandboxTests {
         require(sleepProcResult[0] == X64GuestImportStub.sleepConditionVariableCS.guestAddress &&
                 syncDispatcher.registered[sleepProcResult[0]] == .sleepConditionVariableCS,
                 "GetProcAddress did not return a registered guest SleepConditionVariableCS thunk")
-        try! syncBacking.write(Array("WakeAllConditionVariable".utf8) + [0], at: 0x80240)
         let wakeProcResult = try! invokeGuestStub(
             .getProcAddress, rcx: syncModuleHandle, rdx: 0x80240,
             dispatcher: &syncDispatcher, memory: &syncMemory
@@ -559,16 +563,12 @@ enum X64SandboxTests {
         require(syncDispatcher.state.conditionVariableWakeGenerations[conditionAddress] == 1,
                 "WakeAllConditionVariable did not advance the guest wake generation")
 
-        try! syncBacking.write(Array("UnknownExport".utf8) + [0], at: 0x80280)
         let unknownProc = try! invokeGuestStub(
             .getProcAddress, rcx: syncModuleHandle, rdx: 0x80280,
             dispatcher: &syncDispatcher, memory: &syncMemory
         )
         require(unknownProc[0] == 0 && syncDispatcher.state.lastError == 127,
                 "GetProcAddress did not fail closed for an unknown export")
-        try! syncBacking.write(Array("missing-module.dll".utf16.flatMap {
-            [UInt8(truncatingIfNeeded: $0), UInt8(truncatingIfNeeded: $0 >> 8)]
-        }) + [0, 0], at: 0x80380)
         let unknownModule = try! invokeGuestStub(
             .getModuleHandleW, rcx: 0x80380,
             dispatcher: &syncDispatcher, memory: &syncMemory
