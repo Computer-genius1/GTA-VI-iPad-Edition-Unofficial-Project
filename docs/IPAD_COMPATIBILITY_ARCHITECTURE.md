@@ -57,8 +57,9 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [x] Add a fixed-size synthetic virtual-memory region with bounded reads/writes, little-endian 64-bit access and read-only/read-write protection.
 - [x] Connect bounds-checked MOV load/store forms to the synthetic memory region, including SIB base/index/scale and signed displacement decoding.
 - [x] Add bounded relative CALL/RET control flow with a separate 64-entry return-address stack and nested-call/depth-limit tests.
-- [ ] Expand the addressing decoder incrementally; RIP-relative and other unimplemented forms remain explicitly rejected.
-- [ ] Determine a legally and technically viable CPU execution strategy for real workloads.
+- [x] Add signed two-operand IMUL for register operands at 32- and 64-bit widths, including truncation and overflow tests; memory-form IMUL remains unsupported.
+- [x] Expand the addressing decoder with RIP-relative and SIB/base/index/scale/displacement forms; unsupported encodings remain explicitly rejected.
+- [ ] Determine a legally and technically viable CPU execution strategy for real workloads; the current interpreter is a limited test harness, not a production CPU backend.
 
 ### Phase 2 — Compatibility foundations
 - [ ] Add Swift unit tests for PE parsing, malformed inputs, import symbol decoding and import resolution.
