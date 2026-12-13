@@ -1397,6 +1397,17 @@ enum PEEntryPointExecutionProbeError: LocalizedError {
     }
 }
 
+struct PEEntryPointExecutionReport: Sendable {
+    let execution: X64Sandbox.Result
+    let guestImageBase: UInt64
+    let entryPointAddress: UInt64
+    let codeWindowByteCount: Int
+    let relocation: PEGuestRelocationReport?
+    let tlsCallbackCount: Int
+    let tlsCallbackInstructions: Int
+    let importBinding: PEGuestImportBindingReport?
+}
+
 enum PEEntryPointExecutionProbe {
     static func run(
         url: URL,
@@ -1404,6 +1415,15 @@ enum PEEntryPointExecutionProbe {
         memory: (any X64MemoryAccess)? = nil,
         guestImageBase: UInt64? = nil
     ) throws -> X64Sandbox.Result {
+        try runDetailed(url: url, report: report, memory: memory, guestImageBase: guestImageBase).execution
+    }
+
+    static func runDetailed(
+        url: URL,
+        report: PEInspectionReport,
+        memory: (any X64MemoryAccess)? = nil,
+        guestImageBase: UInt64? = nil
+    ) throws -> PEEntryPointExecutionReport {
         let codeWindow = try PEExecutableCodeWindow.make(report: report)
         let windowRVA = codeWindow.startRVA
         let entryOffset = codeWindow.entryOffset
@@ -1417,6 +1437,11 @@ enum PEEntryPointExecutionProbe {
         var importDispatcher: (any X64ImportDispatch)?
         var guestDispatcherToConfigure: X64GuestImportDispatcher?
         var codeWindowProvider: X64CodeWindowProvider?
+        var relocationReport: PEGuestRelocationReport?
+        var importBindingReport: PEGuestImportBindingReport?
+        var tlsCallbackCount = 0
+        var tlsCallbackInstructions = 0
+        var guestImageBaseUsed = report.imageBase
         if let memory {
             var cache = PEImagePageCache(
                 base: PEImageReadOnlyView(url: url, report: report),
@@ -1435,8 +1460,9 @@ enum PEEntryPointExecutionProbe {
                 maximumCachedPages: codeWindow.cachedPageCount,
                 executableName: url.lastPathComponent
             )
+            guestImageBaseUsed = processMemory.image.imageBase
             do {
-                _ = try PEGuestRelocationLoader.apply(report: report, to: &processMemory.image)
+                relocationReport = try PEGuestRelocationLoader.apply(report: report, to: &processMemory.image)
             } catch {
                 throw PEEntryPointExecutionProbeError.relocationFailed(error.localizedDescription)
             }
@@ -1446,7 +1472,9 @@ enum PEEntryPointExecutionProbe {
                 throw PEEntryPointExecutionProbeError.tlsInitializationFailed(error.localizedDescription)
             }
             var dispatcher = X64GuestImportDispatcher(environment: processMemory.guestEnvironment)
-            _ = try PEGuestImportBinder.bind(libraries: report.importLibraries, image: &processMemory.image, dispatcher: &dispatcher)
+            importBindingReport = try PEGuestImportBinder.bind(
+                libraries: report.importLibraries, image: &processMemory.image, dispatcher: &dispatcher
+            )
             guestDispatcherToConfigure = dispatcher
             codeWindowProvider = { targetAddress, memory in
                 guard var guestProcessMemory = memory as? X64ProcessMemory else {
@@ -1487,7 +1515,7 @@ enum PEEntryPointExecutionProbe {
                 codeWindowProvider: codeWindowProvider
             )
             if var processMemory = guestMemory as? X64ProcessMemory {
-                var totalTLSCallbackInstructions = 0
+                tlsCallbackCount = processMemory.tlsCallbackAddresses.count
                 for (callbackIndex, callbackAddress) in processMemory.tlsCallbackAddresses.enumerated() {
                     var callbackCode = codeBytes
                     var callbackBase = codeBaseAddress
@@ -1549,8 +1577,8 @@ enum PEEntryPointExecutionProbe {
                         )
                     }
                     processMemory = updatedProcessMemory
-                    totalTLSCallbackInstructions += callbackResult.instructionsExecuted
-                    guard totalTLSCallbackInstructions <= 16_384 else {
+                    tlsCallbackInstructions += callbackResult.instructionsExecuted
+                    guard tlsCallbackInstructions <= 16_384 else {
                         throw X64Sandbox.SandboxError.instructionLimit
                     }
                 }
@@ -1564,13 +1592,26 @@ enum PEEntryPointExecutionProbe {
             importDispatcher = dispatcher
         }
         do {
-            return try X64Sandbox.execute(
+            let execution = try X64Sandbox.execute(
                 codeBytes,
                 memory: guestMemory,
                 programBaseAddress: codeBaseAddress,
                 entryOffset: entryOffset,
                 initialStackPointer: initialStackPointer,
                 importDispatcher: importDispatcher
+            )
+            let (entryPointAddress, entryPointOverflow) =
+                guestImageBaseUsed.addingReportingOverflow(UInt64(report.entryPointRVA))
+            guard !entryPointOverflow else { throw PEImageReadError.unmappedRange }
+            return PEEntryPointExecutionReport(
+                execution: execution,
+                guestImageBase: guestImageBaseUsed,
+                entryPointAddress: entryPointAddress,
+                codeWindowByteCount: codeWindow.byteCount,
+                relocation: relocationReport,
+                tlsCallbackCount: tlsCallbackCount,
+                tlsCallbackInstructions: tlsCallbackInstructions,
+                importBinding: importBindingReport
             )
         } catch {
             throw PEEntryPointExecutionProbeError.entryPointFailed(error.localizedDescription)
