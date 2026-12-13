@@ -25,13 +25,32 @@ struct PEGuestBootstrapEnvironment: Sendable {
     let processID: UInt32
     let performanceCounter: UInt64
     let commandLineAddress: UInt64
+    let argvPointerVariableAddress: UInt64
+    let argcVariableAddress: UInt64
+
+    init(
+        fileTime: UInt64,
+        threadID: UInt32,
+        processID: UInt32,
+        performanceCounter: UInt64,
+        commandLineAddress: UInt64 = 0x0000_7FFE_1000_0200,
+        argvPointerVariableAddress: UInt64 = 0x0000_7FFE_1000_0020,
+        argcVariableAddress: UInt64 = 0x0000_7FFE_1000_0030
+    ) {
+        self.fileTime = fileTime
+        self.threadID = threadID
+        self.processID = processID
+        self.performanceCounter = performanceCounter
+        self.commandLineAddress = commandLineAddress
+        self.argvPointerVariableAddress = argvPointerVariableAddress
+        self.argcVariableAddress = argcVariableAddress
+    }
 
     static let testEnvironment = PEGuestBootstrapEnvironment(
         fileTime: 0x01DB_A5E0_0000_0000,
         threadID: 0x1001,
         processID: 0x2001,
-        performanceCounter: 0x0000_0000_00F4_2400,
-        commandLineAddress: 0x0000_7FFE_1000_0000
+        performanceCounter: 0x0000_0000_00F4_2400
     )
 }
 
@@ -52,6 +71,8 @@ enum X64GuestImportStub: CaseIterable, Sendable {
     case inittermE
     case registerThreadLocalAtexitCallback
     case getNarrowWinMainCommandLine
+    case getPArgv
+    case getPArgc
 
     var guestAddress: UInt64 {
         switch self {
@@ -63,6 +84,8 @@ enum X64GuestImportStub: CaseIterable, Sendable {
         case .inittermE: return 0x0000_7FFF_FF00_0600
         case .registerThreadLocalAtexitCallback: return 0x0000_7FFF_FF00_0700
         case .getNarrowWinMainCommandLine: return 0x0000_7FFF_FF00_0800
+        case .getPArgv: return 0x0000_7FFF_FF00_0900
+        case .getPArgc: return 0x0000_7FFF_FF00_0A00
         }
     }
 
@@ -84,6 +107,10 @@ enum X64GuestImportStub: CaseIterable, Sendable {
             return .registerThreadLocalAtexitCallback
         case "api-ms-win-crt-runtime-l1-1-0.dll!_get_narrow_winmain_command_line":
             return .getNarrowWinMainCommandLine
+        case "api-ms-win-crt-runtime-l1-1-0.dll!__p___argv":
+            return .getPArgv
+        case "api-ms-win-crt-runtime-l1-1-0.dll!__p___argc":
+            return .getPArgc
         default:
             return nil
         }
@@ -153,6 +180,10 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             registers[0] = 0
         case .getNarrowWinMainCommandLine:
             registers[0] = environment.commandLineAddress
+        case .getPArgv:
+            registers[0] = environment.argvPointerVariableAddress
+        case .getPArgc:
+            registers[0] = environment.argcVariableAddress
         }
         return true
     }
