@@ -1300,6 +1300,7 @@ struct X64Sandbox {
                 case 0x09: operation = 1       // OR r/m, reg
                 case 0x21: operation = 4       // AND r/m, reg
                 case 0x19, 0x1B: operation = 9 // SBB
+                case 0x29: operation = 5       // SUB r/m, reg
                 case 0x31: operation = 6       // XOR r/m, reg
                 case 0x39, 0x3B: operation = 7 // CMP
                 case 0x85: operation = 8       // TEST
