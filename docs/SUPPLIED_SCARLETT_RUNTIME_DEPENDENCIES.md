@@ -59,6 +59,17 @@ The 68 imported modules span ordinary Windows/CRT services and platform-specific
 
 This list is an import inventory, not proof that every imported function is called on the game's startup path. A future trace must establish actual call paths and startup ordering.
 
+## Entry-point startup path (static disassembly)
+
+The PE entry-point RVA is `0x056A1EC8` (image VA `0x1456A1EC8`). A read-only disassembly of the first startup stub shows:
+
+- The entry stub reserves stack space, calls an internal routine at VA `0x1456A1EDC`, restores stack space, and jumps to VA `0x1456A1D54`.
+- The called routine initializes a security-cookie value using `GetSystemTimeAsFileTime`, `GetCurrentThreadId`, `GetCurrentProcessId`, and `QueryPerformanceCounter` through IAT slots.
+- The next startup routine at `0x1456A1D54` references Xbox memory-allocation-hook state and calls internal routines before progressing further.
+- It contains indirect calls through image memory and branches based on initialization state. This means the IAT, writable data, stack, relative branches, and indirect control flow must all be correct before the startup path can proceed.
+
+This is static disassembly, not a trace from running the executable. It does not prove which later paths are reached. The current interpreter's small synthetic-program mode is not yet able to fetch and execute this image's entry point: it lacks a real PE-backed address space, ABI setup, complete instruction coverage, and functional import targets.
+
 ## Load-configuration metadata
 
 The PE32+ load-configuration directory is present at RVA `0x06158D20`, size `0x138`. Its declared structure size is `0x138`. It contains a security-cookie pointer and Control Flow Guard check/dispatch pointer locations. The guard-function table pointer/count and guard flags are zero in this file's load-configuration record.
