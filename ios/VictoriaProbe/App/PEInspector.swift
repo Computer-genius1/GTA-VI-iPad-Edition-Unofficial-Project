@@ -684,8 +684,11 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     var image: PEGuestAddressSpace
     var stack: X64VirtualMemory
 
-    init(url: URL, report: PEInspectionReport, stackSize: Int = 65_536, maximumCachedPages: Int = 2) throws {
-        image = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: maximumCachedPages)
+    init(url: URL, report: PEInspectionReport, guestImageBase: UInt64? = nil, stackSize: Int = 65_536, maximumCachedPages: Int = 2) throws {
+        image = PEGuestAddressSpace(
+            url: url, report: report, guestImageBase: guestImageBase,
+            maximumCachedPages: maximumCachedPages
+        )
         stack = try X64VirtualMemory(baseAddress: 0, size: stackSize, access: .readWrite)
     }
 
@@ -742,39 +745,56 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
 /// The guest image is never mapped into host process memory; imported calls still require
 /// explicit guest-side memory and tested adapters and will fail closed when unavailable.
 enum PEEntryPointExecutionProbe {
-    static func run(url: URL, report: PEInspectionReport, memory: (any X64MemoryAccess)? = nil) throws -> X64Sandbox.Result {
+    static func run(
+        url: URL,
+        report: PEInspectionReport,
+        memory: (any X64MemoryAccess)? = nil,
+        guestImageBase: UInt64? = nil
+    ) throws -> X64Sandbox.Result {
         guard report.entryPointRVA != 0 else { throw PEEntryPointFetch.FetchError.missingEntryPoint }
         let pageRVA = report.entryPointRVA & ~UInt32(PEImagePageCache.pageSize - 1)
         let entryOffset = Int(report.entryPointRVA - pageRVA)
         let (programBaseAddress, overflow) = report.imageBase.addingReportingOverflow(UInt64(pageRVA))
         guard !overflow else { throw PEImageReadError.unmappedRange }
 
-        var cache = PEImagePageCache(
-            base: PEImageReadOnlyView(url: url, report: report),
-            maximumCachedPages: 2
-        )
-        let page = try cache.readExecutable(rva: pageRVA, count: PEImagePageCache.pageSize)
-        // When no custom synthetic memory is supplied, give the interpreter a sparse,
-        // permission-checked view of this PE image so RIP-relative data references work.
         let guestMemory: any X64MemoryAccess
         let initialStackPointer: UInt64?
+        let page: Data
+        let codeBaseAddress: UInt64
         if let memory {
+            var cache = PEImagePageCache(
+                base: PEImageReadOnlyView(url: url, report: report),
+                maximumCachedPages: 2
+            )
+            page = try cache.readExecutable(rva: pageRVA, count: PEImagePageCache.pageSize)
             guestMemory = memory
             initialStackPointer = nil
+            codeBaseAddress = programBaseAddress
         } else {
-            let processMemory = try X64ProcessMemory(
+            var processMemory = try X64ProcessMemory(
                 url: url,
                 report: report,
+                guestImageBase: guestImageBase,
                 stackSize: 65_536,
                 maximumCachedPages: 2
             )
+            // Validate and apply the image's DIR64 fixups to the guest-only overlay before
+            // fetching the entry-point page; the original file is never changed.
+            _ = try PEGuestRelocationLoader.apply(report: report, to: &processMemory.image)
+            let (guestCodeAddress, guestCodeOverflow) = processMemory.image.imageBase.addingReportingOverflow(UInt64(pageRVA))
+            guard !guestCodeOverflow else { throw PEImageReadError.unmappedRange }
+            page = try processMemory.image.fetchInstructions(
+                at: guestCodeAddress,
+                count: PEImagePageCache.pageSize
+            )
             guestMemory = processMemory
             initialStackPointer = processMemory.initialStackPointer
+            codeBaseAddress = guestCodeAddress
         }
         return try X64Sandbox.execute(
             Array(page),
             memory: guestMemory,
-            programBaseAddress: programBaseAddress,
+            programBaseAddress: codeBaseAddress,
             entryOffset: entryOffset,
             initialStackPointer: initialStackPointer
         )
@@ -925,7 +945,17 @@ struct PEGuestAddressSpace: Sendable, X64MemoryAccess {
 
     mutating func fetchInstructions(at guestAddress: UInt64, count: Int) throws -> Data {
         let rva = try relativeRVA(for: guestAddress, count: count)
-        return try pageCache.readExecutable(rva: rva, count: count)
+        var result = try pageCache.readExecutable(rva: rva, count: count)
+        // Preserve execute-permission validation from the page cache, then apply guest-only
+        // loader/runtime overlay bytes so relocated code is what the interpreter fetches.
+        for index in 0..<result.count {
+            let (currentRVA, overflow) = rva.addingReportingOverflow(UInt32(index))
+            guard !overflow else { throw PEImageReadError.unmappedRange }
+            if let replacement = overlay.patches[currentRVA] {
+                result[index] = replacement
+            }
+        }
+        return result
     }
 
     func readUInt8(at address: UInt64) throws -> UInt8 {
