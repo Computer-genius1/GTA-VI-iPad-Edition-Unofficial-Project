@@ -609,7 +609,7 @@ struct X64Sandbox {
                         guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
                         let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                            rmLow: rmLow, rex: rex, registers: registers,
-                                                           programBaseAddress: programBaseAddress)
+                                                           programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                         try mapped.writeUInt8(value, at: address)
                         memoryState = mapped
                     }
@@ -633,7 +633,7 @@ struct X64Sandbox {
                         guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
                         let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                            rmLow: rmLow, rex: rex, registers: registers,
-                                                           programBaseAddress: programBaseAddress)
+                                                           programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                         raw = isByte ? UInt64(try mapped.readUInt8(at: address))
                                      : UInt64(try mapped.readUInt16(at: address))
                     }
@@ -704,7 +704,7 @@ struct X64Sandbox {
                     guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
                     let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                        rmLow: rmLow, rex: rex, registers: registers,
-                                                       programBaseAddress: programBaseAddress)
+                                                       programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     source = (rex & 0x08) != 0
                         ? try mapped.readUInt64(at: address)
                         : UInt64(try mapped.readUInt32(at: address))
@@ -754,7 +754,7 @@ struct X64Sandbox {
                     guard mapped != nil else { throw SandboxError.memoryNotMapped }
                     address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                     rmLow: rmLow, rex: rex, registers: registers,
-                                                    programBaseAddress: programBaseAddress)
+                                                    programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     original = try mapped!.readUInt8(at: address!)
                 }
                 let value = operation == 0 ? original &+ 1 : original &- 1
@@ -785,7 +785,7 @@ struct X64Sandbox {
                         guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
                         let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                             rmLow: rmLow, rex: rex, registers: registers,
-                                                            programBaseAddress: programBaseAddress)
+                                                            programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                         operand = try mapped.readUInt64(at: address)
                     }
 
@@ -830,7 +830,7 @@ struct X64Sandbox {
                     guard mapped != nil else { throw SandboxError.memoryNotMapped }
                     address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                     rmLow: rmLow, rex: rex, registers: registers,
-                                                    programBaseAddress: programBaseAddress)
+                                                    programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     original = width64
                         ? try mapped!.readUInt64(at: address!)
                         : UInt64(try mapped!.readUInt32(at: address!))
@@ -925,7 +925,7 @@ struct X64Sandbox {
                     guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
                     let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                        rmLow: rmLow, rex: rex, registers: registers,
-                                                       programBaseAddress: programBaseAddress)
+                                                       programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     let immediate = try readByte(bytes, at: &ip)
                     try mapped.writeUInt8(immediate, at: address)
                     memoryState = mapped
@@ -951,7 +951,7 @@ struct X64Sandbox {
                     guard mapped != nil else { throw SandboxError.memoryNotMapped }
                     address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                    rmLow: rmLow, rex: rex, registers: registers,
-                                                   programBaseAddress: programBaseAddress)
+                                                   programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                 }
 
                 if operand16 && (rex & 0x08) == 0 {
@@ -1000,7 +1000,7 @@ struct X64Sandbox {
                     guard mapped != nil else { throw SandboxError.memoryNotMapped }
                     address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                     rmLow: rmLow, rex: rex, registers: registers,
-                                                    programBaseAddress: programBaseAddress)
+                                                    programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     original = try mapped!.readUInt8(at: address!)
                 }
                 let result: UInt8
@@ -1052,7 +1052,7 @@ struct X64Sandbox {
                     guard mapped != nil else { throw SandboxError.memoryNotMapped }
                     address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                     rmLow: rmLow, rex: rex, registers: registers,
-                                                    programBaseAddress: programBaseAddress)
+                                                    programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     original = width64
                         ? try mapped!.readUInt64(at: address!)
                         : UInt64(try mapped!.readUInt32(at: address!))
@@ -1121,7 +1121,7 @@ struct X64Sandbox {
                     guard mapped != nil else { throw SandboxError.memoryNotMapped }
                     address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                     rmLow: rmLow, rex: rex, registers: registers,
-                                                    programBaseAddress: programBaseAddress)
+                                                    programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     if width64 {
                         lhs = try mapped!.readUInt64(at: address!)
                     } else {
@@ -1182,7 +1182,7 @@ struct X64Sandbox {
                     guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
                     let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                        rmLow: rmLow, rex: rex, registers: registers,
-                                                       programBaseAddress: programBaseAddress)
+                                                       programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     destination = try mapped.readUInt8(at: address)
                 }
                 let value = opcode == 0x32 ? (source ^ destination) : (destination & source)
@@ -1209,7 +1209,7 @@ struct X64Sandbox {
                         guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
                         let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                            rmLow: rmLow, rex: rex, registers: registers,
-                                                           programBaseAddress: programBaseAddress)
+                                                           programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                         let memoryValue = try mapped.readUInt8(at: address)
                         let registerValue = byteRegisterValue(index: reg, hasREX: rex != 0, registers: registers)
                         try mapped.writeUInt8(registerValue, at: address)
@@ -1233,7 +1233,7 @@ struct X64Sandbox {
                     guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
                     let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                        rmLow: rmLow, rex: rex, registers: registers,
-                                                       programBaseAddress: programBaseAddress)
+                                                       programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     if (rex & 0x08) != 0 {
                         let memoryValue = try mapped.readUInt64(at: address)
                         try mapped.writeUInt64(registers[reg], at: address)
@@ -1267,7 +1267,7 @@ struct X64Sandbox {
                     guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
                     let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                        rmLow: rmLow, rex: rex, registers: registers,
-                                                       programBaseAddress: programBaseAddress)
+                                                       programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     if opcode == 0x88 {
                         try mapped.writeUInt8(byteRegisterValue(index: reg, hasREX: rex != 0, registers: registers), at: address)
                     } else {
@@ -1289,7 +1289,7 @@ struct X64Sandbox {
                     guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
                     let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                        rmLow: rmLow, rex: rex, registers: registers,
-                                                       programBaseAddress: programBaseAddress)
+                                                       programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     source = try mapped.readUInt32(at: address)
                 }
                 registers[reg] = UInt64(bitPattern: Int64(Int32(bitPattern: source)))
@@ -1301,7 +1301,7 @@ struct X64Sandbox {
             if opcode == 0x8D {
                 guard mode != 0b11 else { throw SandboxError.unsupportedAddressingMode }
                 let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
-                                                   rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress)
+                                                   rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress, segmentBase: 0)
                 registers[reg] = (rex & 0x08) != 0 ? address : UInt64(UInt32(truncatingIfNeeded: address))
                 executed += 1
                 continue
@@ -1311,7 +1311,7 @@ struct X64Sandbox {
             if mode != 0b11 && (opcode == 0x89 || opcode == 0x8B) {
                 guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
                 let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
-                                                   rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress)
+                                                   rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                 if opcode == 0x89 {
                     if (rex & 0x08) != 0 {
                         try mapped.writeUInt64(registers[reg], at: address)
@@ -1340,7 +1340,7 @@ struct X64Sandbox {
                 guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
                 let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                    rmLow: rmLow, rex: rex, registers: registers,
-                                                   programBaseAddress: programBaseAddress)
+                                                   programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                 let width64 = (rex & 0x08) != 0
                 let memoryValue = width64 ? try mapped.readUInt64(at: address)
                                           : UInt64(try mapped.readUInt32(at: address))
