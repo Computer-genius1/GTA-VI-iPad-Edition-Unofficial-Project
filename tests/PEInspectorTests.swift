@@ -223,6 +223,22 @@ enum PEInspectorTests {
                 "Sparse mapping byte accounting was incorrect")
 
         let sparseView = PEImageReadOnlyView(url: url, report: report)
+        var guestSpace = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
+        let guestEntryAddress = report.imageBase + 0x1010
+        let guestEntryBytes = try guestSpace.read(at: guestEntryAddress, count: 6)
+        require(Array(guestEntryBytes) == [0xB8, 0x2A, 0, 0, 0, 0xC3],
+                "Sparse guest address space did not translate image VA to the correct PE bytes")
+        let guestFetchedCode = try guestSpace.fetchInstructions(at: guestEntryAddress, count: 6)
+        require(guestFetchedCode == guestEntryBytes,
+                "Sparse guest address space did not fetch executable bytes through its page cache")
+        try guestSpace.write(Data([0xAA, 0xBB]), at: guestEntryAddress)
+        require(try guestSpace.read(at: guestEntryAddress, count: 2) == Data([0xAA, 0xBB]),
+                "Sparse guest address space did not read its runtime overlay")
+        require((try? guestSpace.read(at: report.imageBase - 1, count: 1)) == nil,
+                "Sparse guest address space accepted an address below the image base")
+        require((try? guestSpace.fetchInstructions(at: report.imageBase, count: 1)) == nil,
+                "Sparse guest address space allowed instruction fetch from PE headers")
+
         var executablePages = PEImagePageCache(base: sparseView, maximumCachedPages: 2)
         let entryPageBytes = try executablePages.readExecutable(rva: 0x1000, count: 16)
         require(Array(entryPageBytes) == Array(bytes[0x200..<0x210]),
