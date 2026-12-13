@@ -284,6 +284,19 @@ enum X64SandboxTests {
         require(movzxProgram[.rax] == 0xFE && movzxProgram[.rcx] == 0x1234,
                 "MOVZX byte/word memory loads failed")
 
+        // MOVSX sign-extends signed byte and word memory values.
+        var movsxMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
+        try! movsxMemory.write([0xFE,0x34,0x12,0xFE,0xFF], at: 0x12000)
+        let movsxProgram = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0x0F,0xBE,0x03,       // MOVSX RAX, byte [RBX]
+            0x48,0x0F,0xBF,0x4B,0x03, // MOVSX RCX, word [RBX+3]
+            0xC3
+        ], memory: movsxMemory)
+        require(movsxProgram[.rax] == UInt64.max - 1 &&
+                movsxProgram[.rcx] == UInt64.max - 1,
+                "MOVSX byte/word sign extension failed")
+
         // MOVSXD sign-extends a register and a mapped 32-bit memory value.
         let movsxdRegister = try! X64Sandbox.execute([
             0x48,0xC7,0xC3,0xFE,0xFF,0xFF,0xFF,
