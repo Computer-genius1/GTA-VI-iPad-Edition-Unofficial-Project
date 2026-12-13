@@ -361,6 +361,30 @@ enum X64SandboxTests {
         require(try! byteNegMemoryResult.memory!.readUInt8(at: 0x12000) == 0xFF,
                 "F6 NEG byte memory writeback failed")
 
+        // CMOVcc conditionally updates register and memory-source destinations.
+        let cmovRegisters = try! X64Sandbox.execute([
+            0xB8,5,0,0,0,
+            0xBB,5,0,0,0,
+            0x39,0xD8,
+            0x0F,0x44,0xCB, // CMOVE ECX, EBX
+            0x0F,0x45,0xD3, // CMOVNE EDX, EBX (not taken)
+            0xC3
+        ])
+        require(cmovRegisters[.rcx] == 5 && cmovRegisters[.rdx] == 0,
+                "CMOVcc register condition handling failed")
+
+        var cmovMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! cmovMemory.writeUInt32(42, at: 0x12000)
+        let cmovMemoryResult = try! X64Sandbox.execute([
+            0xB8,1,0,0,0,
+            0xBB,1,0,0,0,
+            0x39,0xD8,
+            0x48,0xBF,0x00,0x20,0x01,0,0,0,0,0,
+            0x0F,0x44,0x17, // CMOVE EDX, dword [RDI]
+            0xC3
+        ], memory: cmovMemory)
+        require(cmovMemoryResult[.rdx] == 42, "CMOVcc mapped-memory source failed")
+
         // SETcc writes a one-byte boolean from modeled condition flags.
         let setccRegisters = try! X64Sandbox.execute([
             0xB8,1,0,0,0,
