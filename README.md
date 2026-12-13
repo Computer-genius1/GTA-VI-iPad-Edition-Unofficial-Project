@@ -24,7 +24,7 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [x] Store patches in a byte-mask page overlay rather than one dictionary entry per patched byte, capped at 8 MiB of patched data.
 - [x] Fetch relocated executable instructions through the overlay and verify a rebased synthetic PE entry point can read its relocated guest data.
 - [x] Add a shared x86-64 guest-memory interface and connect the sparse PE address space to the interpreter; synthetic PE tests now exercise RIP-relative image-data reads through that bridge.
-- [x] Connect the executable-only PE page cache to a bounded x86-64 interpreter probe that starts at the PE entry-point offset; the probe reads up to a 1 MiB executable window (256 PE pages) (16 PE pages) and enforces a 256-instruction budget, including cross-page CALL/RET within that window.
+- [x] Connect the executable-only PE page cache to a bounded x86-64 interpreter probe that starts at the PE entry-point offset; the probe reads up to a 64 KiB executable window (16 PE pages) and enforces a 256-instruction budget, including cross-page CALL/RET within that window.
 - [x] Validate relocation targets against mapped image ranges and apply DIR64 fixups in a bounded guest-only overlay; the current synthetic tests exercise rebasing, relocated instruction fetch, and RIP-relative guest data reads.
 - [x] Inventory PE data directories, AMD64 exception/unwind metadata, TLS template/index/callback metadata, load-configuration security/CFG pointers, DLL characteristics, and IAT slot RVAs.
 - [x] Add an ordered import-to-IAT binding plan that preserves each symbol's evidence status.
