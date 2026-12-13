@@ -117,7 +117,7 @@ struct X64Sandbox {
 
         func popStackValue() throws -> UInt64 {
             if usesGuestStack {
-                guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
                 let current = registers[Register.rsp.rawValue]
                 let value = try mapped.readUInt64(at: current)
                 let (next, overflow) = current.addingReportingOverflow(8)
