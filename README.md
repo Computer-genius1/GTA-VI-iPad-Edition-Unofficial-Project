@@ -18,6 +18,7 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [x] Add an on-device, read-only PE32+ inspector that imports a user-selected executable, reports its headers/imported modules, and computes SHA-256 locally.
 - [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (limited subset; not a general emulator).
 - [x] Add a sparse PE image map plan, bounded file-backed RVA reader, zero-fill handling, and capped in-memory patch overlay.
+- [x] Add a bounded LRU cache for executable PE pages, with section execute-permission checks and zero-fill support; it is not yet connected to the CPU interpreter.
 - [x] Validate all 598,282 non-ABSOLUTE relocation targets against mapped image ranges; apply DIR64 only to small synthetic test images.
 - [x] Inventory PE data directories, AMD64 exception/unwind metadata, TLS template/index/callback metadata, load-configuration security/CFG pointers, DLL characteristics, and IAT slot RVAs.
 - [x] Add bounded indirect CALL/JMP/PUSH support for synthetic code; external function pointers remain rejected.
