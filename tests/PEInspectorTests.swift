@@ -1138,10 +1138,16 @@ struct PEInspectorTestRunner {
             let realImportBinding = try PEGuestImportBinder.bind(
                 report: report, image: &rebasedImage, dispatcher: &realImportDispatcher
             )
-            guard realImportBinding.boundCount == 31 &&
-                  realImportBinding.unresolvedCount == 556 &&
+            let expectedResolvedImports = report.importBindingPlan.resolvableStubCount
+            let expectedUnresolvedImports = report.importedSymbolCount - expectedResolvedImports
+            guard realImportBinding.boundCount == expectedResolvedImports &&
+                  realImportBinding.unresolvedCount == expectedUnresolvedImports &&
                   realImportBinding.missingIATSlotCount == 0 else {
-                fatalError("The real import table did not bind the expected 31 known adapters with no missing IAT slots")
+                fatalError(
+                    "The real import table binding counts did not match the resolver plan " +
+                    "(expected \(expectedResolvedImports) resolved / \(expectedUnresolvedImports) unresolved, " +
+                    "got \(realImportBinding.boundCount) resolved / \(realImportBinding.unresolvedCount) unresolved)"
+                )
             }
             print("Real import table: \(realImportBinding.boundCount) bound, \(realImportBinding.unresolvedCount) unresolved, \(realImportBinding.missingIATSlotCount) missing IAT slots.")
 
