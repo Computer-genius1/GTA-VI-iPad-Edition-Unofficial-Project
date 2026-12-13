@@ -439,7 +439,7 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
                 }
             }
         case .createEventW:
-            if registers[4] != 0 {
+            if registers[9] != 0 {
                 // Named events require a cross-process namespace that this single-process
                 // guest model does not implement. Do not fabricate a successful handle.
                 registers[0] = 0
