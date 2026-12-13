@@ -8,6 +8,15 @@ enum X64SandboxTests {
             print("\(test.passed ? "PASS" : "FAIL"): \(test.name) — \(test.detail)")
         }
         require(selfTests.allSatisfy(\.passed), "Built-in arithmetic/register self-tests failed")
+        let offsetEntry = try! X64Sandbox.execute([
+            0xCC, 0xB8, 0x2A, 0, 0, 0, 0xC3
+        ], entryOffset: 1)
+        require(offsetEntry[.rax] == 42, "Interpreter did not start at the requested code-window offset")
+        expectFailure("entry offset outside code window", bytes: [0xC3], programBaseAddress: 0x40000) { error in
+            if case X64Sandbox.SandboxError.invalidEntryOffset = error { return true }
+            return false
+        }
+
         // SUB RAX, imm8 sets ZF when the result is zero.
         let immediateSub = try! X64Sandbox.execute([
             0x48,0xB8,5,0,0,0,0,0,0,0,
