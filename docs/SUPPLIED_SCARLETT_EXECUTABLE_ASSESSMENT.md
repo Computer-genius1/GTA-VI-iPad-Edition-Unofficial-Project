@@ -23,7 +23,7 @@ This report records a read-only static inspection of the user-supplied `game_sca
 | File alignment | `0x200` |
 | Section count | 10 |
 
-The entry-point RVA falls inside the executable `.text` section. Its corresponding file offset is `0x056A12C8`; the first 16 bytes are `48 83 EC 28 E8 0B 00 00 00 48 83 C4 28 E9 7A FE`. This is a static hexadecimal preview only, not a disassembly or execution trace. The file is not a managed .NET executable based on the CLR directory check.
+The entry-point RVA falls inside the executable `.text` section. Its corresponding file offset is `0x056A12C8`; the first 16 bytes are `48 83 EC 28 E8 0B 00 00 00 48 83 C4 28 E9 7A FE`. This is a static hexadecimal preview only, not a disassembly or execution trace. A separate local disassembly of the entry-point stub shows a small stack-frame setup followed by a relative call and jump. The called helper uses RIP-relative memory, conditional branches, a conditional move, and indirect calls through memory. It reads and updates the load-config security-cookie location, consistent with compiler security-cookie initialization. This is static analysis only; the helper has not been run. The file is not a managed .NET executable based on the CLR directory check.
 
 ## Section layout
 
@@ -95,6 +95,10 @@ This is a large relocation workload. The current project inventories these recor
 The project now exports a metadata-only sparse mapping plan. It records the headers and each section's RVA, file-backed byte count, zero-fill byte count, alignment padding, and permissions without allocating a contiguous image buffer.
 
 For this file, the section-aligned segment total is **184,992,768 bytes**, close to the declared `SizeOfImage` of 184,995,840 bytes. This is an accounting result, not a memory mapping or load. The plan is designed to support a future page-backed/segmented mapper rather than copying the entire image into the current 1 MiB synthetic interpreter memory. A bounded read-only view has also been added: it can fetch an individual RVA range from the file and synthesize zero-fill bytes on demand, with a 1 MiB per-read cap. It does not allocate the whole image, allow writes, apply relocations, or execute instructions.
+
+## Entry-point code observations
+
+The initial startup stub is short, but the helper it reaches already exercises more than the current scalar interpreter: RIP-relative data access, stack-frame memory operands, conditional flow, and indirect calls through memory. The sandbox now supports bounded indirect CALL/JMP/PUSH only when the target is inside the supplied synthetic program region; external targets are rejected. It does not resolve or invoke imported OS/Xbox functions. This is a narrow instruction-model improvement, not evidence that the executable can start.
 
 ## Engineering implications
 
