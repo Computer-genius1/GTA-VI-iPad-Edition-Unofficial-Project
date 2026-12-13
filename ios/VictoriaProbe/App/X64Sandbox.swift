@@ -105,7 +105,7 @@ struct X64Sandbox {
                 throw SandboxError.unsupportedInstruction("16-bit operand-size override for opcode 0x\(String(format: "%02X", opcode))")
             }
 
-            if opcode == 0x90 && rex == 0 {
+            if opcode == 0x90 && (rex == 0 || (rex & 0x01) == 0) {
                 executed += 1
                 continue
             }
@@ -130,6 +130,29 @@ struct X64Sandbox {
                 }
                 callStack.append(ip)
                 ip = Int(target64)
+                executed += 1
+                continue
+            }
+
+            // Accumulator XCHG short forms (90+rd); 90 without REX.B is NOP.
+            if opcode >= 0x90 && opcode <= 0x97 && (opcode != 0x90 || (rex & 0x01) != 0) {
+                let other = Int(opcode - 0x90) + ((rex & 0x01) == 0 ? 0 : 8)
+                let accumulator = Register.rax.rawValue
+                if (rex & 0x08) != 0 {
+                    let temporary = registers[accumulator]
+                    registers[accumulator] = registers[other]
+                    registers[other] = temporary
+                } else if operand16 {
+                    let a = registers[accumulator]
+                    let b = registers[other]
+                    registers[accumulator] = (a & ~UInt64(0xFFFF)) | (b & 0xFFFF)
+                    registers[other] = (b & ~UInt64(0xFFFF)) | (a & 0xFFFF)
+                } else {
+                    let a = UInt32(truncatingIfNeeded: registers[accumulator])
+                    let b = UInt32(truncatingIfNeeded: registers[other])
+                    registers[accumulator] = UInt64(b)
+                    registers[other] = UInt64(a)
+                }
                 executed += 1
                 continue
             }
@@ -548,12 +571,13 @@ struct X64Sandbox {
 
             let isMove = opcode == 0x89 || opcode == 0x8B
             let isByteMove = opcode == 0x88 || opcode == 0x8A
+            let isXCHG = opcode == 0x86 || opcode == 0x87
             let isLEA = opcode == 0x8D
             let isMOVSXD = opcode == 0x63 && (rex & 0x08) != 0
             let isArithmetic = opcode == 0x01 || opcode == 0x09 || opcode == 0x21 ||
                                opcode == 0x29 || opcode == 0x31 || opcode == 0x39 ||
                                opcode == 0x3B || opcode == 0x85
-            guard isMove || isByteMove || isLEA || isMOVSXD || isArithmetic else {
+            guard isMove || isByteMove || isXCHG || isLEA || isMOVSXD || isArithmetic else {
                 throw SandboxError.unsupportedInstruction(String(format: "0x%02X at byte %d", opcode, start))
             }
 
@@ -562,6 +586,62 @@ struct X64Sandbox {
             let reg = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
             let rmLow = Int(modRM & 7)
             let rm = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+
+            // XCHG r/m8,r8 and XCHG r/m16/32/64,r16/32/64.
+            if opcode == 0x86 || opcode == 0x87 {
+                if opcode == 0x86 {
+                    if mode == 0b11 {
+                        let a = byteRegisterValue(index: rm, hasREX: rex != 0, registers: registers)
+                        let b = byteRegisterValue(index: reg, hasREX: rex != 0, registers: registers)
+                        setByteRegisterValue(b, index: rm, hasREX: rex != 0, registers: &registers)
+                        setByteRegisterValue(a, index: reg, hasREX: rex != 0, registers: &registers)
+                    } else {
+                        guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                        let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                           rmLow: rmLow, rex: rex, registers: registers,
+                                                           programBaseAddress: programBaseAddress)
+                        let memoryValue = try mapped.readUInt8(at: address)
+                        let registerValue = byteRegisterValue(index: reg, hasREX: rex != 0, registers: registers)
+                        try mapped.writeUInt8(registerValue, at: address)
+                        setByteRegisterValue(memoryValue, index: reg, hasREX: rex != 0, registers: &registers)
+                        memoryState = mapped
+                    }
+                } else if mode == 0b11 {
+                    let a = registers[rm]
+                    let b = registers[reg]
+                    if (rex & 0x08) != 0 {
+                        registers[rm] = b
+                        registers[reg] = a
+                    } else if operand16 {
+                        registers[rm] = (a & ~UInt64(0xFFFF)) | (b & 0xFFFF)
+                        registers[reg] = (b & ~UInt64(0xFFFF)) | (a & 0xFFFF)
+                    } else {
+                        registers[rm] = UInt64(UInt32(truncatingIfNeeded: b))
+                        registers[reg] = UInt64(UInt32(truncatingIfNeeded: a))
+                    }
+                } else {
+                    guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                    let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                       rmLow: rmLow, rex: rex, registers: registers,
+                                                       programBaseAddress: programBaseAddress)
+                    if (rex & 0x08) != 0 {
+                        let memoryValue = try mapped.readUInt64(at: address)
+                        try mapped.writeUInt64(registers[reg], at: address)
+                        registers[reg] = memoryValue
+                    } else if operand16 {
+                        let memoryValue = try mapped.readUInt16(at: address)
+                        try mapped.writeUInt16(UInt16(truncatingIfNeeded: registers[reg]), at: address)
+                        registers[reg] = (registers[reg] & ~UInt64(0xFFFF)) | UInt64(memoryValue)
+                    } else {
+                        let memoryValue = try mapped.readUInt32(at: address)
+                        try mapped.writeUInt32(UInt32(truncatingIfNeeded: registers[reg]), at: address)
+                        registers[reg] = UInt64(memoryValue)
+                    }
+                    memoryState = mapped
+                }
+                executed += 1
+                continue
+            }
 
             // MOV r/m8,r8 and MOV r8,r/m8, including legacy high-byte registers.
             if opcode == 0x88 || opcode == 0x8A {
