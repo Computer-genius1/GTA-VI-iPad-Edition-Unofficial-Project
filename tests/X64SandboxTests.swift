@@ -361,6 +361,30 @@ enum X64SandboxTests {
         require(try! byteNegMemoryResult.memory!.readUInt8(at: 0x12000) == 0xFF,
                 "F6 NEG byte memory writeback failed")
 
+        // SETcc writes a one-byte boolean from modeled condition flags.
+        let setccRegisters = try! X64Sandbox.execute([
+            0xB8,1,0,0,0,
+            0xBB,1,0,0,0,
+            0x39,0xD8,       // CMP EAX, EBX -> ZF=1
+            0x0F,0x94,0xC0, // SETE AL -> 1
+            0x0F,0x95,0xC3, // SETNE BL -> 0
+            0xC3
+        ])
+        require(setccRegisters[.rax] == 1 && setccRegisters[.rbx] == 0,
+                "SETcc register condition results failed")
+
+        var setccMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        let setccMemoryResult = try! X64Sandbox.execute([
+            0xB8,0,0,0,0,
+            0xBB,1,0,0,0,
+            0x39,0xD8,       // CMP EAX, EBX -> CF=1
+            0x48,0xBA,0x00,0x20,0x01,0,0,0,0,0,
+            0x0F,0x92,0x02, // SETB byte [RDX]
+            0xC3
+        ], memory: setccMemory)
+        require(try! setccMemoryResult.memory!.readUInt8(at: 0x12000) == 1,
+                "SETB mapped-memory write failed")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
