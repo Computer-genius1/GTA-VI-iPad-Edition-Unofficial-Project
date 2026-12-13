@@ -624,7 +624,7 @@ enum PEInspectorTests {
         let argv0Pointer = argv0PointerBytes.enumerated().reduce(UInt64.zero) {
             $0 | (UInt64($1.element) << ($1.offset * 8))
         }
-        let argv0Bytes = try commandLineProcess.read(at: argv0Pointer, count: 12)
+        let argv0Bytes = try commandLineProcess.read(at: argv0Pointer, count: 13)
         require(argv0Pointer == X64ProcessMemory.argv0Address &&
                 argv0Bytes == Array("scarlett.exe".utf8) + [0],
                 "Guest process environment did not initialize argv[0]")
