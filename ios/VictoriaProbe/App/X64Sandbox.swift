@@ -283,6 +283,9 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             guard result.stoppedByReturn, let updatedMemory = result.memory else {
                 throw X64Sandbox.SandboxError.missingReturn
             }
+            guard result.registers[X64Sandbox.Register.rsp.rawValue] == nestedStackPointer else {
+                throw X64Sandbox.SandboxError.stackOverflow
+            }
             memory = updatedMemory
             for index in registers.indices where index != X64Sandbox.Register.rsp.rawValue {
                 registers[index] = result.registers[index]
@@ -465,6 +468,9 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             )
             guard result.stoppedByReturn, let updatedMemory = result.memory else {
                 throw X64Sandbox.SandboxError.missingReturn
+            }
+            guard result.registers[X64Sandbox.Register.rsp.rawValue] == callbackStackPointer else {
+                throw X64Sandbox.SandboxError.stackOverflow
             }
             guestMemory = updatedMemory
             executedInitializers += 1
