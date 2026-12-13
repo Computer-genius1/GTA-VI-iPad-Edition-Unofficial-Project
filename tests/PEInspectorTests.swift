@@ -223,6 +223,14 @@ enum PEInspectorTests {
                 "Executable page cache did not fetch the correct file-backed bytes")
         require(executablePages.cachedPageCount == 1,
                 "Executable page cache did not retain exactly one fetched page")
+        let entryPointWindow = try PEEntryPointFetch.read(url: url, report: report, count: 16)
+        require(Array(entryPointWindow) == Array(bytes[0x210..<0x220]),
+                "PE entry-point fetch did not return the executable bytes at AddressOfEntryPoint")
+        require((try? PEEntryPointFetch.read(url: url, report: report, count: 257)) == nil,
+                "PE entry-point fetch exceeded its bounded instruction window")
+        require((try? PEEntryPointFetch.read(url: url, report: report, count: 0)) == nil,
+                "PE entry-point fetch accepted an empty instruction window")
+
         let executableZeroFill = try executablePages.readExecutable(rva: 0x1200, count: 16)
         require(executableZeroFill == Data(repeating: 0, count: 16),
                 "Executable page cache did not synthesize zero-fill bytes")
