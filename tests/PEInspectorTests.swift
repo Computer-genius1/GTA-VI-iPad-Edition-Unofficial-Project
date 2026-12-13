@@ -80,6 +80,10 @@ enum PEInspectorTests {
         put32(0x1010, at: 0x3A0)
         put32(0x1020, at: 0x3A4)
         put32(0x11B0, at: 0x3A8)
+        bytes[0x3B0] = 1 // UNWIND_INFO version 1, no flags.
+        bytes[0x3B1] = 0 // SizeOfProlog
+        bytes[0x3B2] = 0 // CountOfCodes
+        bytes[0x3B3] = 0 // Frame register/offset
 
         // TLS directory with a four-byte template and one executable callback.
         put32(0x1140, at: optional + 112 + 9 * 8)
@@ -274,6 +278,10 @@ enum PEInspectorTests {
                 "PE data-directory inventory failed")
         require(report.exceptionFunctionEntryCount == 1,
                 "PE exception directory entry count was incorrect")
+        require(report.exceptionSummary?.uniqueUnwindInfoCount == 1 &&
+                report.exceptionSummary?.unwindVersionCounts["1"] == 1 &&
+                report.exceptionSummary?.unknownOpcodeCount == 0,
+                "PE UNWIND_INFO validation summary was incorrect")
         require(report.tlsInfo?.templateSize == 4 && report.tlsInfo?.zeroFillSize == 8 &&
                 report.tlsInfo?.callbackCount == 1,
                 "PE TLS template or callback inventory failed")
@@ -298,7 +306,7 @@ enum PEInspectorTests {
         require(!unknown.evidence.isEmpty, "Unreviewed imports must include an evidence note")
 
         let json = try JSONSerialization.jsonObject(with: Data(report.manifestJSON.utf8)) as? [String: Any]
-        require(json?["schemaVersion"] as? Int == 8, "PE manifest schema version was incorrect")
+        require(json?["schemaVersion"] as? Int == 9, "PE manifest schema version was incorrect")
         require(json?["dllCharacteristics"] as? String == "0x8160" &&
                 (json?["dllCharacteristicFlags"] as? [String])?.contains("DYNAMIC_BASE") == true,
                 "DLL characteristics flags were missing from JSON export")
@@ -313,6 +321,9 @@ enum PEInspectorTests {
                 "TLS summary was missing from JSON export")
         require(json?["exceptionFunctionEntryCount"] as? Int == 1,
                 "Exception directory count was missing from JSON export")
+        let exceptionJSON = json?["exceptionSummary"] as? [String: Any]
+        require(exceptionJSON?["uniqueUnwindInfoCount"] as? Int == 1,
+                "Unwind summary was missing from JSON export")
         let importsJSON = json?["imports"] as? [[String: Any]]
         require(importsJSON?.first?["module"] as? String == "test.dll",
                 "Import module inventory was missing from JSON export")
@@ -386,6 +397,12 @@ enum PEInspectorTests {
         } catch {
             // The declared image-size cap must be enforced before mapping.
         }
+
+        var malformedUnwind = bytes
+        malformedUnwind[0x3B0] = 3 // Unsupported UNWIND_INFO version.
+        try Data(malformedUnwind).write(to: url)
+        require((try? PEInspector.inspect(url: url)) == nil,
+                "PE inspector accepted an unsupported UNWIND_INFO version")
 
         // A DIR64 target must stay inside a mapped image range.
         var outOfRangeRelocation = bytes
