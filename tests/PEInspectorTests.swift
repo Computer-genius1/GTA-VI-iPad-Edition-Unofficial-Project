@@ -535,7 +535,7 @@ enum PEInspectorTests {
         let executableZeroFill = try executablePages.readExecutable(rva: 0x1200, count: 16)
         require(executableZeroFill == Data(repeating: 0, count: 16),
                 "Executable page cache did not synthesize zero-fill bytes")
-        require((try? executablePages.readExecutable(rva: 0x1000, count: 1_048_577)) == nil,
+        require((try? executablePages.readExecutable(rva: 0x1000, count: PEImageReadOnlyView.defaultMaximumReadSize + 1)) == nil,
                 "Executable page cache exceeded its bounded read size")
 
         require((try? executablePages.readExecutable(rva: 0, count: 1)) == nil,
@@ -552,7 +552,7 @@ enum PEInspectorTests {
                 "Sparse view did not combine file-backed and zero-fill bytes")
         require((try? sparseView.read(rva: 0x3000, count: 1)) == nil,
                 "Sparse view accepted an unmapped RVA")
-        require((try? sparseView.read(rva: 0x1000, count: 1_048_577)) == nil,
+        require((try? sparseView.read(rva: 0x1000, count: PEImageReadOnlyView.defaultMaximumReadSize + 1)) == nil,
                 "Sparse view exceeded its bounded read limit")
 
         var runtimeOverlay = PEImagePatchOverlay(base: sparseView)
