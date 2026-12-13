@@ -74,16 +74,25 @@ enum PEInspectorTests {
         put16(0, at: 0x2E0) // Hint
         (Array("TestFunction".utf8) + [0]).enumerated().forEach { bytes[0x2E2 + $0.offset] = $0.element }
 
-        // One AMD64 runtime-function entry in the exception directory.
+        // Three AMD64 runtime-function entries exercise plain, handler, and chained unwind records.
         put32(0x11A0, at: optional + 112 + 3 * 8)
-        put32(12, at: optional + 112 + 3 * 8 + 4)
+        put32(36, at: optional + 112 + 3 * 8 + 4)
         put32(0x1010, at: 0x3A0)
         put32(0x1020, at: 0x3A4)
-        put32(0x11B0, at: 0x3A8)
-        bytes[0x3B0] = 1 // UNWIND_INFO version 1, no flags.
-        bytes[0x3B1] = 0 // SizeOfProlog
-        bytes[0x3B2] = 0 // CountOfCodes
-        bytes[0x3B3] = 0 // Frame register/offset
+        put32(0x11C8, at: 0x3A8)
+        put32(0x1020, at: 0x3AC)
+        put32(0x1030, at: 0x3B0)
+        put32(0x11D0, at: 0x3B4)
+        put32(0x1030, at: 0x3B8)
+        put32(0x1040, at: 0x3BC)
+        put32(0x11D8, at: 0x3C0)
+        bytes[0x3C8] = 1 // UNWIND_INFO v1, no flags.
+        bytes[0x3D0] = 0x09 // UNWIND_INFO v1 with EHANDLER.
+        put32(0x1010, at: 0x3D4) // Handler RVA.
+        bytes[0x3D8] = 0x21 // UNWIND_INFO v1 with CHAININFO.
+        put32(0x1010, at: 0x3DC) // Chained RUNTIME_FUNCTION.
+        put32(0x1020, at: 0x3E0)
+        put32(0x11C8, at: 0x3E4)
 
         // TLS directory with a four-byte template and one executable callback.
         put32(0x1140, at: optional + 112 + 9 * 8)
@@ -276,10 +285,13 @@ enum PEInspectorTests {
                 report.dataDirectories.contains(where: { $0.name == "Base Relocation" && $0.address == 0x1000 }) &&
                 report.dataDirectories.contains(where: { $0.name == "TLS" && $0.address == 0x1140 }),
                 "PE data-directory inventory failed")
-        require(report.exceptionFunctionEntryCount == 1,
+        require(report.exceptionFunctionEntryCount == 3,
                 "PE exception directory entry count was incorrect")
-        require(report.exceptionSummary?.uniqueUnwindInfoCount == 1 &&
-                report.exceptionSummary?.unwindVersionCounts["1"] == 1 &&
+        require(report.exceptionSummary?.runtimeFunctionCount == 3 &&
+                report.exceptionSummary?.uniqueUnwindInfoCount == 3 &&
+                report.exceptionSummary?.unwindVersionCounts["1"] == 3 &&
+                report.exceptionSummary?.handlerCount == 1 &&
+                report.exceptionSummary?.chainedRecordCount == 1 &&
                 report.exceptionSummary?.unknownOpcodeCount == 0,
                 "PE UNWIND_INFO validation summary was incorrect")
         require(report.tlsInfo?.templateSize == 4 && report.tlsInfo?.zeroFillSize == 8 &&
@@ -319,10 +331,10 @@ enum PEInspectorTests {
         let tlsJSON = json?["tls"] as? [String: Any]
         require(tlsJSON?["callbackCount"] as? Int == 1,
                 "TLS summary was missing from JSON export")
-        require(json?["exceptionFunctionEntryCount"] as? Int == 1,
+        require(json?["exceptionFunctionEntryCount"] as? Int == 3,
                 "Exception directory count was missing from JSON export")
         let exceptionJSON = json?["exceptionSummary"] as? [String: Any]
-        require(exceptionJSON?["uniqueUnwindInfoCount"] as? Int == 1,
+        require(exceptionJSON?["uniqueUnwindInfoCount"] as? Int == 3,
                 "Unwind summary was missing from JSON export")
         let importsJSON = json?["imports"] as? [[String: Any]]
         require(importsJSON?.first?["module"] as? String == "test.dll",
@@ -405,7 +417,7 @@ enum PEInspectorTests {
                 "PE inspector accepted a null unwind-info pointer")
 
         var malformedUnwind = bytes
-        malformedUnwind[0x3B0] = 3 // Unsupported UNWIND_INFO version.
+        malformedUnwind[0x3C8] = 3 // Unsupported UNWIND_INFO version.
         try Data(malformedUnwind).write(to: url)
         require((try? PEInspector.inspect(url: url)) == nil,
                 "PE inspector accepted an unsupported UNWIND_INFO version")
