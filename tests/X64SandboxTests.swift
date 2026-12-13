@@ -17,6 +17,15 @@ enum X64SandboxTests {
         let seededRegisters = try! X64Sandbox.execute([0xC3], initialRegisters: initialRegisterFile)
         require(seededRegisters[.rcx] == 0x1234,
                 "Interpreter did not preserve a supplied initial guest register file")
+        let absoluteReturnMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
+        let absoluteReturn = try! X64Sandbox.execute(
+            [0xE8,0x01,0,0,0,0xC3,0x48,0x8B,0x04,0x24,0xC3],
+            memory: absoluteReturnMemory,
+            programBaseAddress: 0x40000,
+            initialStackPointer: 0x5FFF8
+        )
+        require(absoluteReturn[.rax] == 0x40005,
+                "Guest CALL did not push its absolute virtual return address onto the stack")
         expectFailure("entry offset outside code window", bytes: [0xC3], programBaseAddress: 0x40000, entryOffset: 1) { error in
             if case X64Sandbox.SandboxError.invalidEntryOffset = error { return true }
             return false
