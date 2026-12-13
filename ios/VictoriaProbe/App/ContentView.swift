@@ -66,7 +66,7 @@ struct ContentView: View {
                             .tracking(2)
                             .foregroundStyle(.cyan)
 
-                        Text("Interpreter-only sandbox using original synthetic instruction bytes. No executable file is loaded and no JIT or generated machine code is used.")
+                        Text("Bounded x86-64 interpreter for synthetic tests and a single PE entry-point page. It uses guest memory overlays only; no native code, JIT, or generated machine code is executed.")
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.68))
                             .fixedSize(horizontal: false, vertical: true)
@@ -239,7 +239,7 @@ struct ContentView: View {
             diagnosticRow("Entry point RVA", value: String(format: "0x%08X", result.entryPointRVA))
             if let entryPointBytePreview {
                 diagnosticRow("Entry-point bytes", value: entryPointBytePreview)
-                Text("Fetched through the executable-only PE page cache. This is a byte window only; instructions are not decoded or executed.")
+                Text("Static byte preview from the executable-only page cache. The separate bounded probe below attempts interpretation of the entry-point page.")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
@@ -268,7 +268,7 @@ struct ContentView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("This probe interprets at most one 4 KiB executable page with a 256-instruction budget. It does not run native code, call host APIs, or emulate the full Windows/Xbox process environment.")
+            Text("This probe interprets at most one 4 KiB executable page with a 256-instruction budget and a bounded guest image/stack memory model. It does not run native code, resolve imports, call host APIs, or emulate the Windows/Xbox process environment.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
