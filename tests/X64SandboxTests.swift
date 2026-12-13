@@ -50,6 +50,34 @@ enum X64SandboxTests {
                 imul32Overflow.flags.overflow && imul32Overflow.flags.carry,
                 "32-bit signed IMUL truncation or overflow flags were incorrect")
 
+        // Three-operand IMUL with signed imm8 and imm32 values.
+        let imulImmediate8 = try! X64Sandbox.execute([
+            0x48,0xBB,3,0,0,0,0,0,0,0,
+            0x48,0x6B,0xC3,0xFE, // IMUL RAX, RBX, -2
+            0xC3
+        ])
+        require(imulImmediate8[.rax] == UInt64.max - 5 && !imulImmediate8.flags.overflow,
+                "64-bit IMUL imm8 result or flags were incorrect")
+
+        let imulImmediate32 = try! X64Sandbox.execute([
+            0xC7,0xC0,0xFF,0xFF,0xFF,0x7F,
+            0x69,0xC8,2,0,0,0, // IMUL ECX, EAX, 2
+            0xC3
+        ])
+        require(imulImmediate32[.rcx] == 0xFFFFFFFE &&
+                imulImmediate32.flags.overflow && imulImmediate32.flags.carry,
+                "32-bit IMUL imm32 truncation or overflow flags were incorrect")
+
+        var imulMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! imulMemory.writeUInt64(5, at: 0x12000)
+        let imulMemoryResult = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0x69,0x03,2,0,0,0, // IMUL RAX, [RBX], 2
+            0xC3
+        ], memory: imulMemory)
+        require(imulMemoryResult[.rax] == 10,
+                "64-bit three-operand IMUL with a mapped-memory source failed")
+
         expectFailure("memory-form IMUL is not implemented", bytes: [
             0x48,0x0F,0xAF,0x03,0xC3
         ]) { error in
