@@ -32,6 +32,10 @@ struct PEGuestBootstrapEnvironment: Sendable {
     let commandLineAddress: UInt64
     let argvPointerVariableAddress: UInt64
     let argcVariableAddress: UInt64
+    let commodeAddress: UInt64
+    let errnoAddress: UInt64
+    let onExitArrayAddress: UInt64
+    let onExitArrayCapacity: Int
 
     init(
         fileTime: UInt64,
@@ -40,7 +44,11 @@ struct PEGuestBootstrapEnvironment: Sendable {
         performanceCounter: UInt64,
         commandLineAddress: UInt64 = 0x0000_7FFE_1000_0200,
         argvPointerVariableAddress: UInt64 = 0x0000_7FFE_1000_0020,
-        argcVariableAddress: UInt64 = 0x0000_7FFE_1000_0030
+        argcVariableAddress: UInt64 = 0x0000_7FFE_1000_0030,
+        commodeAddress: UInt64 = 0x0000_7FFE_1000_0300,
+        errnoAddress: UInt64 = 0x0000_7FFE_1000_0304,
+        onExitArrayAddress: UInt64 = 0x0000_7FFE_1000_0400,
+        onExitArrayCapacity: Int = 16
     ) {
         self.fileTime = fileTime
         self.threadID = threadID
@@ -49,6 +57,10 @@ struct PEGuestBootstrapEnvironment: Sendable {
         self.commandLineAddress = commandLineAddress
         self.argvPointerVariableAddress = argvPointerVariableAddress
         self.argcVariableAddress = argcVariableAddress
+        self.commodeAddress = commodeAddress
+        self.errnoAddress = errnoAddress
+        self.onExitArrayAddress = onExitArrayAddress
+        self.onExitArrayCapacity = onExitArrayCapacity
     }
 
     static let testEnvironment = PEGuestBootstrapEnvironment(
@@ -78,6 +90,19 @@ enum X64GuestImportStub: CaseIterable, Sendable {
     case getNarrowWinMainCommandLine
     case getPArgv
     case getPArgc
+    case setAppType
+    case setFmode
+    case getPCommode
+    case configureNarrowArgv
+    case initializeNarrowEnvironment
+    case initializeOnExitTable
+    case registerOnExitFunction
+    case crtAtexit
+    case errno
+    case getErrno
+    case setErrno
+    case setUserMathErrorHandler
+    case configThreadLocale
 
     var guestAddress: UInt64 {
         switch self {
@@ -91,6 +116,19 @@ enum X64GuestImportStub: CaseIterable, Sendable {
         case .getNarrowWinMainCommandLine: return 0x0000_7FFF_FF00_0800
         case .getPArgv: return 0x0000_7FFF_FF00_0900
         case .getPArgc: return 0x0000_7FFF_FF00_0A00
+        case .setAppType: return 0x0000_7FFF_FF00_0B00
+        case .setFmode: return 0x0000_7FFF_FF00_0C00
+        case .getPCommode: return 0x0000_7FFF_FF00_0D00
+        case .configureNarrowArgv: return 0x0000_7FFF_FF00_0E00
+        case .initializeNarrowEnvironment: return 0x0000_7FFF_FF00_0F00
+        case .initializeOnExitTable: return 0x0000_7FFF_FF00_1000
+        case .registerOnExitFunction: return 0x0000_7FFF_FF00_1100
+        case .crtAtexit: return 0x0000_7FFF_FF00_1200
+        case .errno: return 0x0000_7FFF_FF00_1300
+        case .getErrno: return 0x0000_7FFF_FF00_1400
+        case .setErrno: return 0x0000_7FFF_FF00_1500
+        case .setUserMathErrorHandler: return 0x0000_7FFF_FF00_1600
+        case .configThreadLocale: return 0x0000_7FFF_FF00_1700
         }
     }
 
@@ -116,6 +154,32 @@ enum X64GuestImportStub: CaseIterable, Sendable {
             return .getPArgv
         case "api-ms-win-crt-runtime-l1-1-0.dll!__p___argc":
             return .getPArgc
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_set_app_type":
+            return .setAppType
+        case "api-ms-win-crt-stdio-l1-1-0.dll!_set_fmode":
+            return .setFmode
+        case "api-ms-win-crt-stdio-l1-1-0.dll!__p__commode":
+            return .getPCommode
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_configure_narrow_argv":
+            return .configureNarrowArgv
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_initialize_narrow_environment":
+            return .initializeNarrowEnvironment
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_initialize_onexit_table":
+            return .initializeOnExitTable
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_register_onexit_function":
+            return .registerOnExitFunction
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_crt_atexit":
+            return .crtAtexit
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_errno":
+            return .errno
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_get_errno":
+            return .getErrno
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_set_errno":
+            return .setErrno
+        case "api-ms-win-crt-math-l1-1-0.dll!__setusermatherr":
+            return .setUserMathErrorHandler
+        case "api-ms-win-crt-locale-l1-1-0.dll!_configthreadlocale":
+            return .configThreadLocale
         default:
             return nil
         }
@@ -124,6 +188,14 @@ enum X64GuestImportStub: CaseIterable, Sendable {
 
 final class X64GuestImportState {
     var registeredThreadLocalAtexitCallbacks: [UInt64] = []
+    var onExitCallbacks: [UInt64] = []
+    var appType: UInt32 = 0
+    var fileMode: UInt32 = 0
+    var argvMode: UInt32 = 0
+    var errnoValue: Int32 = 0
+    var userMathErrorHandler: UInt64 = 0
+    var threadLocaleMode: Int32 = 0
+    var narrowEnvironmentInitialized = false
 }
 
 struct X64GuestImportDispatcher: X64ImportDispatch {
@@ -195,6 +267,73 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             registers[0] = environment.argvPointerVariableAddress
         case .getPArgc:
             registers[0] = environment.argcVariableAddress
+        case .setAppType:
+            state.appType = UInt32(truncatingIfNeeded: registers[1])
+            registers[0] = 0
+        case .setFmode:
+            state.fileMode = UInt32(truncatingIfNeeded: registers[1])
+            registers[0] = 0
+        case .getPCommode:
+            registers[0] = environment.commodeAddress
+        case .configureNarrowArgv:
+            state.argvMode = UInt32(truncatingIfNeeded: registers[1])
+            registers[0] = 0
+        case .initializeNarrowEnvironment:
+            state.narrowEnvironmentInitialized = true
+            registers[0] = 0
+        case .initializeOnExitTable:
+            guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            let table = registers[1]
+            let first = environment.onExitArrayAddress
+            let (end, overflow) = first.addingReportingOverflow(UInt64(environment.onExitArrayCapacity * 8))
+            guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+            try guestMemory.writeUInt64(first, at: table)
+            try guestMemory.writeUInt64(first, at: table + 8)
+            try guestMemory.writeUInt64(end, at: table + 16)
+            memory = guestMemory
+            registers[0] = 0
+        case .registerOnExitFunction:
+            guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            let table = registers[1]
+            let function = registers[2]
+            let first = try guestMemory.readUInt64(at: table)
+            let last = try guestMemory.readUInt64(at: table + 8)
+            let end = try guestMemory.readUInt64(at: table + 16)
+            guard last >= first, last <= end, ((last - first) & 7) == 0 else {
+                throw X64Sandbox.SandboxError.invalidInitializerRange
+            }
+            if last >= end {
+                registers[0] = 1
+            } else {
+                try guestMemory.writeUInt64(function, at: last)
+                try guestMemory.writeUInt64(last + 8, at: table + 8)
+                state.onExitCallbacks.append(function)
+                registers[0] = 0
+            }
+            memory = guestMemory
+        case .crtAtexit:
+            state.onExitCallbacks.append(registers[1])
+            registers[0] = 0
+        case .errno:
+            registers[0] = environment.errnoAddress
+        case .getErrno:
+            guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            try guestMemory.writeUInt32(UInt32(bitPattern: state.errnoValue), at: registers[1])
+            memory = guestMemory
+            registers[0] = 0
+        case .setErrno:
+            state.errnoValue = Int32(bitPattern: UInt32(truncatingIfNeeded: registers[1]))
+            guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            try guestMemory.writeUInt32(UInt32(bitPattern: state.errnoValue), at: environment.errnoAddress)
+            memory = guestMemory
+            registers[0] = 0
+        case .setUserMathErrorHandler:
+            state.userMathErrorHandler = registers[1]
+            registers[0] = 0
+        case .configThreadLocale:
+            let previous = state.threadLocaleMode
+            state.threadLocaleMode = Int32(bitPattern: UInt32(truncatingIfNeeded: registers[1]))
+            registers[0] = UInt64(bitPattern: Int64(previous))
         }
         return true
     }
