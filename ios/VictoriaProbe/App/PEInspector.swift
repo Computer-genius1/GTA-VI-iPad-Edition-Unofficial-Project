@@ -1490,7 +1490,7 @@ enum PEInspector {
             exceptionFunctionEntryCount: exceptionFunctionEntryCount,
             exceptionSummary: exceptionSummary,
             tlsInfo: tlsInfo,
-            loadConfigInfo: nil, // Load-configuration parsing is not implemented yet.
+            loadConfigInfo: loadConfigInfo,
             importLibraries: importLibraries,
             hasCLRHeader: clrPresent,
             hasResourceDirectory: resourcePresent,
