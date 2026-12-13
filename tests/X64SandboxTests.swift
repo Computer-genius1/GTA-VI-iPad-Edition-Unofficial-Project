@@ -313,6 +313,33 @@ enum X64SandboxTests {
         require(try! negMemoryResult.memory!.readUInt64(at: 0x12000) == UInt64.max,
                 "NEG mapped-memory writeback failed")
 
+        // Byte-width F6 TEST/NOT/NEG supports register and mapped-memory operands.
+        let byteTest = try! X64Sandbox.execute([
+            0xB8,0xF0,0,0,0,
+            0xF6,0xC0,0x0F,
+            0xC3
+        ])
+        require(byteTest[.rax] == 0xF0 && byteTest.flags.zero,
+                "F6 TEST byte modified its source or missed ZF")
+
+        let byteNeg = try! X64Sandbox.execute([
+            0xB8,0x80,0,0,0,
+            0xF6,0xD8,
+            0xC3
+        ])
+        require(byteNeg[.rax] == 0x80 && byteNeg.flags.overflow && byteNeg.flags.carry,
+                "F6 NEG byte overflow/borrow flags failed")
+
+        var byteNegMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! byteNegMemory.writeUInt8(1, at: 0x12000)
+        let byteNegMemoryResult = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0xF6,0x1B,
+            0xC3
+        ], memory: byteNegMemory)
+        require(try! byteNegMemoryResult.memory!.readUInt8(at: 0x12000) == 0xFF,
+                "F6 NEG byte memory writeback failed")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
