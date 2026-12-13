@@ -1136,7 +1136,7 @@ struct PEInspectorTestRunner {
                   realImportBinding.missingIATSlotCount == 0 else {
                 fatalError("The real import table did not bind the expected 31 known adapters with no missing IAT slots")
             }
-            print("Real import table: \\(realImportBinding.boundCount) bound, \\(realImportBinding.unresolvedCount) unresolved, \\(realImportBinding.missingIATSlotCount) missing IAT slots.")
+            print("Real import table: \(realImportBinding.boundCount) bound, \(realImportBinding.unresolvedCount) unresolved, \(realImportBinding.missingIATSlotCount) missing IAT slots.")
 
             // This runs the real PE loader again, initializes guest TLS/TEB/PEB state,
             // executes both image TLS callbacks with DLL_PROCESS_ATTACH, and enters the PE entry point.
