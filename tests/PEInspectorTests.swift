@@ -112,5 +112,10 @@ enum PEInspectorTests {
     }
 }
 
-try PEInspectorTests.runAll()
-print("PE inspector tests passed")
+@main
+struct PEInspectorTestRunner {
+    static func main() throws {
+        try PEInspectorTests.runAll()
+        print("PE inspector tests passed")
+    }
+}
