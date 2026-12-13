@@ -360,6 +360,15 @@ struct ContentView: View {
 
             if !result.importLibraries.isEmpty {
                 diagnosticRow("Imported symbols", value: "\(result.importedSymbolCount)")
+                diagnosticRow("IAT binding slots", value: "\(result.importBindingPlan.mappedSlotCount) / \(result.importBindingPlan.slotCount)")
+                diagnosticRow("Unresolved API adapters", value: "\(result.importBindingPlan.unresolvedAdapterCount)")
+                if result.importBindingPlan.missingSlotCount > 0 {
+                    diagnosticRow("Missing IAT slot mappings", value: "\(result.importBindingPlan.missingSlotCount)")
+                }
+                Text("This is an ordered import-to-IAT inventory only. It contains no host function pointers and does not resolve or invoke Windows/Xbox APIs.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("API COMPATIBILITY LEDGER")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundStyle(.cyan)
