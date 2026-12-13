@@ -214,7 +214,7 @@ struct PEInspectionReport: Sendable {
     var manifestJSON: String {
         let payload: [String: Any] = [
             "format": "Victoria PE Import Inventory",
-            "schemaVersion": 5,
+            "schemaVersion": 6,
             "fileName": fileName,
             "fileSize": fileSize,
             "sha256": sha256,
