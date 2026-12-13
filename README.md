@@ -19,7 +19,8 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (limited subset; not a general emulator).
 - [x] Add a sparse PE image map plan, bounded file-backed RVA reader, zero-fill handling, and capped in-memory patch overlay.
 - [x] Add a sparse guest virtual-address space that translates image VAs to validated RVAs, supports bounded reads and permission-checked overlays, and avoids allocating the full PE image.
-- [x] Apply validated PE32+ DIR64 relocations to a rebased sparse guest image through a bounded loader-only overlay; the original executable remains unchanged.
+- [x] Apply validated PE32+ DIR64 relocations to a rebased sparse guest image through a page-based, bounded loader-only overlay; the original executable remains unchanged.
+- [x] Fetch relocated executable instructions through the overlay and verify a rebased synthetic PE entry point can read its relocated guest data.
 - [x] Add a shared x86-64 guest-memory interface and connect the sparse PE address space to the interpreter; synthetic PE tests now exercise RIP-relative image-data reads through that bridge.
 - [x] Connect the executable-only PE page cache to a bounded x86-64 interpreter probe that starts at the PE entry-point offset; the probe reads one 4 KiB page and enforces a 256-instruction budget.
 - [x] Validate all 598,282 non-ABSOLUTE relocation targets against mapped image ranges; apply DIR64 only to small synthetic test images.
@@ -31,6 +32,24 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [ ] Demonstrate any game execution on physical iPad hardware.
 
 **No GTA VI gameplay is currently running on iPad.** An Xbox executable cannot simply be renamed, wrapped, or exported as an IPA. iPadOS has different executable-loading, code-signing, JIT, sandbox, and graphics constraints. The feasibility of local execution remains unproven.
+
+## Nine-stage execution roadmap
+
+The stages below track engineering work, not a prediction that the supplied game executable will ultimately run on iPad.
+
+1. **PE instruction fetch and interpreter bridge — prototype complete.** A single executable page can be fetched and interpreted with a 256-instruction ceiling.
+2. **PE image loading — partial.** Header/section validation, sparse file-backed reads, zero-fill, guest virtual addresses, bounded overlays, and synthetic DIR64 rebasing exist. A complete loader still needs broader mapping semantics and production-scale validation against the supplied executable.
+3. **Windows/Xbox import dispatch — inventory only.** The 68-module / 587-symbol import map and IAT slot plan exist. No Windows or Xbox host API adapters are registered yet.
+4. **Guest process environment — partial.** The interpreter can use a bounded guest stack and sparse guest image memory. TLS, exception/unwind execution, security-cookie initialization, ABI details, and process services are not implemented.
+5. **x86-64 CPU coverage — partial.** The interpreter supports a deliberately limited instruction subset. The supplied executable's full instruction stream has not been validated against it.
+6. **Xbox system services — not started.** Xbox memory allocation/mapping, threading, synchronization, storage, and platform service adapters remain to be researched and implemented.
+7. **Graphics translation — not started.** There is a native Metal capability probe, but no Xbox D3D12/GDK-to-Metal translation layer.
+8. **Peripheral and media services — not started.** Audio, controller/GameInput, video, networking, and DirectStorage compatibility remain outstanding.
+9. **Integrated startup and gameplay — not reached.** No full executable startup, game boot, or playable session has been demonstrated.
+
+### Latest verified engineering checkpoint
+
+The synthetic PE tests now exercise the complete small path: validate a PE image, create a sparse guest address space at a different image base, apply a DIR64 relocation into the guest-only overlay, fetch the relocated entry-point page, and interpret a RIP-relative read from relocated guest data. A source-file comparison verifies that relocation does not modify the original executable. The latest iOS workflow has passed its interpreter and PE-inspector test step; the Simulator build and unsigned device-target compile are still in progress at the time of this update. These are synthetic tests, not a boot attempt of the supplied game executable.
 
 ## PE inspector
 
