@@ -232,7 +232,8 @@ enum PEInspectorTests {
         require(guestFetchedCode == guestEntryBytes,
                 "Sparse guest address space did not fetch executable bytes through its page cache")
         try guestSpace.write(Data([0xAA, 0xBB]), at: guestEntryAddress)
-        require(try guestSpace.read(at: guestEntryAddress, count: 2) == Data([0xAA, 0xBB]),
+        let guestOverlayRead = try guestSpace.read(at: guestEntryAddress, count: 2)
+        require(guestOverlayRead == Data([0xAA, 0xBB]),
                 "Sparse guest address space did not read its runtime overlay")
         require((try? guestSpace.read(at: report.imageBase - 1, count: 1)) == nil,
                 "Sparse guest address space accepted an address below the image base")
