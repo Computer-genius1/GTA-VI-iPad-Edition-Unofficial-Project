@@ -685,9 +685,13 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     var image: PEGuestAddressSpace
     var stack: X64VirtualMemory
 
-    init(url: URL, report: PEInspectionReport, stackSize: Int = 4_096, maximumCachedPages: Int = 2) throws {
+    init(url: URL, report: PEInspectionReport, stackSize: Int = 65_536, maximumCachedPages: Int = 2) throws {
         image = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: maximumCachedPages)
         stack = try X64VirtualMemory(baseAddress: 0, size: stackSize, access: .readWrite)
+    }
+
+    var initialStackPointer: UInt64 {
+        stack.baseAddress + UInt64(stack.size) - 8
     }
 
     private func isStackRange(_ address: UInt64, count: Int) -> Bool {
@@ -754,21 +758,26 @@ enum PEEntryPointExecutionProbe {
         // When no custom synthetic memory is supplied, give the interpreter a sparse,
         // permission-checked view of this PE image so RIP-relative data references work.
         let guestMemory: any X64MemoryAccess
+        let initialStackPointer: UInt64?
         if let memory {
             guestMemory = memory
+            initialStackPointer = nil
         } else {
-            guestMemory = try X64ProcessMemory(
+            let processMemory = try X64ProcessMemory(
                 url: url,
                 report: report,
-                stackSize: 4_096,
+                stackSize: 65_536,
                 maximumCachedPages: 2
             )
+            guestMemory = processMemory
+            initialStackPointer = processMemory.initialStackPointer
         }
         return try X64Sandbox.execute(
             Array(page),
             memory: guestMemory,
             programBaseAddress: programBaseAddress,
-            entryOffset: entryOffset
+            entryOffset: entryOffset,
+            initialStackPointer: initialStackPointer
         )
     }
 }
