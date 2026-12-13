@@ -176,6 +176,12 @@ struct ContentView: View {
         entryPointProbeResult = nil
 
         Task {
+            // File-importer URLs may be security-scoped. Keep access open for the
+            // complete detached inspection instead of relying on a stale picker URL.
+            let hasScopedAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if hasScopedAccess { url.stopAccessingSecurityScopedResource() }
+            }
             do {
                 let inspection = try await Task.detached(priority: .userInitiated) {
                     let result = try PEInspector.inspect(url: url)
@@ -206,6 +212,12 @@ struct ContentView: View {
         entryPointProbeResult = nil
 
         Task {
+            // The selected document URL needs a fresh security-scoped access window
+            // for this second read; the inspection task above has already released it.
+            let hasScopedAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if hasScopedAccess { url.stopAccessingSecurityScopedResource() }
+            }
             let outcome = await Task.detached(priority: .userInitiated) {
                 do {
                     let result = try PEEntryPointExecutionProbe.run(url: url, report: report)
