@@ -974,9 +974,6 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     var gsBaseAddress: UInt64? { Self.tebBaseAddress }
 
 
-    var gsBaseAddress: UInt64? { Self.tebBaseAddress }
-
-
     /// Copies the validated PE TLS template into a bounded guest-only block, zero-fills
     /// its declared tail, initializes the image TLS index, and rebases callback pointers.
     /// TLS callbacks are recorded but deliberately not executed by this initializer.
