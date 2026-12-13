@@ -66,7 +66,7 @@ struct ContentView: View {
                             .tracking(2)
                             .foregroundStyle(.cyan)
 
-                        Text("Bounded x86-64 interpreter for synthetic tests and a single PE entry-point page. It uses guest memory overlays only; no native code, JIT, or generated machine code is executed.")
+                        Text("Bounded x86-64 interpreter for synthetic tests and a PE entry-point code window up to 1 MiB. It uses guest memory overlays only; no native code, JIT, or generated machine code is executed.")
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.68))
                             .fixedSize(horizontal: false, vertical: true)
@@ -141,7 +141,7 @@ struct ContentView: View {
                     .padding(18)
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
 
-                    Text("This prototype tests native Metal rendering and bounded interpretation of a single PE entry-point page. It does not launch native Xbox code or provide a playable GTA VI port.")
+                    Text("This prototype tests native Metal rendering and bounded interpretation of a PE entry-point code window. It does not launch native Xbox code or provide a playable GTA VI port.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
@@ -268,7 +268,7 @@ struct ContentView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("This probe interprets a bounded 64 KiB executable window with a 256-instruction budget, a guest image/stack model, and four exact-match bootstrap import stubs. Unknown imports and unsupported instructions fail closed; it does not run native code or provide a full Windows/Xbox process environment.")
+            Text("This probe interprets a bounded executable window of up to 1 MiB (256 PE pages) with a 256-instruction budget, a guest image/stack model, and four exact-match bootstrap import stubs. Unknown imports and unsupported instructions fail closed; it does not run native code or provide a full Windows/Xbox process environment.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
