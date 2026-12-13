@@ -240,7 +240,7 @@ struct PEInspectionReport: Sendable {
     var manifestJSON: String {
         let payload: [String: Any] = [
             "format": "Victoria PE Import Inventory",
-            "schemaVersion": 8,
+            "schemaVersion": 9,
             "fileName": fileName,
             "fileSize": fileSize,
             "sha256": sha256,
@@ -915,16 +915,145 @@ enum PEInspector {
             return UInt32(relative)
         }
 
+        func isExecutableImageRange(_ start: UInt32, _ end: UInt32) -> Bool {
+            guard start < end, UInt64(end) <= UInt64(sizeOfImage) else { return false }
+            return sections.contains { section in
+                let sectionStart = UInt64(section.virtualAddress)
+                let sectionEnd = sectionStart + UInt64(max(section.virtualSize, section.rawSize))
+                return section.characteristics & 0x2000_0000 != 0 &&
+                    UInt64(start) >= sectionStart && UInt64(end) <= sectionEnd
+            }
+        }
+
         var exceptionFunctionEntryCount: Int?
-        if directoryCount > 3, optionalSize >= 144 {
+        var exceptionSummary: PEExceptionSummary?
+        if directoryCount > 3, optionalSize >= 144, machineValue == 0x8664 {
             let exceptionRVA = try readUInt32(data, at: optional + 112 + 3 * 8)
             let exceptionSize = try readUInt32(data, at: optional + 112 + 3 * 8 + 4)
             if exceptionRVA != 0 || exceptionSize != 0 {
                 guard exceptionRVA != 0, exceptionSize > 0, exceptionSize % 12 == 0 else {
                     throw InspectionError.invalidExceptionDirectory
                 }
-                _ = try fileOffset(for: exceptionRVA, length: Int(exceptionSize))
-                exceptionFunctionEntryCount = Int(exceptionSize / 12)
+                let tableOffset = try fileOffset(for: exceptionRVA, length: Int(exceptionSize))
+                let functionCount = Int(exceptionSize / 12)
+                var unwindRVAs = Set<UInt32>()
+
+                for index in 0..<functionCount {
+                    let record = tableOffset + index * 12
+                    let beginRVA = try readUInt32(data, at: record)
+                    let endRVA = try readUInt32(data, at: record + 4)
+                    let unwindRVA = try readUInt32(data, at: record + 8)
+                    guard isExecutableImageRange(beginRVA, endRVA),
+                          unwindRVA % 4 == 0 else {
+                        throw InspectionError.invalidExceptionDirectory
+                    }
+                    _ = try fileOffset(for: unwindRVA, length: 4)
+                    unwindRVAs.insert(unwindRVA)
+                }
+
+                var versionCounts: [String: Int] = [:]
+                var flagCounts: [String: Int] = [:]
+                var opcodeCounts: [String: Int] = [:]
+                var handlerCount = 0
+                var chainedCount = 0
+                var unknownOpcodeCount = 0
+
+                for unwindRVA in unwindRVAs {
+                    let unwindOffset = try fileOffset(for: unwindRVA, length: 4)
+                    let versionAndFlags = data[unwindOffset]
+                    let version = versionAndFlags & 0x07
+                    let flags = versionAndFlags >> 3
+                    let prologSize = data[unwindOffset + 1]
+                    let codeCount = Int(data[unwindOffset + 2])
+                    guard version == 1 || version == 2,
+                          flags & 0x04 == 0 || flags & 0x03 == 0 else {
+                        throw InspectionError.invalidExceptionDirectory
+                    }
+                    versionCounts[String(version), default: 0] += 1
+                    flagCounts[String(format: "0x%X", flags), default: 0] += 1
+
+                    let paddedCodeCount = (codeCount + 1) & ~1
+                    let unwindSize = 4 + paddedCodeCount * 2
+                    let completeUnwindOffset = try fileOffset(for: unwindRVA, length: unwindSize)
+                    var codeIndex = 0
+                    while codeIndex < codeCount {
+                        let codeOffset = data[completeUnwindOffset + 4 + codeIndex * 2]
+                        let operationAndInfo = data[completeUnwindOffset + 5 + codeIndex * 2]
+                        let operation = operationAndInfo & 0x0F
+                        let operationInfo = operationAndInfo >> 4
+                        guard codeOffset <= prologSize else {
+                            throw InspectionError.invalidExceptionDirectory
+                        }
+
+                        let operationName: String
+                        let slots: Int
+                        switch operation {
+                        case 0: operationName = "PUSH_NONVOL"; slots = 1
+                        case 1:
+                            operationName = "ALLOC_LARGE"
+                            guard operationInfo <= 1 else { throw InspectionError.invalidExceptionDirectory }
+                            slots = operationInfo == 0 ? 2 : 3
+                        case 2: operationName = "ALLOC_SMALL"; slots = 1
+                        case 3: operationName = "SET_FPREG"; slots = 1
+                        case 4: operationName = "SAVE_NONVOL"; slots = 2
+                        case 5: operationName = "SAVE_NONVOL_FAR"; slots = 3
+                        case 6:
+                            operationName = "EPILOG"
+                            slots = 1
+                            if version != 2 { unknownOpcodeCount += 1 }
+                        case 7:
+                            operationName = "SPARE"
+                            slots = 1
+                            unknownOpcodeCount += 1
+                        case 8: operationName = "SAVE_XMM128"; slots = 2
+                        case 9: operationName = "SAVE_XMM128_FAR"; slots = 3
+                        case 10: operationName = "PUSH_MACHFRAME"; slots = 1
+                        default:
+                            operationName = "UNKNOWN_\(operation)"
+                            slots = 1
+                            unknownOpcodeCount += 1
+                        }
+                        guard codeIndex + slots <= codeCount else {
+                            throw InspectionError.invalidExceptionDirectory
+                        }
+                        opcodeCounts[operationName, default: 0] += 1
+                        codeIndex += slots
+                    }
+
+                    let (trailerRVA, trailerOverflow) = unwindRVA.addingReportingOverflow(UInt32(unwindSize))
+                    guard !trailerOverflow else { throw InspectionError.invalidExceptionDirectory }
+                    if flags & 0x03 != 0 {
+                        let handlerOffset = try fileOffset(for: trailerRVA, length: 4)
+                        let handlerRVA = try readUInt32(data, at: handlerOffset)
+                        guard isExecutableImageRange(handlerRVA, handlerRVA &+ 1) else {
+                            throw InspectionError.invalidExceptionDirectory
+                        }
+                        handlerCount += 1
+                    } else if flags & 0x04 != 0 {
+                        let chainedOffset = try fileOffset(for: trailerRVA, length: 12)
+                        let chainBegin = try readUInt32(data, at: chainedOffset)
+                        let chainEnd = try readUInt32(data, at: chainedOffset + 4)
+                        let chainUnwindRVA = try readUInt32(data, at: chainedOffset + 8)
+                        guard isExecutableImageRange(chainBegin, chainEnd),
+                              chainUnwindRVA % 4 == 0 else {
+                            throw InspectionError.invalidExceptionDirectory
+                        }
+                        _ = try fileOffset(for: chainUnwindRVA, length: 4)
+                        chainedCount += 1
+                    }
+                }
+
+                exceptionFunctionEntryCount = functionCount
+                exceptionSummary = PEExceptionSummary(
+                    runtimeFunctionCount: functionCount,
+                    uniqueUnwindInfoCount: unwindRVAs.count,
+                    unwindVersionCounts: versionCounts,
+                    unwindFlagCounts: flagCounts,
+                    handlerCount: handlerCount,
+                    chainedRecordCount: chainedCount,
+                    opcodeCounts: opcodeCounts,
+                    unknownOpcodeCount: unknownOpcodeCount
+                )
             }
         }
 
@@ -1193,6 +1322,7 @@ enum PEInspector {
             sectionDetails: sectionDetails,
             dataDirectories: dataDirectories,
             exceptionFunctionEntryCount: exceptionFunctionEntryCount,
+            exceptionSummary: exceptionSummary,
             tlsInfo: tlsInfo,
             importLibraries: importLibraries,
             hasCLRHeader: clrPresent,
