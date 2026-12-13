@@ -431,13 +431,32 @@ struct X64Sandbox {
                 continue
             }
 
-            // Group-1 immediate arithmetic on register operands, 32-bit or 64-bit.
-            if (opcode == 0x81 || opcode == 0x83) {
+            // Group-1 immediate arithmetic on register or mapped-memory operands.
+            if opcode == 0x81 || opcode == 0x83 {
+                guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
                 let modRM = try readByte(bytes, at: &ip)
-                guard (modRM >> 6) == 0b11 else { throw SandboxError.unsupportedAddressingMode }
+                let mode = modRM >> 6
                 let operation = (modRM >> 3) & 7
                 let destination = Int(modRM & 7) + ((rex & 0x01) == 0 ? 0 : 8)
+                let rmLow = Int(modRM & 7)
                 let width64 = (rex & 0x08) != 0
+                var mapped = memoryState
+                let address: UInt64?
+                let lhs: UInt64
+                if mode == 0b11 {
+                    address = nil
+                    lhs = registers[destination]
+                } else {
+                    guard mapped != nil else { throw SandboxError.memoryNotMapped }
+                    address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                    rmLow: rmLow, rex: rex, registers: registers,
+                                                    programBaseAddress: programBaseAddress)
+                    if width64 {
+                        lhs = try mapped!.readUInt64(at: address!)
+                    } else {
+                        lhs = UInt64(try mapped!.readUInt32(at: address!))
+                    }
+                }
                 let immediate: UInt64
                 if opcode == 0x83 {
                     let signed = Int64(Int8(bitPattern: try readByte(bytes, at: &ip)))
@@ -448,9 +467,17 @@ struct X64Sandbox {
                         ? UInt64(bitPattern: Int64(Int32(bitPattern: raw)))
                         : UInt64(raw)
                 }
-                let outcome = try applyArithmetic(operation, lhs: registers[destination],
-                                                  rhs: immediate, width64: width64, flags: &flags)
-                if outcome.writes { registers[destination] = outcome.value }
+                let outcome = try applyArithmetic(operation, lhs: lhs, rhs: immediate,
+                                                  width64: width64, flags: &flags)
+                if outcome.writes {
+                    if let address {
+                        if width64 { try mapped!.writeUInt64(outcome.value, at: address) }
+                        else { try mapped!.writeUInt32(UInt32(truncatingIfNeeded: outcome.value), at: address) }
+                    } else {
+                        registers[destination] = outcome.value
+                    }
+                }
+                memoryState = mapped
                 executed += 1
                 continue
             }
