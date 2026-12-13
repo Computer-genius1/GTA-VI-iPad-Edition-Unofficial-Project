@@ -271,6 +271,53 @@ enum X64SandboxTests {
         )
         require(adapterRegisters[0] == 2 && adapterDispatcher.state.threadLocaleMode == 1,
                 "Guest _configthreadlocale adapter did not return the prior nonzero mode")
+        adapterRegisters = try! invokeGuestStub(
+            .registerAppStateChangeNotification,
+            rcx: 0x70000, rdx: 0x71000, r8: 0x53020,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        guard let appStateMemory = adapterMemory as? X64VirtualMemory else {
+            fatalError("Guest app-state notification memory was not retained")
+        }
+        let appStateHandle = try! appStateMemory.readUInt64(at: 0x53020)
+        require(adapterRegisters[0] == 0 && appStateHandle != 0 &&
+                adapterDispatcher.state.registeredAppStateNotifications == [
+                    X64GuestAppNotification(handle: appStateHandle, callback: 0x70000, context: 0x71000)
+                ],
+                "Guest RegisterAppStateChangeNotification did not store callback/context and write a synthetic handle")
+        adapterRegisters = try! invokeGuestStub(
+            .registerAppConstrainedChangeNotification,
+            rcx: 0x72000, rdx: 0x71000, r8: 0x53028,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        guard let constrainedMemory = adapterMemory as? X64VirtualMemory else {
+            fatalError("Guest constrained-state notification memory was not retained")
+        }
+        let constrainedHandle = try! constrainedMemory.readUInt64(at: 0x53028)
+        require(adapterRegisters[0] == 0 && constrainedHandle != 0 &&
+                constrainedHandle != appStateHandle &&
+                adapterDispatcher.state.registeredAppConstrainedNotifications == [
+                    X64GuestAppNotification(handle: constrainedHandle, callback: 0x72000, context: 0x71000)
+                ],
+                "Guest RegisterAppConstrainedChangeNotification did not create an independent notification handle")
+        _ = try! invokeGuestStub(
+            .unregisterAppStateChangeNotification, rcx: appStateHandle,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        _ = try! invokeGuestStub(
+            .unregisterAppConstrainedChangeNotification, rcx: constrainedHandle,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterDispatcher.state.registeredAppStateNotifications.isEmpty &&
+                adapterDispatcher.state.registeredAppConstrainedNotifications.isEmpty,
+                "Guest app notification unregister adapters did not remove their handles")
+        adapterRegisters = try! invokeGuestStub(
+            .registerAppStateChangeNotification,
+            rcx: 0x70000, rdx: 0x71000, r8: 0,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterRegisters[0] == 0x8000_4003,
+                "Guest app notification registration did not reject a null output handle pointer")
 
         var atexitMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
         try! atexitMemory.writeUInt64(
@@ -1366,6 +1413,8 @@ enum X64SandboxTests {
         _ stub: X64GuestImportStub,
         rcx: UInt64 = 0,
         rdx: UInt64 = 0,
+        r8: UInt64 = 0,
+        r9: UInt64 = 0,
         dispatcher: inout X64GuestImportDispatcher,
         memory: inout (any X64MemoryAccess)?
     ) throws -> [UInt64] {
@@ -1373,6 +1422,8 @@ enum X64SandboxTests {
         var registers = Array(repeating: UInt64.zero, count: 16)
         registers[X64Sandbox.Register.rcx.rawValue] = rcx
         registers[X64Sandbox.Register.rdx.rawValue] = rdx
+        registers[X64Sandbox.Register.r8.rawValue] = r8
+        registers[X64Sandbox.Register.r9.rawValue] = r9
         _ = try dispatcher.invoke(
             target: stub.guestAddress,
             isCall: true,
