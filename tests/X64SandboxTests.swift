@@ -51,10 +51,10 @@ enum X64SandboxTests {
             0x48,0xB9,3,0,0,0,0,0,0,0,
             0x48,0x0F,0xA3,0xC8,0xC3
         ])
-        require(bitTestRegister.carryFlag,
+        require(bitTestRegister.flags.carry,
                 "BT register form did not set CF from the selected bit")
         let bitTestImmediate = try! X64Sandbox.execute([0xBB,0,2,0,0,0x0F,0xBA,0xE3,9,0xC3])
-        require(bitTestImmediate.carryFlag,
+        require(bitTestImmediate.flags.carry,
                 "BT immediate form did not set CF from the selected bit")
 
         let guestStackMemory = try! X64VirtualMemory(baseAddress: 0x7000, size: 256)
