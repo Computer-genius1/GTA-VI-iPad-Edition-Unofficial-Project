@@ -685,6 +685,15 @@ struct X64Sandbox {
         return bytes[index]
     }
 
+    private static func readUInt16(_ bytes: [UInt8], at index: inout Int) throws -> UInt16 {
+        guard index <= bytes.count && bytes.count - index >= 2 else {
+            throw SandboxError.truncatedInstruction
+        }
+        let value = UInt16(bytes[index]) | (UInt16(bytes[index + 1]) << 8)
+        index += 2
+        return value
+    }
+
     private static func readUInt32(_ bytes: [UInt8], at index: inout Int) throws -> UInt32 {
         guard index <= bytes.count && bytes.count - index >= 4 else { throw SandboxError.truncatedInstruction }
         var value: UInt32 = 0
