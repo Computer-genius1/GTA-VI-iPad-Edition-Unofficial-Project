@@ -1061,5 +1061,33 @@ struct PEInspectorTestRunner {
     static func main() throws {
         try PEInspectorTests.runAll()
         print("PE inspector tests passed")
+
+        // Optional real-binary integration path. CI remains fixture-only unless an
+        // authorized local executable path is explicitly supplied by the caller.
+        if let executablePath = ProcessInfo.processInfo.environment["SCARLETT_EXECUTABLE_PATH"],
+           !executablePath.isEmpty {
+            let executableURL = URL(fileURLWithPath: executablePath)
+            let report = try PEInspector.inspect(url: executableURL)
+            print("SCARLETT REAL-IMAGE PREFLIGHT")
+            print("SHA-256: \\(report.sha256)")
+            print("Image base: 0x\\(String(report.imageBase, radix: 16, uppercase: true))")
+            print("Entry point RVA: 0x\\(String(report.entryPointRVA, radix: 16, uppercase: true))")
+            print("Relocation blocks: \\(report.relocationSummary.blockCount)")
+            print("Relocation entries: \\(report.relocationSummary.entryCount)")
+            print("Validated relocation targets: \\(report.relocationSummary.validatedTargetCount)")
+            print("TLS callbacks: \\(report.tlsInfo?.callbackCount ?? 0)")
+
+            let startup = try PEEntryPointExecutionProbe.run(url: executableURL, report: report)
+            print("Real-image entry-point probe returned: \\(startup.stoppedByReturn)")
+            print("Guest instructions executed: \\(startup.instructionsExecuted)")
+            print("Guest RAX: 0x\\(String(startup[.rax], radix: 16, uppercase: true))")
+
+            let after = try PEInspector.inspect(url: executableURL)
+            require(after.sha256 == report.sha256,
+                    "Real-image guest startup modified the source executable")
+            print("Source executable remained byte-for-byte unchanged.")
+        } else {
+            print("Real-image integration skipped: set SCARLETT_EXECUTABLE_PATH to an authorized executable file.")
+        }
     }
 }
