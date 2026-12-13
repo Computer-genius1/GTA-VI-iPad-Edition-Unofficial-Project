@@ -91,6 +91,9 @@ For this file, the section-aligned segment total is **184,992,768 bytes**, close
 
 1. Extend synthetic PE fixtures to exercise sparse segment layout and zero-fill accounting (now implemented).
 2. Add a bounds-checked synthetic image backing store with read-only/read-write/executable metadata; keep it separate from the small instruction sandbox.
-3. Implement and test DIR64 relocation application against synthetic images only.
+3. Implement and test DIR64 relocation application against synthetic images only (now implemented as a bounded transactional helper; not used on the supplied executable).
 4. Build an import-resolution table that records module, symbol/ordinal, resolution status, and adapter evidence. Keep unknown imports unreviewed.
 5. Only after those layers are independently tested should a loader prototype be considered. Do not use this report as authorization to bypass platform security, DRM, or licensing restrictions.
+
+
+The current test-only relocation applier accepts DIR64 entries and ABSOLUTE padding in synthetic images up to 16 MiB. It rejects unsupported relocation types, malformed blocks, duplicate/out-of-range targets, and arithmetic overflow. It validates and calculates the complete patch set before mutating the synthetic image, so a rejected directory cannot leave partial rebasing behind. The actual supplied executable's 599,676 relocation records remain inventory-only.
