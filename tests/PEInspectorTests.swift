@@ -117,9 +117,14 @@ enum PEInspectorTests {
         put64(0x140001170, at: 0x358)
         put32(8, at: 0x360)
         put32(0, at: 0x364)
-        put64(0x140001010, at: 0x370)
+        put64(0x140001030, at: 0x370)
         put64(0, at: 0x378)
         put32(0x12345678, at: 0x380)
+        // TLS callback at RVA 0x1030 writes a marker into the writable zero-fill tail.
+        bytes.replaceSubrange(0x230..<0x23E, with: [
+            0x48,0xB8,0x58,0x12,0x00,0x40,0x01,0x00,0x00,0x00,
+            0xC6,0x00,0x01,0xC3
+        ])
 
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
@@ -521,8 +526,15 @@ enum PEInspectorTests {
         let tlsImageIndex = try guestProcessMemory.image.readUInt32(at: report.imageBase + 0x1250)
         require(tlsImageIndex == 0,
                 "Guest TLS index slot was not written through the guest image overlay")
-        require(guestProcessMemory.tlsCallbackAddresses == [report.imageBase + 0x1010],
+        require(guestProcessMemory.tlsCallbackAddresses == [report.imageBase + 0x1030],
                 "Guest TLS callback addresses were not retained as rebased guest pointers")
+        let tlsBootResult = try PEEntryPointExecutionProbe.run(url: url, report: report)
+        guard let tlsBootMemory = tlsBootResult.memory as? X64ProcessMemory else {
+            fatalError("TLS entry-point probe did not return guest process memory")
+        }
+        let tlsCallbackMarker = try tlsBootMemory.readUInt8(at: report.imageBase + 0x1258)
+        require(tlsBootResult.stoppedByReturn && tlsCallbackMarker == 1,
+                "PE entry-point probe did not execute the TLS callback before entering the image entry point")
 
         require(guestProcessMemory.gsBaseAddress == X64ProcessMemory.tebBaseAddress,
                 "Guest process memory did not expose the TEB as its GS base")
