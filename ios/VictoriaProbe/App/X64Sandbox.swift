@@ -61,7 +61,7 @@ struct X64Sandbox {
 
     /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
     /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register and NOP.
-    /// MOV supports 32-bit and 64-bit register operands, MOVZX/MOVSX from mapped byte/word memory, MOVSXD sign extension, plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
+    /// MOV supports 32-bit and 64-bit register operands, 8-bit MOV register/memory transfers, MOVZX/MOVSX from mapped byte/word memory, MOVSXD sign extension, plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
     /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil, programBaseAddress: UInt64 = 0x4_0000) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
@@ -308,12 +308,13 @@ struct X64Sandbox {
             }
 
             let isMove = opcode == 0x89 || opcode == 0x8B
+            let isByteMove = opcode == 0x88 || opcode == 0x8A
             let isLEA = opcode == 0x8D
             let isMOVSXD = opcode == 0x63 && (rex & 0x08) != 0
             let isArithmetic = opcode == 0x01 || opcode == 0x09 || opcode == 0x21 ||
                                opcode == 0x29 || opcode == 0x31 || opcode == 0x39 ||
                                opcode == 0x3B || opcode == 0x85
-            guard isMove || isLEA || isMOVSXD || isArithmetic else {
+            guard isMove || isByteMove || isLEA || isMOVSXD || isArithmetic else {
                 throw SandboxError.unsupportedInstruction(String(format: "0x%02X at byte %d", opcode, start))
             }
 
@@ -322,6 +323,35 @@ struct X64Sandbox {
             let reg = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
             let rmLow = Int(modRM & 7)
             let rm = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+
+            // MOV r/m8,r8 and MOV r8,r/m8, including legacy high-byte registers.
+            if opcode == 0x88 || opcode == 0x8A {
+                if mode == 0b11 {
+                    let source = byteRegisterValue(index: reg, hasREX: rex != 0, registers: registers)
+                    if opcode == 0x88 {
+                        setByteRegisterValue(byteRegisterValue(index: rm, hasREX: rex != 0, registers: registers),
+                                             index: reg, hasREX: rex != 0, registers: &registers)
+                        setByteRegisterValue(source, index: rm, hasREX: rex != 0, registers: &registers)
+                    } else {
+                        let value = byteRegisterValue(index: rm, hasREX: rex != 0, registers: registers)
+                        setByteRegisterValue(value, index: reg, hasREX: rex != 0, registers: &registers)
+                    }
+                } else {
+                    guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                    let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                       rmLow: rmLow, rex: rex, registers: registers,
+                                                       programBaseAddress: programBaseAddress)
+                    if opcode == 0x88 {
+                        try mapped.writeUInt8(byteRegisterValue(index: reg, hasREX: rex != 0, registers: registers), at: address)
+                    } else {
+                        let value = try mapped.readUInt8(at: address)
+                        setByteRegisterValue(value, index: reg, hasREX: rex != 0, registers: &registers)
+                    }
+                    memoryState = mapped
+                }
+                executed += 1
+                continue
+            }
 
             // MOVSXD r64, r/m32 sign-extends a 32-bit source into a 64-bit destination.
             if opcode == 0x63 && (rex & 0x08) != 0 {
@@ -428,6 +458,24 @@ struct X64Sandbox {
             } catch {
                 return SelfTest(name: name, passed: false, detail: error.localizedDescription)
             }
+        }
+    }
+
+    private static func byteRegisterValue(index: Int, hasREX: Bool, registers: [UInt64]) -> UInt8 {
+        if !hasREX && index >= 4 && index <= 7 {
+            return UInt8(truncatingIfNeeded: registers[index - 4] >> 8)
+        }
+        return UInt8(truncatingIfNeeded: registers[index])
+    }
+
+    private static func setByteRegisterValue(
+        _ value: UInt8, index: Int, hasREX: Bool, registers: inout [UInt64]
+    ) {
+        if !hasREX && index >= 4 && index <= 7 {
+            let target = index - 4
+            registers[target] = (registers[target] & ~UInt64(0xFF00)) | (UInt64(value) << 8)
+        } else {
+            registers[index] = (registers[index] & ~UInt64(0xFF)) | UInt64(value)
         }
     }
 
@@ -654,6 +702,10 @@ struct X64VirtualMemory {
         guard access == .readWrite else { throw MemoryError.writeDenied }
         let range = try checkedRange(address: address, count: bytes.count)
         storage.replaceSubrange(range, with: bytes)
+    }
+
+    mutating func writeUInt8(_ value: UInt8, at address: UInt64) throws {
+        try write([value], at: address)
     }
 
     func readUInt8(at address: UInt64) throws -> UInt8 {
