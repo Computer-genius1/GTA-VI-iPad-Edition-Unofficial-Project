@@ -255,6 +255,12 @@ struct ContentView: View {
             if let exceptionCount = result.exceptionFunctionEntryCount {
                 diagnosticRow("Exception entries", value: "\(exceptionCount)")
             }
+            if let exception = result.exceptionSummary {
+                diagnosticRow("Unique unwind records", value: "\(exception.uniqueUnwindInfoCount)")
+                diagnosticRow("Exception handlers", value: "\(exception.handlerCount)")
+                diagnosticRow("Chained records", value: "\(exception.chainedRecordCount)")
+                diagnosticRow("Unknown unwind opcodes", value: "\(exception.unknownOpcodeCount)")
+            }
             if let tls = result.tlsInfo {
                 diagnosticRow("TLS template bytes", value: "\(tls.templateSize)")
                 diagnosticRow("TLS zero-fill bytes", value: "\(tls.zeroFillSize)")
