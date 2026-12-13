@@ -112,6 +112,85 @@ enum PEInspectorTests {
         let unreadableView = PEImageReadOnlyView(url: url, report: unreadableReport)
         require((try? unreadableView.read(rva: 0x1000, count: 1)) == nil,
                 "Sparse view allowed reads from a non-readable section")
+
+        // DIR64 rebasing is exercised only against small synthetic images.
+        var relocationImage = Data(repeating: 0, count: 0x3000)
+        func putImage16(_ value: UInt16, at offset: Int) {
+            relocationImage[offset] = UInt8(truncatingIfNeeded: value)
+            relocationImage[offset + 1] = UInt8(truncatingIfNeeded: value >> 8)
+        }
+        func putImage32(_ value: UInt32, at offset: Int) {
+            for index in 0..<4 {
+                relocationImage[offset + index] = UInt8(truncatingIfNeeded: value >> (index * 8))
+            }
+        }
+        func putImage64(_ value: UInt64, at offset: Int) {
+            for index in 0..<8 {
+                relocationImage[offset + index] = UInt8(truncatingIfNeeded: value >> (index * 8))
+            }
+        }
+        func imageUInt64(_ image: Data, at offset: Int) -> UInt64 {
+            var value: UInt64 = 0
+            for index in 0..<8 {
+                value |= UInt64(image[offset + index]) << (index * 8)
+            }
+            return value
+        }
+
+        putImage64(0x140001234, at: 0x1010)
+        putImage32(0x1000, at: 0x2000)
+        putImage32(12, at: 0x2004)
+        putImage16(0xA010, at: 0x2008) // DIR64 target at RVA 0x1010
+        putImage16(0x0000, at: 0x200A) // ABSOLUTE padding
+        let relocationResult = try PESyntheticRelocationApplier.applyDIR64(
+            image: &relocationImage, directoryRVA: 0x2000, directorySize: 12,
+            delta: 0x10000000
+        )
+        require(imageUInt64(relocationImage, at: 0x1010) == 0x150001234,
+                "Synthetic DIR64 relocation produced the wrong address")
+        require(relocationResult.blockCount == 1 && relocationResult.entryCount == 2 &&
+                relocationResult.dir64Applied == 1 && relocationResult.absolutePaddingEntries == 1,
+                "Synthetic DIR64 relocation accounting was incorrect")
+        let reverseResult = try PESyntheticRelocationApplier.applyDIR64(
+            image: &relocationImage, directoryRVA: 0x2000, directorySize: 12,
+            delta: -0x10000000
+        )
+        require(imageUInt64(relocationImage, at: 0x1010) == 0x140001234 && reverseResult.dir64Applied == 1,
+                "Negative synthetic DIR64 rebasing failed")
+
+        var unsupportedRelocation = Data(repeating: 0, count: 0x3000)
+        putImage64(0x140001234, at: 0x1010)
+        putImage32(0x1000, at: 0x2000)
+        putImage32(12, at: 0x2004)
+        putImage16(0xA010, at: 0x2008)
+        putImage16(0x2020, at: 0x200A) // Unsupported HIGH relocation after a valid DIR64.
+        unsupportedRelocation = relocationImage
+        unsupportedRelocation[0x200A] = 0x20
+        unsupportedRelocation[0x200B] = 0x20
+        let unsupportedBefore = unsupportedRelocation
+        require((try? PESyntheticRelocationApplier.applyDIR64(
+            image: &unsupportedRelocation, directoryRVA: 0x2000, directorySize: 12,
+            delta: 0x10000000
+        )) == nil, "Synthetic relocation applier accepted an unsupported relocation type")
+        require(unsupportedRelocation == unsupportedBefore,
+                "Unsupported relocation partially mutated the synthetic image")
+
+        var overflowingRelocation = Data(repeating: 0, count: 0x3000)
+        for index in 0..<8 {
+            overflowingRelocation[0x1010 + index] = UInt8(truncatingIfNeeded: (UInt64.max - 5) >> (index * 8))
+        }
+        overflowingRelocation[0x2000] = 0x00
+        overflowingRelocation[0x2001] = 0x10
+        overflowingRelocation[0x2004] = 12
+        overflowingRelocation[0x2008] = 0x10
+        overflowingRelocation[0x2009] = 0xA0
+        let overflowBefore = overflowingRelocation
+        require((try? PESyntheticRelocationApplier.applyDIR64(
+            image: &overflowingRelocation, directoryRVA: 0x2000, directorySize: 12,
+            delta: 10
+        )) == nil, "Synthetic relocation overflow was not rejected")
+        require(overflowingRelocation == overflowBefore,
+                "Overflowing relocation partially mutated the synthetic image")
         require(report.sectionDetails.first?.permissions == "RWX",
                 "PE section permission decoding failed")
         require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
