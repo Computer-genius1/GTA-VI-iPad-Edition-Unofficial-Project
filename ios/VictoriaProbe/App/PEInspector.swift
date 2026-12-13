@@ -353,6 +353,165 @@ enum PEImageReadError: LocalizedError {
     }
 }
 
+struct PEBaseRelocationApplicationReport: Sendable {
+    let blockCount: Int
+    let entryCount: Int
+    let dir64Applied: Int
+    let absolutePaddingEntries: Int
+}
+
+/// Applies only PE32+ DIR64 fixups to a small synthetic image used by unit tests.
+/// It validates the complete directory and computes every patch before mutating bytes.
+enum PESyntheticRelocationApplier {
+    static let maximumSyntheticImageSize = 16 * 1024 * 1024
+    static let maximumBlocks = 65_536
+    static let maximumEntries = 1_000_000
+
+    static func applyDIR64(
+        image: inout Data,
+        directoryRVA: UInt32,
+        directorySize: UInt32,
+        delta: Int64
+    ) throws -> PEBaseRelocationApplicationReport {
+        guard !image.isEmpty, image.count <= maximumSyntheticImageSize,
+              directorySize >= 8 else {
+            throw PERelocationApplyError.invalidDirectory
+        }
+        let directoryStart = UInt64(directoryRVA)
+        let directoryLength = UInt64(directorySize)
+        let (directoryEnd, directoryOverflow) = directoryStart.addingReportingOverflow(directoryLength)
+        guard !directoryOverflow, directoryEnd <= UInt64(image.count) else {
+            throw PERelocationApplyError.invalidDirectory
+        }
+
+        var consumed: UInt64 = 0
+        var blocks = 0
+        var entries = 0
+        var applied = 0
+        var absolute = 0
+        var seenTargets = Set<UInt32>()
+        var patches: [(offset: Int, value: UInt64)] = []
+
+        while consumed < directoryLength {
+            guard directoryLength - consumed >= 8, blocks < maximumBlocks else {
+                throw PERelocationApplyError.invalidBlock
+            }
+            let blockOffset = Int(directoryStart + consumed)
+            let pageRVA = try readUInt32(image, at: blockOffset)
+            let blockSize = try readUInt32(image, at: blockOffset + 4)
+            guard pageRVA & 0xFFF == 0,
+                  blockSize >= 8, blockSize % 2 == 0,
+                  UInt64(blockSize) <= directoryLength - consumed else {
+                throw PERelocationApplyError.invalidBlock
+            }
+
+            let blockEntries = Int((blockSize - 8) / 2)
+            guard entries <= maximumEntries - blockEntries else {
+                throw PERelocationApplyError.entryLimitExceeded
+            }
+            for index in 0..<blockEntries {
+                let item = try readUInt16(image, at: blockOffset + 8 + index * 2)
+                let type = item >> 12
+                let pageOffset = UInt32(item & 0x0FFF)
+                entries += 1
+
+                if type == 0 {
+                    absolute += 1
+                    continue
+                }
+                guard type == 10 else {
+                    throw PERelocationApplyError.unsupportedRelocationType(type)
+                }
+                let (targetRVA, targetOverflow) = pageRVA.addingReportingOverflow(pageOffset)
+                guard !targetOverflow,
+                      UInt64(targetRVA) + 8 <= UInt64(image.count),
+                      seenTargets.insert(targetRVA).inserted else {
+                    throw PERelocationApplyError.invalidTarget
+                }
+                let targetOffset = Int(targetRVA)
+                let original = try readUInt64(image, at: targetOffset)
+                let relocated: UInt64
+                if delta >= 0 {
+                    let (value, overflow) = original.addingReportingOverflow(UInt64(delta))
+                    guard !overflow else { throw PERelocationApplyError.relocationOverflow }
+                    relocated = value
+                } else {
+                    let (value, overflow) = original.subtractingReportingOverflow(delta.magnitude)
+                    guard !overflow else { throw PERelocationApplyError.relocationOverflow }
+                    relocated = value
+                }
+                patches.append((targetOffset, relocated))
+                applied += 1
+            }
+
+            blocks += 1
+            consumed += UInt64(blockSize)
+        }
+
+        for patch in patches {
+            writeUInt64(patch.value, to: &image, at: patch.offset)
+        }
+        return PEBaseRelocationApplicationReport(
+            blockCount: blocks, entryCount: entries,
+            dir64Applied: applied, absolutePaddingEntries: absolute
+        )
+    }
+
+    private static func readUInt16(_ data: Data, at offset: Int) throws -> UInt16 {
+        guard offset >= 0, offset <= data.count - 2 else {
+            throw PERelocationApplyError.invalidDirectory
+        }
+        return UInt16(data[offset]) | (UInt16(data[offset + 1]) << 8)
+    }
+
+    private static func readUInt32(_ data: Data, at offset: Int) throws -> UInt32 {
+        guard offset >= 0, offset <= data.count - 4 else {
+            throw PERelocationApplyError.invalidDirectory
+        }
+        return UInt32(data[offset])
+            | (UInt32(data[offset + 1]) << 8)
+            | (UInt32(data[offset + 2]) << 16)
+            | (UInt32(data[offset + 3]) << 24)
+    }
+
+    private static func readUInt64(_ data: Data, at offset: Int) throws -> UInt64 {
+        guard offset >= 0, offset <= data.count - 8 else {
+            throw PERelocationApplyError.invalidTarget
+        }
+        var value: UInt64 = 0
+        for index in 0..<8 {
+            value |= UInt64(data[offset + index]) << (index * 8)
+        }
+        return value
+    }
+
+    private static func writeUInt64(_ value: UInt64, to data: inout Data, at offset: Int) {
+        for index in 0..<8 {
+            data[offset + index] = UInt8(truncatingIfNeeded: value >> (index * 8))
+        }
+    }
+}
+
+enum PERelocationApplyError: LocalizedError {
+    case invalidDirectory
+    case invalidBlock
+    case entryLimitExceeded
+    case unsupportedRelocationType(UInt16)
+    case invalidTarget
+    case relocationOverflow
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidDirectory: return "The synthetic relocation directory is invalid or outside the image."
+        case .invalidBlock: return "A synthetic base-relocation block is malformed."
+        case .entryLimitExceeded: return "The synthetic relocation entry limit was exceeded."
+        case .unsupportedRelocationType(let type): return "Relocation type \\(type) is not supported by the synthetic DIR64 applier."
+        case .invalidTarget: return "A synthetic DIR64 relocation target is invalid or duplicated."
+        case .relocationOverflow: return "A synthetic DIR64 relocation arithmetic operation overflowed."
+        }
+    }
+}
+
 enum PEInspector {
     static let maximumFileSize = 512 * 1024 * 1024
     static let maximumImportedSymbols = 200_000
