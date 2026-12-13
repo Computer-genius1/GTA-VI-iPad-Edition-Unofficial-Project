@@ -199,6 +199,8 @@ final class X64GuestImportState {
     var threadLocaleMode: Int32 = 0
     var narrowEnvironmentInitialized = false
     var nestedGuestInstructions = 0
+    var nestedGuestCallDepth = 0
+    var nestedGuestCallCount = 0
 }
 
 struct X64GuestImportDispatcher: X64ImportDispatch {
