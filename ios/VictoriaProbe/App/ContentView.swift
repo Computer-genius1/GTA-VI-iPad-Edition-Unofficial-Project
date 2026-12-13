@@ -239,7 +239,7 @@ struct ContentView: View {
             diagnosticRow("Entry point RVA", value: String(format: "0x%08X", result.entryPointRVA))
             if let entryPointBytePreview {
                 diagnosticRow("Entry-point bytes", value: entryPointBytePreview)
-                Text("Static byte preview from the executable-only page cache. The separate bounded probe below attempts interpretation of a larger entry-point code window.")
+                Text("Static byte preview from the executable-only page cache. The separate bounded probe below executes the image's TLS callbacks before attempting entry-point interpretation.")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
@@ -268,7 +268,7 @@ struct ContentView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("This probe interprets a bounded executable window of up to 1 MiB (256 PE pages) with a 256-instruction budget, a guest image/stack model, and four exact-match bootstrap import stubs. Unknown imports and unsupported instructions fail closed; it does not run native code or provide a full Windows/Xbox process environment.")
+            Text("This probe interprets up to a 16 MiB executable window (4,096 PE pages), clipped to the executable section, with a 256-instruction budget per function. It initializes guest TLS/TEB/PEB/stack state, runs TLS callbacks with DLL_PROCESS_ATTACH, and supports 23 exact-match Windows/CRT guest import stubs plus on-demand code windows for in-image guest CALLs. Unknown imports, unsupported instructions, and out-of-image control flow fail closed. No native code is launched, and this is not a full Windows/Xbox process environment.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
@@ -412,11 +412,12 @@ struct ContentView: View {
             if !result.importLibraries.isEmpty {
                 diagnosticRow("Imported symbols", value: "\(result.importedSymbolCount)")
                 diagnosticRow("IAT binding slots", value: "\(result.importBindingPlan.mappedSlotCount) / \(result.importBindingPlan.slotCount)")
+                diagnosticRow("Implemented guest adapters", value: "\(result.importBindingPlan.implementedAdapterCount)")
                 diagnosticRow("Unresolved API adapters", value: "\(result.importBindingPlan.unresolvedAdapterCount)")
                 if result.importBindingPlan.missingSlotCount > 0 {
                     diagnosticRow("Missing IAT slot mappings", value: "\(result.importBindingPlan.missingSlotCount)")
                 }
-                Text("This is an ordered import-to-IAT inventory. Four exact module/symbol pairs can be redirected to deterministic guest-only stubs; no host function pointers or real Windows/Xbox APIs are invoked.")
+                Text("This is an ordered import-to-IAT inventory. Twenty-three exact module/symbol pairs can be redirected to deterministic guest-only stubs; no host function pointers or real Windows/Xbox APIs are invoked.")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
