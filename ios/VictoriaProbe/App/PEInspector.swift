@@ -1025,6 +1025,7 @@ enum PEEntryPointExecutionProbe {
                 maximumCachedPages: codeWindow.cachedPageCount
             )
             _ = try PEGuestRelocationLoader.apply(report: report, to: &processMemory.image)
+            try processMemory.initializeTLS(report: report)
             var dispatcher = X64GuestImportDispatcher()
             _ = try PEGuestImportBinder.bind(libraries: report.importLibraries, image: &processMemory.image, dispatcher: &dispatcher)
             importDispatcher = dispatcher
