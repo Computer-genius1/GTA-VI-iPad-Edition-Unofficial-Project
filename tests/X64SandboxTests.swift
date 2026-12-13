@@ -52,6 +52,17 @@ enum X64SandboxTests {
         require(indirectMemoryCall[.rax] == 42,
                 "RIP-relative memory-indirect CALL failed")
 
+        var externalCallMemory = try! X64VirtualMemory(baseAddress: 0x50000, size: 8)
+        try! externalCallMemory.writeUInt64(0x60000, at: 0x50000)
+        expectFailure("indirect memory CALL target outside synthetic code", bytes: [
+            0xFF,0x15,0xFA,0xFF,0x00,0x00,
+            0xC3,0x90,0x90,0x90,0x90,0x90,
+            0xB8,0x2A,0,0,0,0xC3
+        ], memory: externalCallMemory, programBaseAddress: 0x40000) { error in
+            if case X64Sandbox.SandboxError.invalidBranchTarget = error { return true }
+            return false
+        }
+
         // FF /6 PUSH r/m64 supports register operands.
         let indirectPush = try! X64Sandbox.execute([
             0x48,0xB8,0x34,0x12,0,0,0,0,0,0,
