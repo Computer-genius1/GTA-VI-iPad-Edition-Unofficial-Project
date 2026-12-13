@@ -349,6 +349,40 @@ struct X64Sandbox {
                 continue
             }
 
+            // Byte-width INC/DEC (FE /0 and /1); CF is preserved.
+            if opcode == 0xFE {
+                let modRM = try readByte(bytes, at: &ip)
+                let operation = (modRM >> 3) & 7
+                guard operation == 0 || operation == 1 else {
+                    throw SandboxError.unsupportedInstruction("byte group-4 operation \(operation)")
+                }
+                let mode = modRM >> 6
+                let rmLow = Int(modRM & 7)
+                let destination = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                var mapped = memoryState
+                let address: UInt64?
+                let original: UInt8
+                if mode == 0b11 {
+                    address = nil
+                    original = byteRegisterValue(index: destination, hasREX: rex != 0, registers: registers)
+                } else {
+                    guard mapped != nil else { throw SandboxError.memoryNotMapped }
+                    address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                    rmLow: rmLow, rex: rex, registers: registers,
+                                                    programBaseAddress: programBaseAddress)
+                    original = try mapped!.readUInt8(at: address!)
+                }
+                let value = operation == 0 ? original &+ 1 : original &- 1
+                flags.overflow = operation == 0 ? original == 0x7F : original == 0x80
+                flags.zero = value == 0
+                flags.sign = (value & 0x80) != 0
+                if let address { try mapped!.writeUInt8(value, at: address) }
+                else { setByteRegisterValue(value, index: destination, hasREX: rex != 0, registers: &registers) }
+                memoryState = mapped
+                executed += 1
+                continue
+            }
+
             // Group-5 INC/DEC on 32-bit or 64-bit register/memory operands.
             if opcode == 0xFF {
                 guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
