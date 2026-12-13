@@ -262,6 +262,17 @@ enum PEInspectorTests {
         require((try? guestSpace.fetchInstructions(at: report.imageBase, count: 1)) == nil,
                 "Sparse guest address space allowed instruction fetch from PE headers")
 
+        var guestProcessMemory = try X64ProcessMemory(url: url, report: report, stackSize: 4_096)
+        try guestProcessMemory.writeUInt64(0xAABBCCDDEEFF0011, at: 2_040)
+        let processStackValue = try guestProcessMemory.readUInt64(at: 2_040)
+        require(processStackValue == 0xAABBCCDDEEFF0011,
+                "Guest process memory did not round-trip a stack value")
+        let processImageData = try guestProcessMemory.read(at: guestEntryAddress, count: 6)
+        require(processImageData == guestEntryBytes,
+                "Guest process memory did not route image reads to the sparse PE address space")
+        require((try? guestProcessMemory.readUInt64(at: 4_088)) == nil,
+                "Guest process memory accepted a stack read outside its bounded stack")
+
         var executablePages = PEImagePageCache(base: sparseView, maximumCachedPages: 2)
         let entryPageBytes = try executablePages.readExecutable(rva: 0x1000, count: 16)
         require(Array(entryPageBytes) == Array(bytes[0x200..<0x210]),
