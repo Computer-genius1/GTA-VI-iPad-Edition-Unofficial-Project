@@ -830,7 +830,7 @@ struct X64Sandbox {
     }
 
     static let maximumProgramBytes = 16_777_216
-    static let maximumInstructions = 256
+    static let maximumInstructions = 65_536
     static let maximumStackEntries = 256
     static let maximumCallDepth = 64
 
