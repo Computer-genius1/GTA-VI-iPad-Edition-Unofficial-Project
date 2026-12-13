@@ -192,6 +192,11 @@ struct ContentView: View {
             diagnosticRow("Architecture", value: result.architecture)
             diagnosticRow("Machine", value: result.machine)
             diagnosticRow("Subsystem", value: result.subsystem)
+            diagnosticRow("Image base", value: String(format: "0x%016llX", result.imageBase))
+            diagnosticRow("Entry point RVA", value: String(format: "0x%08X", result.entryPointRVA))
+            diagnosticRow("Image size", value: "\(result.sizeOfImage) bytes")
+            diagnosticRow("Section alignment", value: "\(result.sectionAlignment)")
+            diagnosticRow("File alignment", value: "\(result.fileAlignment)")
             diagnosticRow("Sections", value: "\(result.sectionNames.count)")
             diagnosticRow("CLR/.NET header", value: result.hasCLRHeader ? "Present" : "Not present")
             diagnosticRow("Resource directory", value: result.hasResourceDirectory ? "Present" : "Not present")
@@ -230,6 +235,21 @@ struct ContentView: View {
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.75))
                     .textSelection(.enabled)
+                ForEach(result.sectionDetails) { section in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(section.name)
+                                .font(.system(.caption, design: .monospaced).weight(.semibold))
+                            Spacer()
+                            Text(section.permissions)
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundStyle(.cyan)
+                        }
+                        Text("VA \(String(format: "0x%08X", section.virtualAddress)) · Virtual \(section.virtualSize) · Raw \(section.rawSize) @ \(String(format: "0x%08X", section.rawOffset))")
+                            .font(.system(.caption2, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                }
             }
 
             if !result.importedModules.isEmpty {
