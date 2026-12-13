@@ -235,7 +235,15 @@ enum PEGuestImportBinder {
         image: inout PEGuestAddressSpace,
         dispatcher: inout X64GuestImportDispatcher
     ) throws -> PEGuestImportBindingReport {
-        let plan = PEImportBindingPlan(libraries: report.importLibraries)
+        try bind(libraries: report.importLibraries, image: &image, dispatcher: &dispatcher)
+    }
+
+    static func bind(
+        libraries: [PEImportLibrary],
+        image: inout PEGuestAddressSpace,
+        dispatcher: inout X64GuestImportDispatcher
+    ) throws -> PEGuestImportBindingReport {
+        let plan = PEImportBindingPlan(libraries: libraries)
         var bound = 0
         var unresolved = 0
         var missingSlots = 0
