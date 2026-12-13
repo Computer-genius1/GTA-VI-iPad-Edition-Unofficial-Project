@@ -258,6 +258,12 @@ enum PEInspectorTests {
                             symbols: ["__setusermatherr"], iatSlotRVAs: [0x1858]),
             PEImportLibrary(module: "api-ms-win-crt-locale-l1-1-0.dll",
                             symbols: ["_configthreadlocale"], iatSlotRVAs: [0x1860]),
+            PEImportLibrary(module: "api-ms-win-core-synch-l1-1-0.dll",
+                            symbols: ["InitializeCriticalSectionAndSpinCount", "CreateEventW"],
+                            iatSlotRVAs: [0x1868, 0x1870]),
+            PEImportLibrary(module: "api-ms-win-core-libraryloader-l1-2-0.dll",
+                            symbols: ["GetModuleHandleW", "GetProcAddress"],
+                            iatSlotRVAs: [0x1878, 0x1880]),
             PEImportLibrary(module: "unknown.dll", symbols: ["UnknownBootstrap"], iatSlotRVAs: [0x10E0])
         ]
         var importBindingImage = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
@@ -267,9 +273,9 @@ enum PEInspectorTests {
             image: &importBindingImage,
             dispatcher: &importDispatcher
         )
-        require(importBinding.boundCount == 23 && importBinding.unresolvedCount == 1 &&
+        require(importBinding.boundCount == 27 && importBinding.unresolvedCount == 1 &&
                 importBinding.missingIATSlotCount == 0,
-                "Guest import binder did not bind all twenty-three tested bootstrap/CRT adapters")
+                "Guest import binder did not bind all twenty-seven tested bootstrap/CRT/synchronization adapters")
         let boundIATBytes = try importBindingImage.read(at: report.imageBase + 0x10D8, count: 8)
         let boundIATAddress = boundIATBytes.enumerated().reduce(UInt64.zero) {
             $0 | (UInt64($1.element) << ($1.offset * 8))
@@ -306,6 +312,18 @@ enum PEInspectorTests {
         }
         require(localeIATAddress == X64GuestImportStub.configThreadLocale.guestAddress,
                 "Guest import binder did not install the _configthreadlocale stub in the IAT")
+        let syncIATBytes = try importBindingImage.read(at: report.imageBase + 0x1870, count: 8)
+        let syncIATAddress = syncIATBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(syncIATAddress == X64GuestImportStub.createEventW.guestAddress,
+                "Guest import binder did not install the CreateEventW stub in the IAT")
+        let moduleHandleIATBytes = try importBindingImage.read(at: report.imageBase + 0x1878, count: 8)
+        let moduleHandleIATAddress = moduleHandleIATBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(moduleHandleIATAddress == X64GuestImportStub.getModuleHandleW.guestAddress,
+                "Guest import binder did not install the GetModuleHandleW stub in the IAT")
 
         // CALL [RIP+disp32] resolves the patched IAT entry and dispatches the guest API.
         let qpcTarget = report.imageBase + 0x10F8
