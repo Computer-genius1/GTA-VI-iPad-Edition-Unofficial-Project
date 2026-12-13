@@ -33,7 +33,7 @@ struct X64Sandbox {
     enum SandboxError: LocalizedError {
         case emptyProgram, programTooLarge, instructionLimit, truncatedInstruction
         case unsupportedInstruction(String), unsupportedAddressingMode, missingReturn, callStackOverflow
-        case invalidBranchTarget, stackUnderflow, stackOverflow, memoryNotMapped, effectiveAddressOverflow
+        case invalidBranchTarget, invalidEntryOffset, stackUnderflow, stackOverflow, memoryNotMapped, effectiveAddressOverflow
 
         var errorDescription: String? {
             switch self {
@@ -46,6 +46,7 @@ struct X64Sandbox {
             case .missingReturn: return "The program did not reach a RET instruction."
             case .callStackOverflow: return "The synthetic call stack reached its safety limit."
             case .invalidBranchTarget: return "A branch target is outside the synthetic program."
+            case .invalidEntryOffset: return "The initial instruction offset is outside the supplied code window."
             case .stackUnderflow: return "The synthetic stack is empty."
             case .stackOverflow: return "The synthetic stack reached its safety limit."
             case .memoryNotMapped: return "This instruction requires a mapped synthetic memory region."
@@ -66,14 +67,15 @@ struct X64Sandbox {
     /// Memory operations use a caller-supplied bounded region with base/SIB,
     /// displacement, and RIP-relative addressing. Unsupported encodings fail closed.
     /// This is not a PE loader, JIT, ABI, operating-system, or Xbox runtime.
-    static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil, programBaseAddress: UInt64 = 0x4_0000) throws -> Result {
+    static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil, programBaseAddress: UInt64 = 0x4_0000, entryOffset: Int = 0) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
         guard bytes.count <= maximumProgramBytes else { throw SandboxError.programTooLarge }
+        guard entryOffset >= 0 && entryOffset < bytes.count else { throw SandboxError.invalidEntryOffset }
 
         var registers = Array(repeating: UInt64.zero, count: 16)
         var stack: [UInt64] = []
         var callStack: [Int] = []
-        var ip = 0
+        var ip = entryOffset
         var executed = 0
         var flags = Flags()
         var memoryState = memory
