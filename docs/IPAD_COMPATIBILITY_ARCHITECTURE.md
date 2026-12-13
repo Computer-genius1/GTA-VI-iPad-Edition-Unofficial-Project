@@ -53,7 +53,7 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [x] Add in-app document-picker import and local SHA-256 / PE32+ header / section / import-module inspection for an authorized executable.
 - [x] Parse named and ordinal symbols from PE32+ import lookup tables to build a first-pass API dependency inventory.
 - [x] Add synthetic PE fixtures for the Swift parser, including malformed relocation blocks and sparse oversized files.
-- [x] Validate section/file alignment, image/header sizing, raw/virtual section bounds, overlap, and executable entry-point placement before RVA translation.
+- [x]- [x] Validate section/file alignment, image/header sizing, raw/virtual section bounds, overlap, and executable entry-point placement before RVA translation.
 - [ ] Add delay-load imports, export parsing, exception/unwind record parsing, and a tested import resolver.
 - [x] Add sparse image mapping metadata for headers and sections, including file-backed bytes, zero-fill, alignment padding and permissions.
 - [x] Inventory non-empty standard PE data directories, distinguishing security-directory file offsets from RVA-based directories.
@@ -76,7 +76,7 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [x] Add Swift unit tests for PE parsing, named and ordinal imports, image layout, sparse reads, patch permissions, synthetic DIR64 relocation, JSON export, and malformed inputs.
 - [x] Add import symbol fixtures covering named and ordinal imports.
 - [ ] Build a tested import resolver and register compatibility adapters only with implementation evidence.
-- [ ] Build an import-resolution model that maps each observed module/symbol to a documented compatibility status.
+- [x] Add an evidence-based import compatibility ledger; symbols remain unreviewed until a tested adapter is registered.
 - [ ] Define Xbox API compatibility interfaces from documented behavior.
 - [ ] Prototype texture-format and shader translation with synthetic inputs.
 - [ ] Test memory, synchronization, storage and audio abstractions.
