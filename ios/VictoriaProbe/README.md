@@ -45,3 +45,6 @@ The interpreter also supports a limited set of 32-bit and 64-bit arithmetic/logi
 
 
 The inspector's JSON manifest is schema version 3 and includes a metadata-only sparse image mapping plan: headers and sections are represented as separate segments with file-backed bytes, zero-fill, alignment padding, and permissions. This plan does not allocate image memory or apply relocations. A bounded read-only sparse image view can now read a requested RVA range directly from the selected file and synthesize zero-fill bytes on demand (maximum 1 MiB per read); it does not create a process address space, permit writes, or execute code. See [the supplied executable assessment](../../docs/SUPPLIED_SCARLETT_EXECUTABLE_ASSESSMENT.md) for the static findings from the attached file.
+
+
+A transactional synthetic PE32+ relocation helper now applies only DIR64 fixups to test images up to 16 MiB. It validates all blocks, targets, supported types, and arithmetic before changing any bytes. This is not wired to the selected executable and does not apply relocations to the supplied file.
