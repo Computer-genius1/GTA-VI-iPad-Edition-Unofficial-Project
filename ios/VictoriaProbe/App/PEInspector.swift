@@ -895,6 +895,7 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     var image: PEGuestAddressSpace
     var stack: X64VirtualMemory
     var environment: X64VirtualMemory
+    let guestEnvironment: PEGuestBootstrapEnvironment
     var teb: X64VirtualMemory
     var peb: X64VirtualMemory
     private(set) var tlsVector: X64VirtualMemory?
