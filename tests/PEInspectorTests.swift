@@ -119,7 +119,12 @@ enum PEInspectorTests {
 
         let report = try PEInspector.inspect(url: url)
         var entryPointMemory = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
-        let interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report, memory: entryPointMemory)
+        let interpretedEntryPoint: X64Sandbox.Result
+        do {
+            interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report, memory: entryPointMemory)
+        } catch {
+            fatalError("PE entry-point read probe failed: \(error)")
+        }
         require(interpretedEntryPoint.stoppedByReturn && interpretedEntryPoint[.rax] == 0x1122334455667788,
                 "PE-backed entry-point code could not read data through the sparse guest address space")
 
@@ -130,15 +135,25 @@ enum PEInspectorTests {
             0x48,0x89,0x05,0xDF,0,0,0,0xC3
         ]
         let storeMemory = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
-        let storeResult = try X64Sandbox.execute(
-            storeProgram,
-            memory: storeMemory,
-            programBaseAddress: report.imageBase + 0x1000
-        )
+        let storeResult: X64Sandbox.Result
+        do {
+            storeResult = try X64Sandbox.execute(
+                storeProgram,
+                memory: storeMemory,
+                programBaseAddress: report.imageBase + 0x1000
+            )
+        } catch {
+            fatalError("PE guest-memory write probe failed: \(error)")
+        }
         let storedValue = try storeResult.memory?.readUInt64(at: report.imageBase + 0x10F0)
         require(storedValue == storeValue,
                 "x86-64 interpreter did not write through the sparse PE guest address space")
-        let automaticGuestMemoryRun = try PEEntryPointExecutionProbe.run(url: url, report: report)
+        let automaticGuestMemoryRun: X64Sandbox.Result
+        do {
+            automaticGuestMemoryRun = try PEEntryPointExecutionProbe.run(url: url, report: report)
+        } catch {
+            fatalError("Automatic PE process-memory probe failed: \(error)")
+        }
         require(automaticGuestMemoryRun.stoppedByReturn &&
                 automaticGuestMemoryRun[.rax] == 0x1122334455667788,
                 "PE entry-point probe did not automatically map sparse guest image memory")
