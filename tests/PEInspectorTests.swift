@@ -192,6 +192,9 @@ enum PEInspectorTests {
                             symbols: ["QueryPerformanceCounter"], iatSlotRVAs: [0x10D8]),
             PEImportLibrary(module: "api-ms-win-crt-runtime-l1-1-0.dll",
                             symbols: ["_initterm", "_initterm_e"], iatSlotRVAs: [0x10E8, 0x10F0]),
+            PEImportLibrary(module: "api-ms-win-crt-runtime-l1-1-0.dll",
+                            symbols: ["_register_thread_local_exe_atexit_callback", "_get_narrow_winmain_command_line"],
+                            iatSlotRVAs: [0x1110, 0x1118]),
             PEImportLibrary(module: "unknown.dll", symbols: ["UnknownBootstrap"], iatSlotRVAs: [0x10E0])
         ]
         var importBindingImage = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
@@ -201,9 +204,9 @@ enum PEInspectorTests {
             image: &importBindingImage,
             dispatcher: &importDispatcher
         )
-        require(importBinding.boundCount == 6 && importBinding.unresolvedCount == 1 &&
+        require(importBinding.boundCount == 8 && importBinding.unresolvedCount == 1 &&
                 importBinding.missingIATSlotCount == 0,
-                "Guest import binder did not bind only the four exact bootstrap APIs")
+                "Guest import binder did not bind only the eight exact tested bootstrap/CRT adapters")
         let boundIATBytes = try importBindingImage.read(at: report.imageBase + 0x10D8, count: 8)
         let boundIATAddress = boundIATBytes.enumerated().reduce(UInt64.zero) {
             $0 | (UInt64($1.element) << ($1.offset * 8))
@@ -216,6 +219,12 @@ enum PEInspectorTests {
         }
         require(initterEIATAddress == X64GuestImportStub.inittermE.guestAddress,
                 "Guest import binder did not install the _initterm_e stub in the IAT")
+        let commandLineIATBytes = try importBindingImage.read(at: report.imageBase + 0x1118, count: 8)
+        let commandLineIATAddress = commandLineIATBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(commandLineIATAddress == X64GuestImportStub.getNarrowWinMainCommandLine.guestAddress,
+                "Guest import binder did not install the command-line stub in the IAT")
 
         // CALL [RIP+disp32] resolves the patched IAT entry and dispatches the guest API.
         let qpcTarget = report.imageBase + 0x10F8
