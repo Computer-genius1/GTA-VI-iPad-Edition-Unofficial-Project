@@ -271,6 +271,19 @@ struct ContentView: View {
                 diagnosticRow("TLS zero-fill bytes", value: "\(tls.zeroFillSize)")
                 diagnosticRow("TLS callbacks", value: "\(tls.callbackCount)")
             }
+            if let loadConfig = result.loadConfigInfo {
+                diagnosticRow("Load-config size", value: "0x\(String(loadConfig.declaredSize, radix: 16).uppercased())")
+                diagnosticRow("Security cookie RVA", value: loadConfig.securityCookieRVA.map { String(format: "0x%08X", $0) } ?? "None")
+                diagnosticRow("Guard CF check RVA", value: loadConfig.guardCFCheckPointerRVA.map { String(format: "0x%08X", $0) } ?? "None")
+                diagnosticRow("Guard CF dispatch RVA", value: loadConfig.guardCFDispatchPointerRVA.map { String(format: "0x%08X", $0) } ?? "None")
+                diagnosticRow("Guard CF table RVA", value: loadConfig.guardCFFunctionTableRVA.map { String(format: "0x%08X", $0) } ?? "None")
+                diagnosticRow("Guard CF entries", value: "\(loadConfig.guardCFFunctionCount)")
+                diagnosticRow("Guard flags", value: String(format: "0x%08X", loadConfig.guardFlags))
+                Text("Load-configuration pointers are validated metadata only; the app does not initialize the security cookie or enforce Control Flow Guard.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             diagnosticRow("CLR/.NET header", value: result.hasCLRHeader ? "Present" : "Not present")
             diagnosticRow("Resource directory", value: result.hasResourceDirectory ? "Present" : "Not present")
             diagnosticRow("Base relocations", value: result.relocationSummary.directoryPresent ? "Present" : "Not present")
