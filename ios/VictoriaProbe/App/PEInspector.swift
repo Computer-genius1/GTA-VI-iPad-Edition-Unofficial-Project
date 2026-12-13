@@ -68,6 +68,7 @@ struct PERelocationSummary: Sendable {
     let directoryPresent: Bool
     let blockCount: Int
     let entryCount: Int
+    let validatedTargetCount: Int
     let typeCounts: [String: Int]
     let sampleTargetRVAs: [String]
 }
@@ -291,6 +292,7 @@ struct PEInspectionReport: Sendable {
                 "directoryPresent": relocationSummary.directoryPresent,
                 "blockCount": relocationSummary.blockCount,
                 "entryCount": relocationSummary.entryCount,
+                "validatedTargetCount": relocationSummary.validatedTargetCount,
                 "typeCounts": relocationSummary.typeCounts,
                 "sampleTargetRVAs": relocationSummary.sampleTargetRVAs
             ] as [String: Any]
@@ -966,6 +968,20 @@ enum PEInspector {
             }
         }
 
+        func isMappedImageRange(_ rva: UInt32, length: UInt64) -> Bool {
+            let start = UInt64(rva)
+            let (end, overflow) = start.addingReportingOverflow(length)
+            guard !overflow, end <= UInt64(sizeOfImage) else { return false }
+            if start < UInt64(sizeOfHeaders) {
+                return end <= UInt64(sizeOfHeaders)
+            }
+            return sections.contains { section in
+                let sectionStart = UInt64(section.virtualAddress)
+                let span = UInt64(max(section.virtualSize, section.rawSize))
+                return start >= sectionStart && end <= sectionStart + span
+            }
+        }
+
         var importLibraries: [PEImportLibrary] = []
         var totalImportedSymbols = 0
         if directoryCount > 1, optionalSize >= 128 {
@@ -1028,7 +1044,7 @@ enum PEInspector {
 
         // Inventory base-relocation blocks without applying relocations or mapping the image.
         var relocationSummary = PERelocationSummary(
-            directoryPresent: false, blockCount: 0, entryCount: 0,
+            directoryPresent: false, blockCount: 0, entryCount: 0, validatedTargetCount: 0,
             typeCounts: [:], sampleTargetRVAs: []
         )
         if directoryCount > 5 && optionalSize >= 160 {
@@ -1038,6 +1054,7 @@ enum PEInspector {
                 var consumed: UInt32 = 0
                 var blocks = 0
                 var entries = 0
+                var validatedTargets = 0
                 var typeCounts: [String: Int] = [:]
                 var sampleTargets: [String] = []
                 let typeNames: [UInt16: String] = [
@@ -1053,7 +1070,8 @@ enum PEInspector {
                     let blockOffset = try fileOffset(for: blockRVA, length: 8)
                     let pageRVA = try readUInt32(data, at: blockOffset)
                     let blockSize = try readUInt32(data, at: blockOffset + 4)
-                    guard blockSize >= 8, blockSize % 2 == 0,
+                    guard pageRVA & 0xFFF == 0, pageRVA < sizeOfImage,
+                          blockSize >= 8, blockSize % 2 == 0,
                           blockSize <= relocationSize - consumed else {
                         throw InspectionError.invalidRelocationTable
                     }
@@ -1070,7 +1088,17 @@ enum PEInspector {
                         typeCounts[typeName, default: 0] += 1
                         if type != 0 {
                             let (targetRVA, targetOverflow) = pageRVA.addingReportingOverflow(pageOffset)
-                            guard !targetOverflow else { throw InspectionError.invalidRVA }
+                            let targetWidth: UInt64
+                            switch type {
+                            case 1, 2, 4: targetWidth = 2
+                            case 3: targetWidth = 4
+                            case 10: targetWidth = 8
+                            default: targetWidth = 1
+                            }
+                            guard !targetOverflow, isMappedImageRange(targetRVA, length: targetWidth) else {
+                                throw InspectionError.invalidRelocationTable
+                            }
+                            validatedTargets += 1
                             if sampleTargets.count < 32 {
                                 sampleTargets.append(String(format: "0x%08X", targetRVA))
                             }
@@ -1082,6 +1110,7 @@ enum PEInspector {
                 }
                 relocationSummary = PERelocationSummary(
                     directoryPresent: true, blockCount: blocks, entryCount: entries,
+                    validatedTargetCount: validatedTargets,
                     typeCounts: typeCounts, sampleTargetRVAs: sampleTargets
                 )
             }
