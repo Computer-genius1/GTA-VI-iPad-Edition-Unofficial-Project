@@ -179,8 +179,7 @@ struct ContentView: View {
                         preview = nil
                     } else {
                         do {
-                            let bytes = try PEImageReadOnlyView(url: url, report: result)
-                                .read(rva: result.entryPointRVA, count: 16)
+                            let bytes = try PEEntryPointFetch.read(url: url, report: result, count: 16)
                             preview = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
                         } catch {
                             preview = "Unavailable: \(error.localizedDescription)"
@@ -217,7 +216,7 @@ struct ContentView: View {
             diagnosticRow("Entry point RVA", value: String(format: "0x%08X", result.entryPointRVA))
             if let entryPointBytePreview {
                 diagnosticRow("Entry-point bytes", value: entryPointBytePreview)
-                Text("Read-only hexadecimal preview from the file-backed image view; these bytes are not decoded or executed.")
+                Text("Fetched through the executable-only PE page cache. This is a byte window only; instructions are not decoded or executed.")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
