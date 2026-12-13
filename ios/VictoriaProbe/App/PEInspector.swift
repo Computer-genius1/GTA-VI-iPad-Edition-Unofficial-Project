@@ -559,6 +559,31 @@ enum PEEntryPointFetch {
     }
 }
 
+/// Runs one bounded page of PE-backed code through the interpreter.
+/// The guest image is never mapped into host process memory; imported calls still require
+/// explicit guest-side memory and tested adapters and will fail closed when unavailable.
+enum PEEntryPointExecutionProbe {
+    static func run(url: URL, report: PEInspectionReport, memory: X64VirtualMemory? = nil) throws -> X64Sandbox.Result {
+        guard report.entryPointRVA != 0 else { throw PEEntryPointFetch.FetchError.missingEntryPoint }
+        let pageRVA = report.entryPointRVA & ~UInt32(PEImagePageCache.pageSize - 1)
+        let entryOffset = Int(report.entryPointRVA - pageRVA)
+        let (programBaseAddress, overflow) = report.imageBase.addingReportingOverflow(UInt64(pageRVA))
+        guard !overflow else { throw PEImageReadError.unmappedRange }
+
+        var cache = PEImagePageCache(
+            base: PEImageReadOnlyView(url: url, report: report),
+            maximumCachedPages: 2
+        )
+        let page = try cache.readExecutable(rva: pageRVA, count: PEImagePageCache.pageSize)
+        return try X64Sandbox.execute(
+            Array(page),
+            memory: memory,
+            programBaseAddress: programBaseAddress,
+            entryOffset: entryOffset
+        )
+    }
+}
+
 enum PEImageWriteMode: Sendable {
     case runtime
     case loader
