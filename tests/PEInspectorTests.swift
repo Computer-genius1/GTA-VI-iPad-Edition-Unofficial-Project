@@ -273,6 +273,9 @@ enum PEInspectorTests {
             image: &importBindingImage,
             dispatcher: &importDispatcher
         )
+        require(PEImportBindingPlan(libraries: bootstrapLibraries).resolvableStubCount == 27 &&
+                PEImportBindingPlan(libraries: bootstrapLibraries).unresolvedResolverCount == 1,
+                "Import plan did not distinguish exact resolver matches from unmatched imports")
         require(importBinding.boundCount == 27 && importBinding.unresolvedCount == 1 &&
                 importBinding.missingIATSlotCount == 0,
                 "Guest import binder did not bind all twenty-seven tested bootstrap/CRT/synchronization adapters")
