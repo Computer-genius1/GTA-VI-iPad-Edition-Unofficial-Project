@@ -75,6 +75,7 @@ protocol X64ImportDispatch {
     mutating func invoke(
         target: UInt64,
         isCall: Bool,
+        returnAddress: UInt64?,
         registers: inout [UInt64],
         memory: inout (any X64MemoryAccess)?
     ) throws -> Bool
@@ -240,6 +241,7 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
     mutating func invoke(
         target: UInt64,
         isCall: Bool,
+        returnAddress: UInt64?,
         registers: inout [UInt64],
         memory: inout (any X64MemoryAccess)?
     ) throws -> Bool {
@@ -253,12 +255,16 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             let (nestedStackPointer, stackUnderflow) = originalStackPointer.subtractingReportingOverflow(8)
             guard !stackUnderflow else { throw X64Sandbox.SandboxError.stackOverflow }
             let fetched = try codeWindowProvider(target, &memory)
-            guard let guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
             let (entryOffset, underflow) = target.subtractingReportingOverflow(fetched.baseAddress)
             guard !underflow, entryOffset < UInt64(fetched.bytes.count) else {
                 throw X64Sandbox.SandboxError.invalidBranchTarget
             }
 
+            if let returnAddress {
+                try guestMemory.writeUInt64(returnAddress, at: nestedStackPointer)
+                memory = guestMemory
+            }
             state.nestedGuestCallDepth += 1
             state.nestedGuestCallCount += 1
             defer { state.nestedGuestCallDepth -= 1 }
@@ -304,9 +310,9 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             memory = guestMemory
             registers[0] = 1
         case .initterm:
-            try invokeInitializers(stopOnError: false, registers: &registers, memory: &memory)
+            try invokeInitializers(stopOnError: false, returnAddress: returnAddress, registers: &registers, memory: &memory)
         case .inittermE:
-            try invokeInitializers(stopOnError: true, registers: &registers, memory: &memory)
+            try invokeInitializers(stopOnError: true, returnAddress: returnAddress, registers: &registers, memory: &memory)
         case .registerThreadLocalAtexitCallback:
             state.registeredThreadLocalAtexitCallbacks.append(registers[1])
             registers[0] = 0
@@ -389,6 +395,7 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
 
     private mutating func invokeInitializers(
         stopOnError: Bool,
+        returnAddress: UInt64?,
         registers: inout [UInt64],
         memory: inout (any X64MemoryAccess)?
     ) throws {
@@ -440,6 +447,9 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             }
             let (callbackStackPointer, stackUnderflow) = registers[4].subtractingReportingOverflow(8)
             guard !stackUnderflow else { throw X64Sandbox.SandboxError.stackOverflow }
+            if let returnAddress {
+                try guestMemory.writeUInt64(returnAddress, at: callbackStackPointer)
+            }
 
             var nestedDispatcher = self
             nestedDispatcher.nestedExecutionDepth += 1
