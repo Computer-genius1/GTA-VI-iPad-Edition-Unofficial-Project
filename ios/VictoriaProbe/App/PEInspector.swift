@@ -41,6 +41,17 @@ struct PETLSInfo: Sendable {
     let callbackCount: Int
 }
 
+struct PEExceptionSummary: Sendable {
+    let runtimeFunctionCount: Int
+    let uniqueUnwindInfoCount: Int
+    let unwindVersionCounts: [String: Int]
+    let unwindFlagCounts: [String: Int]
+    let handlerCount: Int
+    let chainedRecordCount: Int
+    let opcodeCounts: [String: Int]
+    let unknownOpcodeCount: Int
+}
+
 struct PEDataDirectoryInfo: Sendable, Identifiable {
     let index: Int
     let name: String
@@ -123,6 +134,7 @@ struct PEInspectionReport: Sendable {
     let sectionDetails: [PESectionInfo]
     let dataDirectories: [PEDataDirectoryInfo]
     let exceptionFunctionEntryCount: Int?
+    let exceptionSummary: PEExceptionSummary?
     let tlsInfo: PETLSInfo?
     let importLibraries: [PEImportLibrary]
     let hasCLRHeader: Bool
@@ -260,6 +272,18 @@ struct PEInspectionReport: Sendable {
             },
             "sparseMappedByteCount": sparseMappedByteCount,
             "exceptionFunctionEntryCount": exceptionFunctionEntryCount as Any? ?? NSNull(),
+            "exceptionSummary": exceptionSummary.map { summary in
+                [
+                    "runtimeFunctionCount": summary.runtimeFunctionCount,
+                    "uniqueUnwindInfoCount": summary.uniqueUnwindInfoCount,
+                    "unwindVersionCounts": summary.unwindVersionCounts,
+                    "unwindFlagCounts": summary.unwindFlagCounts,
+                    "handlerCount": summary.handlerCount,
+                    "chainedRecordCount": summary.chainedRecordCount,
+                    "opcodeCounts": summary.opcodeCounts,
+                    "unknownOpcodeCount": summary.unknownOpcodeCount
+                ] as [String: Any]
+            } as Any? ?? NSNull(),
             "tls": tlsInfo.map { tls in
                 [
                     "templateSize": tls.templateSize,
