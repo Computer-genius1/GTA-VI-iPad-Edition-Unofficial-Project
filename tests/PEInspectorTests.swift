@@ -190,6 +190,8 @@ enum PEInspectorTests {
                             symbols: ["GetCurrentThreadId", "GetCurrentProcessId"], iatSlotRVAs: [0x10C8, 0x10D0]),
             PEImportLibrary(module: "api-ms-win-core-profile-l1-1-0.dll",
                             symbols: ["QueryPerformanceCounter"], iatSlotRVAs: [0x10D8]),
+            PEImportLibrary(module: "api-ms-win-crt-runtime-l1-1-0.dll",
+                            symbols: ["_initterm", "_initterm_e"], iatSlotRVAs: [0x10E8, 0x10F0]),
             PEImportLibrary(module: "unknown.dll", symbols: ["UnknownBootstrap"], iatSlotRVAs: [0x10E0])
         ]
         var importBindingImage = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
@@ -199,7 +201,7 @@ enum PEInspectorTests {
             image: &importBindingImage,
             dispatcher: &importDispatcher
         )
-        require(importBinding.boundCount == 4 && importBinding.unresolvedCount == 1 &&
+        require(importBinding.boundCount == 6 && importBinding.unresolvedCount == 1 &&
                 importBinding.missingIATSlotCount == 0,
                 "Guest import binder did not bind only the four exact bootstrap APIs")
         let boundIATBytes = try importBindingImage.read(at: report.imageBase + 0x10D8, count: 8)
@@ -208,6 +210,12 @@ enum PEInspectorTests {
         }
         require(boundIATAddress == X64GuestImportStub.queryPerformanceCounter.guestAddress,
                 "Guest import binder did not write the registered stub address to the IAT")
+        let initterEIATBytes = try importBindingImage.read(at: report.imageBase + 0x10F0, count: 8)
+        let initterEIATAddress = initterEIATBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(initterEIATAddress == X64GuestImportStub.inittermE.guestAddress,
+                "Guest import binder did not install the _initterm_e stub in the IAT")
 
         // CALL [RIP+disp32] resolves the patched IAT entry and dispatches the guest API.
         let qpcTarget = report.imageBase + 0x10F8
