@@ -110,7 +110,10 @@ For this file, the section-aligned segment total is **184,992,768 bytes**, close
 2. Add a bounds-checked synthetic image backing store with read-only/read-write/executable metadata; keep it separate from the small instruction sandbox.
 3. Implement and test DIR64 relocation application against synthetic images only (now implemented as a bounded transactional helper; not used on the supplied executable).
 4. Build an import-resolution table that records module, symbol/ordinal, resolution status, and adapter evidence. Keep unknown imports unreviewed.
-5. Only after those layers are independently tested should a loader prototype be considered. Do not use this report as authorization to bypass platform security, DRM, or licensing restrictions.
+5. Add a bounded patch overlay with separate runtime and loader write permissions (now implemented as an in-memory overlay; it never mutates the source file). 6. Only after those layers are independently tested should a loader prototype be considered. Do not use this report as authorization to bypass platform security, DRM, or licensing restrictions.
 
 
 The current test-only relocation applier accepts DIR64 entries and ABSOLUTE padding in synthetic images up to 16 MiB. It rejects unsupported relocation types, malformed blocks, duplicate/out-of-range targets, and arithmetic overflow. It validates and calculates the complete patch set before mutating the synthetic image, so a rejected directory cannot leave partial rebasing behind. The actual supplied executable's 599,676 relocation records remain inventory-only.
+
+
+The bounded patch overlay is separate from the source file and the read-only file-backed view. Runtime writes require a writable section; loader-only writes may target non-header sections even when they are not runtime-writable. The overlay is capped and has tests for permissions, no partial mutation on denial, and source-file integrity. It is not connected to the actual executable's relocation directory.
