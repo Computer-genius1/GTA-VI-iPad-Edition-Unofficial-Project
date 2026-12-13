@@ -272,6 +272,27 @@ enum X64SandboxTests {
         require(try! sibResult.memory!.readUInt64(at: 0x12010) == 0xDEADBEEF,
                 "SIB displacement wrote to the wrong address")
 
+        // Byte MOV supports low-byte registers, legacy high-byte registers, and mapped memory.
+        let highByteMove = try! X64Sandbox.execute([
+            0x48,0xB8,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,
+            0x88,0xE0, // MOV AL, AH
+            0xC3
+        ])
+        require(highByteMove[.rax] == 0x1122334455667777,
+                "Legacy AH/AL byte-register semantics failed")
+
+        var byteMoveMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        let byteMoveProgram = try! X64Sandbox.execute([
+            0x48,0xB8,0xAB,0,0,0,0,0,0,0,
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x88,0x03, // MOV [RBX], AL
+            0x8A,0x0B, // MOV CL, [RBX]
+            0xC3
+        ], memory: byteMoveMemory)
+        require(byteMoveProgram[.rcx] == 0xAB &&
+                (try! byteMoveProgram.memory!.readUInt8(at: 0x12000)) == 0xAB,
+                "Byte MOV memory round-trip failed")
+
         // MOVZX loads unsigned byte and word values from mapped memory.
         var movzxMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
         try! movzxMemory.write([0xFE,0x34,0x12], at: 0x12000)
