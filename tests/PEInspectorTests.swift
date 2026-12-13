@@ -429,6 +429,27 @@ enum PEInspectorTests {
         let processStackValue = try guestProcessMemory.readUInt64(at: 2_040)
         require(processStackValue == 0xAABBCCDDEEFF0011,
                 "Guest process memory did not round-trip a stack value")
+
+        try guestProcessMemory.initializeTLS(report: report)
+        require(guestProcessMemory.tlsInitialized && guestProcessMemory.tlsBlock?.size == 12,
+                "Guest TLS initializer did not allocate the template plus zero-fill region")
+        let tlsBase = X64ProcessMemory.tlsBaseAddress
+        let tlsTemplateValue = try guestProcessMemory.readUInt32(at: tlsBase)
+        require(tlsTemplateValue == 0x12345678,
+                "Guest TLS initializer did not copy the PE TLS template bytes")
+        let tlsZeroFillValue = try guestProcessMemory.readUInt64(at: tlsBase + 4)
+        require(tlsZeroFillValue == 0,
+                "Guest TLS initializer did not zero-fill the declared TLS tail")
+        require(guestProcessMemory.tlsIndexValue == 0 &&
+                guestProcessMemory.tlsIndexAddress == report.imageBase + 0x1250,
+                "Guest TLS initializer did not initialize the image TLS index")
+        let tlsImageIndex = try guestProcessMemory.image.readUInt32(at: report.imageBase + 0x1250)
+        require(tlsImageIndex == 0,
+                "Guest TLS index slot was not written through the guest image overlay")
+        require(guestProcessMemory.tlsCallbackAddresses == [report.imageBase + 0x1010],
+                "Guest TLS callback addresses were not retained as rebased guest pointers")
+        require((try? guestProcessMemory.initializeTLS(report: report)) == nil,
+                "Guest TLS initializer allowed duplicate initialization")
         let stackProgram: [UInt8] = [
             0x48, 0xC7, 0x44, 0x24, 0xF8, 0x78, 0x56, 0x34, 0x12,
             0x48, 0x8B, 0x44, 0x24, 0xF8,
