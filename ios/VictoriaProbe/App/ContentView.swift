@@ -195,6 +195,26 @@ struct ContentView: View {
             diagnosticRow("Sections", value: "\(result.sectionNames.count)")
             diagnosticRow("CLR/.NET header", value: result.hasCLRHeader ? "Present" : "Not present")
             diagnosticRow("Resource directory", value: result.hasResourceDirectory ? "Present" : "Not present")
+            diagnosticRow("Base relocations", value: result.relocationSummary.directoryPresent ? "Present" : "Not present")
+            if result.relocationSummary.directoryPresent {
+                diagnosticRow("Relocation blocks", value: "\(result.relocationSummary.blockCount)")
+                diagnosticRow("Relocation entries", value: "\(result.relocationSummary.entryCount)")
+                ForEach(result.relocationSummary.typeCounts.keys.sorted(), id: \.self) { type in
+                    diagnosticRow("Reloc \(type)", value: "\(result.relocationSummary.typeCounts[type] ?? 0)")
+                }
+                if !result.relocationSummary.sampleTargetRVAs.isEmpty {
+                    Text("SAMPLE RELOCATION TARGET RVAs")
+                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.cyan)
+                    Text(result.relocationSummary.sampleTargetRVAs.joined(separator: " · "))
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .textSelection(.enabled)
+                }
+                Text("Relocations are inventoried only; the image is not rebased or loaded.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.55))
+            }
             diagnosticRow("Recorded hash check", value: result.matchesRecordedReferenceHash ? "Matches" : "Different")
 
             Text("The comparison uses the SHA-256 previously published in this repository. A match checks file identity against that recorded value; it does not prove who created the file or that it is an authentic game build.")
