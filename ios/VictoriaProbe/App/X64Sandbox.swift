@@ -442,17 +442,51 @@ struct X64Sandbox {
                 continue
             }
 
-            // Group-5 INC/DEC on 32-bit or 64-bit register/memory operands.
+            // Group-5 indirect CALL/JMP/PUSH plus INC/DEC on register/memory operands.
             if opcode == 0xFF {
                 guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
                 let modRM = try readByte(bytes, at: &ip)
                 let operation = (modRM >> 3) & 7
-                guard operation == 0 || operation == 1 else {
-                    throw SandboxError.unsupportedInstruction("group-5 operation \(operation)")
-                }
                 let mode = modRM >> 6
                 let rmLow = Int(modRM & 7)
                 let destination = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+
+                if operation == 2 || operation == 4 || operation == 6 {
+                    let operand: UInt64
+                    if mode == 0b11 {
+                        operand = registers[destination]
+                    } else {
+                        guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                        let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                            rmLow: rmLow, rex: rex, registers: registers,
+                                                            programBaseAddress: programBaseAddress)
+                        operand = try mapped.readUInt64(at: address)
+                    }
+
+                    if operation == 6 {
+                        guard stack.count < maximumStackEntries else { throw SandboxError.stackOverflow }
+                        stack.append(operand)
+                        updateStackPointer()
+                    } else {
+                        let (targetOffset, underflow) = operand.subtractingReportingOverflow(programBaseAddress)
+                        guard !underflow, targetOffset < UInt64(bytes.count) else {
+                            throw SandboxError.invalidBranchTarget
+                        }
+                        if operation == 2 {
+                            guard callStack.count < maximumCallDepth else {
+                                throw SandboxError.callStackOverflow
+                            }
+                            callStack.append(ip)
+                        }
+                        ip = Int(targetOffset)
+                    }
+                    executed += 1
+                    continue
+                }
+
+                guard operation == 0 || operation == 1 else {
+                    throw SandboxError.unsupportedInstruction("group-5 operation \(operation)")
+                }
                 let width64 = (rex & 0x08) != 0
                 var mapped = memoryState
                 let address: UInt64?
