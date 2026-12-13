@@ -3,6 +3,7 @@ import Foundation
 /// A bounded interpreter for a deliberately small x86-64 subset.
 /// It accepts bounded instruction windows, including a single page fetched from a sparse PE guest image.
 protocol X64MemoryAccess {
+    var gsBaseAddress: UInt64? { get }
     func readUInt8(at address: UInt64) throws -> UInt8
     func readUInt16(at address: UInt64) throws -> UInt16
     func readUInt32(at address: UInt64) throws -> UInt32
@@ -11,6 +12,10 @@ protocol X64MemoryAccess {
     mutating func writeUInt16(_ value: UInt16, at address: UInt64) throws
     mutating func writeUInt32(_ value: UInt32, at address: UInt64) throws
     mutating func writeUInt64(_ value: UInt64, at address: UInt64) throws
+}
+
+extension X64MemoryAccess {
+    var gsBaseAddress: UInt64? { nil }
 }
 
 /// Deterministic guest-only values for the small Windows bootstrap API subset.
@@ -300,6 +305,7 @@ struct X64Sandbox {
         var executed = 0
         var flags = Flags()
         var memoryState = memory
+        let guestGSBase = memoryState?.gsBaseAddress ?? 0
         var importDispatcherState = importDispatcher
         let usesGuestStack = initialStackPointer != nil
         if let initialStackPointer {
@@ -346,17 +352,28 @@ struct X64Sandbox {
             guard executed < maximumInstructions else { throw SandboxError.instructionLimit }
             let start = ip
             var operand16 = false
-            if bytes[ip] == 0x66 {
-                operand16 = true
-                ip += 1
-                guard ip < bytes.count else { throw SandboxError.truncatedInstruction }
-            }
+            var useGS = false
             var rex: UInt8 = 0
-            if bytes[ip] >= 0x40 && bytes[ip] <= 0x4F {
-                rex = bytes[ip]
+            var prefixCount = 0
+            while ip < bytes.count {
+                let prefix = bytes[ip]
+                if prefix == 0x66 {
+                    operand16 = true
+                } else if prefix == 0x65 {
+                    useGS = true
+                } else if prefix == 0x64 {
+                    throw SandboxError.unsupportedInstruction("FS segment override")
+                } else if prefix >= 0x40 && prefix <= 0x4F {
+                    rex = prefix
+                } else {
+                    break
+                }
                 ip += 1
-                guard ip < bytes.count else { throw SandboxError.truncatedInstruction }
+                prefixCount += 1
+                guard prefixCount <= 8 else { throw SandboxError.unsupportedInstruction("excessive instruction prefixes") }
             }
+            guard ip < bytes.count else { throw SandboxError.truncatedInstruction }
+            let segmentBase = useGS ? guestGSBase : 0
 
             let opcode = bytes[ip]
             ip += 1
@@ -559,7 +576,7 @@ struct X64Sandbox {
                         guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
                         let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                            rmLow: rmLow, rex: rex, registers: registers,
-                                                           programBaseAddress: programBaseAddress)
+                                                           programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                         source = (rex & 0x08) != 0
                             ? try mapped.readUInt64(at: address)
                             : UInt64(try mapped.readUInt32(at: address))
@@ -1607,7 +1624,8 @@ struct X64Sandbox {
 
     private static func effectiveAddress(
         bytes: [UInt8], ip: inout Int, mod: UInt8, rmLow: Int,
-        rex: UInt8, registers: [UInt64], programBaseAddress: UInt64
+        rex: UInt8, registers: [UInt64], programBaseAddress: UInt64,
+        segmentBase: UInt64 = 0
     ) throws -> UInt64 {
         var base: UInt64 = 0
         var indexValue: UInt64 = 0
@@ -1658,16 +1676,20 @@ struct X64Sandbox {
         guard !multiplyOverflow else { throw SandboxError.effectiveAddressOverflow }
         let (withIndex, indexOverflow) = base.addingReportingOverflow(scaledIndex)
         guard !indexOverflow else { throw SandboxError.effectiveAddressOverflow }
+        let displacedAddress: UInt64
         if displacement >= 0 {
             let (result, overflow) = withIndex.addingReportingOverflow(UInt64(displacement))
             guard !overflow else { throw SandboxError.effectiveAddressOverflow }
-            return result
+            displacedAddress = result
         } else {
             let magnitude = UInt64(-displacement)
             let (result, underflow) = withIndex.subtractingReportingOverflow(magnitude)
             guard !underflow else { throw SandboxError.effectiveAddressOverflow }
-            return result
+            displacedAddress = result
         }
+        let (segmentedAddress, segmentOverflow) = displacedAddress.addingReportingOverflow(segmentBase)
+        guard !segmentOverflow else { throw SandboxError.effectiveAddressOverflow }
+        return segmentedAddress
     }
 
     private static func readByte(_ bytes: [UInt8], at index: inout Int) throws -> UInt8 {
