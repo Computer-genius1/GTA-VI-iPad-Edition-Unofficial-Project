@@ -1163,6 +1163,9 @@ struct PEInspectorTestRunner {
                   startupRelocation.blockCount == report.relocationSummary.blockCount,
                   startupRelocation.dir64Applied == report.relocationSummary.validatedTargetCount,
                   startupReport.tlsCallbackCount == (report.tlsInfo?.callbackCount ?? 0),
+                  startupReport.importBinding?.boundCount == realImportBinding.boundCount,
+                  startupReport.importBinding?.unresolvedCount == realImportBinding.unresolvedCount,
+                  startupReport.importBinding?.missingIATSlotCount == realImportBinding.missingIATSlotCount,
                   startupReport.importBinding?.missingIATSlotCount == 0 else {
                 fatalError("The real-image startup report did not preserve the validated relocation, TLS, and import stages")
             }
