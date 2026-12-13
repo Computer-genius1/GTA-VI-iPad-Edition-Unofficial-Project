@@ -202,6 +202,17 @@ enum PEInspectorTests {
                             iatSlotRVAs: [0x1110, 0x1118]),
             PEImportLibrary(module: "api-ms-win-crt-runtime-l1-1-0.dll",
                             symbols: ["__p___argv", "__p___argc"], iatSlotRVAs: [0x1120, 0x1128]),
+            PEImportLibrary(module: "api-ms-win-crt-runtime-l1-1-0.dll",
+                            symbols: ["_set_app_type", "_configure_narrow_argv", "_initialize_narrow_environment",
+                                      "_initialize_onexit_table", "_register_onexit_function", "_crt_atexit",
+                                      "_errno", "_get_errno", "_set_errno"],
+                            iatSlotRVAs: [0x1800,0x1808,0x1810,0x1818,0x1820,0x1828,0x1830,0x1838,0x1840]),
+            PEImportLibrary(module: "api-ms-win-crt-stdio-l1-1-0.dll",
+                            symbols: ["_set_fmode", "__p__commode"], iatSlotRVAs: [0x1848,0x1850]),
+            PEImportLibrary(module: "api-ms-win-crt-math-l1-1-0.dll",
+                            symbols: ["__setusermatherr"], iatSlotRVAs: [0x1858]),
+            PEImportLibrary(module: "api-ms-win-crt-locale-l1-1-0.dll",
+                            symbols: ["_configthreadlocale"], iatSlotRVAs: [0x1860]),
             PEImportLibrary(module: "unknown.dll", symbols: ["UnknownBootstrap"], iatSlotRVAs: [0x10E0])
         ]
         var importBindingImage = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
@@ -211,9 +222,9 @@ enum PEInspectorTests {
             image: &importBindingImage,
             dispatcher: &importDispatcher
         )
-        require(importBinding.boundCount == 10 && importBinding.unresolvedCount == 1 &&
+        require(importBinding.boundCount == 23 && importBinding.unresolvedCount == 1 &&
                 importBinding.missingIATSlotCount == 0,
-                "Guest import binder did not bind only the ten exact tested bootstrap/CRT adapters")
+                "Guest import binder did not bind all twenty-three tested bootstrap/CRT adapters")
         let boundIATBytes = try importBindingImage.read(at: report.imageBase + 0x10D8, count: 8)
         let boundIATAddress = boundIATBytes.enumerated().reduce(UInt64.zero) {
             $0 | (UInt64($1.element) << ($1.offset * 8))
@@ -238,6 +249,18 @@ enum PEInspectorTests {
         }
         require(argvIATAddress == X64GuestImportStub.getPArgv.guestAddress,
                 "Guest import binder did not install the __p___argv stub in the IAT")
+        let appTypeIATBytes = try importBindingImage.read(at: report.imageBase + 0x1800, count: 8)
+        let appTypeIATAddress = appTypeIATBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(appTypeIATAddress == X64GuestImportStub.setAppType.guestAddress,
+                "Guest import binder did not install the _set_app_type stub in the IAT")
+        let localeIATBytes = try importBindingImage.read(at: report.imageBase + 0x1860, count: 8)
+        let localeIATAddress = localeIATBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(localeIATAddress == X64GuestImportStub.configThreadLocale.guestAddress,
+                "Guest import binder did not install the _configthreadlocale stub in the IAT")
 
         // CALL [RIP+disp32] resolves the patched IAT entry and dispatches the guest API.
         let qpcTarget = report.imageBase + 0x10F8
