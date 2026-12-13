@@ -540,6 +540,39 @@ enum PEInspectorTests {
                 let processImageData = try guestProcessMemory.read(at: guestEntryAddress, count: 6)
         require(processImageData == Array(guestEntryBytes),
                 "Guest process memory did not route image reads to the sparse PE address space")
+        let gsSelfResult = try X64Sandbox.execute(
+            [0x65,0x48,0x8B,0x04,0x25,0x30,0,0,0,0xC3],
+            memory: guestProcessMemory,
+            programBaseAddress: 0x40000,
+            initialStackPointer: guestProcessMemory.initialStackPointer
+        )
+        require(gsSelfResult[.rax] == X64ProcessMemory.tebBaseAddress,
+                "GS:[0x30] did not resolve to the synthetic guest TEB self pointer")
+        let gsPEBResult = try X64Sandbox.execute(
+            [0x65,0x48,0x8B,0x04,0x25,0x60,0,0,0,0x48,0x8B,0x40,0x10,0xC3],
+            memory: guestProcessMemory,
+            programBaseAddress: 0x40000,
+            initialStackPointer: guestProcessMemory.initialStackPointer
+        )
+        require(gsPEBResult[.rax] == report.imageBase,
+                "GS:[0x60] PEB access did not expose the guest image base")
+        try guestProcessMemory.initializeTLS(report: report)
+        let tebTLSVectorBytes = try guestProcessMemory.read(
+            at: X64ProcessMemory.tebBaseAddress + 0x58, count: 8
+        )
+        let tebTLSVector = tebTLSVectorBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(tebTLSVector == X64ProcessMemory.tlsVectorBaseAddress,
+                "Guest TEB did not point GS:[0x58] at the TLS vector")
+        let tlsVectorSlot = try guestProcessMemory.read(
+            at: X64ProcessMemory.tlsVectorBaseAddress, count: 8
+        )
+        let tlsBlockPointer = tlsVectorSlot.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(tlsBlockPointer == (guestProcessMemory.tlsBlock == nil ? 0 : X64ProcessMemory.tlsBaseAddress),
+                "Guest TLS vector did not contain the initialized TLS block pointer")
         let commandLineProcess = try X64ProcessMemory(
             url: url, report: report, commandLine: "--safe-mode", executableName: "scarlett.exe"
         )
