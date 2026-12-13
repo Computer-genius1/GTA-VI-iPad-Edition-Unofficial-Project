@@ -234,6 +234,15 @@ struct ContentView: View {
             }
             diagnosticRow("File alignment", value: "\(result.fileAlignment)")
             diagnosticRow("Sections", value: "\(result.sectionNames.count)")
+            if !result.dataDirectories.isEmpty {
+                Text("PE DATA DIRECTORIES")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.cyan)
+                ForEach(result.dataDirectories) { directory in
+                    diagnosticRow(directory.name,
+                                  value: "\(directory.addressKind) \(String(format: "0x%08X", directory.address)) · \(directory.size) bytes")
+                }
+            }
             diagnosticRow("CLR/.NET header", value: result.hasCLRHeader ? "Present" : "Not present")
             diagnosticRow("Resource directory", value: result.hasResourceDirectory ? "Present" : "Not present")
             diagnosticRow("Base relocations", value: result.relocationSummary.directoryPresent ? "Present" : "Not present")
