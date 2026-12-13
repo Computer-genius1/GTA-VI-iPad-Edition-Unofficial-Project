@@ -112,6 +112,7 @@ struct PEInspectionReport: Sendable {
     let architecture: String
     let machine: String
     let subsystem: String
+    let dllCharacteristics: UInt16
     let imageBase: UInt64
     let entryPointRVA: UInt32
     let sizeOfImage: UInt32
@@ -150,6 +151,18 @@ struct PEInspectionReport: Sendable {
         return segments
     }
     var sparseMappedByteCount: UInt64 { imageMappingPlan.reduce(0) { $0 + $1.mappedSize } }
+
+    var dllCharacteristicFlags: [String] {
+        let flags: [(UInt16, String)] = [
+            (0x0020, "HIGH_ENTROPY_VA"), (0x0040, "DYNAMIC_BASE"),
+            (0x0080, "FORCE_INTEGRITY"), (0x0100, "NX_COMPAT"),
+            (0x0200, "NO_ISOLATION"), (0x0400, "NO_SEH"),
+            (0x0800, "NO_BIND"), (0x1000, "APPCONTAINER"),
+            (0x2000, "WDM_DRIVER"), (0x4000, "GUARD_CF"),
+            (0x8000, "TERMINAL_SERVER_AWARE")
+        ]
+        return flags.filter { dllCharacteristics & $0.0 != 0 }.map(\.1)
+    }
 
     var importedModules: [String] { importLibraries.map(\.module) }
     var importedSymbolCount: Int { importLibraries.reduce(0) { $0 + $1.symbols.count } }
@@ -215,13 +228,15 @@ struct PEInspectionReport: Sendable {
     var manifestJSON: String {
         let payload: [String: Any] = [
             "format": "Victoria PE Import Inventory",
-            "schemaVersion": 7,
+            "schemaVersion": 8,
             "fileName": fileName,
             "fileSize": fileSize,
             "sha256": sha256,
             "architecture": architecture,
             "machine": machine,
             "subsystem": subsystem,
+            "dllCharacteristics": String(format: "0x%04X", dllCharacteristics),
+            "dllCharacteristicFlags": dllCharacteristicFlags,
             "imageLayout": [
                 "imageBase": String(format: "0x%016llX", imageBase),
                 "entryPointRVA": String(format: "0x%08X", entryPointRVA),
@@ -698,6 +713,7 @@ enum PEInspector {
         let fileAlignment = try readUInt32(data, at: optional + 36)
         let sizeOfImage = try readUInt32(data, at: optional + 56)
         let subsystemValue = try readUInt16(data, at: optional + 68)
+        let dllCharacteristics = try readUInt16(data, at: optional + 70)
         let sizeOfHeaders = Int(try readUInt32(data, at: optional + 60))
         let directoryCount = Int(try readUInt32(data, at: optional + 108))
         let directoryNames = [
@@ -1142,6 +1158,7 @@ enum PEInspector {
             architecture: machineNames[machineValue] ?? "Unknown",
             machine: String(format: "0x%04x", machineValue),
             subsystem: subsystemNames[subsystemValue] ?? "Unknown (\(subsystemValue))",
+            dllCharacteristics: dllCharacteristics,
             imageBase: imageBase,
             entryPointRVA: entryPointRVA,
             sizeOfImage: sizeOfImage,
