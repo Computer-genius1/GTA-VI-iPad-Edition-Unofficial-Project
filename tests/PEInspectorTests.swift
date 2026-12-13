@@ -122,6 +122,22 @@ enum PEInspectorTests {
         let interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report, memory: entryPointMemory)
         require(interpretedEntryPoint.stoppedByReturn && interpretedEntryPoint[.rax] == 0x1122334455667788,
                 "PE-backed entry-point code could not read data through the sparse guest address space")
+
+        // MOV [RIP+disp32], RAX writes through the same guest-memory bridge.
+        let storeValue: UInt64 = 0x8877665544332211
+        let storeProgram: [UInt8] = [
+            0x48,0xB8,0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,
+            0x48,0x89,0x05,0xDF,0,0,0,0xC3
+        ]
+        let storeMemory = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
+        let storeResult = try X64Sandbox.execute(
+            storeProgram,
+            memory: storeMemory,
+            programBaseAddress: report.imageBase + 0x1000
+        )
+        let storedValue = try storeResult.memory?.readUInt64(at: report.imageBase + 0x10F0)
+        require(storedValue == storeValue,
+                "x86-64 interpreter did not write through the sparse PE guest address space")
         let automaticGuestMemoryRun = try PEEntryPointExecutionProbe.run(url: url, report: report)
         require(automaticGuestMemoryRun.stoppedByReturn &&
                 automaticGuestMemoryRun[.rax] == 0x1122334455667788,
