@@ -75,7 +75,7 @@ enum X64SandboxTests {
         require(guestStackPushPop[.rax] == 42 && guestStackPushPop[.rsp] == guestStackTop,
                 "Guest-memory PUSH/POP did not preserve register and stack state")
 
-        // A bounded one-MiB code window can branch across PE page boundaries.
+        // A bounded 16 MiB code window can branch across PE page boundaries.
         var crossPageCall = Array(repeating: UInt8(0x90), count: 5_000)
         let crossPageTarget = 4_500
         let crossPageDisplacement = Int32(crossPageTarget - 5)
