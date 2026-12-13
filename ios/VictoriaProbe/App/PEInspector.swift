@@ -1377,6 +1377,7 @@ enum PEEntryPointExecutionProbeError: LocalizedError {
     case tlsCallbackFailed(index: Int, address: UInt64, reason: String)
     case tlsCallbackDidNotReturn(index: Int, address: UInt64)
     case tlsCallbackStackMismatch(index: Int, address: UInt64, expected: UInt64, actual: UInt64)
+    case importBindingFailed(String)
     case entryPointFailed(String)
 
     var errorDescription: String? {
@@ -1391,6 +1392,8 @@ enum PEEntryPointExecutionProbeError: LocalizedError {
             return "TLS callback \(index + 1) at 0x\(String(address, radix: 16, uppercase: true)) did not return."
         case .tlsCallbackStackMismatch(let index, let address, let expected, let actual):
             return "TLS callback \(index + 1) at 0x\(String(address, radix: 16, uppercase: true)) corrupted RSP (expected 0x\(String(expected, radix: 16)), got 0x\(String(actual, radix: 16)))."
+        case .importBindingFailed(let reason):
+            return "PE import-binding stage failed: \(reason)"
         case .entryPointFailed(let reason):
             return "PE entry-point execution stopped: \(reason)"
         }
@@ -1472,9 +1475,13 @@ enum PEEntryPointExecutionProbe {
                 throw PEEntryPointExecutionProbeError.tlsInitializationFailed(error.localizedDescription)
             }
             var dispatcher = X64GuestImportDispatcher(environment: processMemory.guestEnvironment)
-            importBindingReport = try PEGuestImportBinder.bind(
-                libraries: report.importLibraries, image: &processMemory.image, dispatcher: &dispatcher
-            )
+            do {
+                importBindingReport = try PEGuestImportBinder.bind(
+                    libraries: report.importLibraries, image: &processMemory.image, dispatcher: &dispatcher
+                )
+            } catch {
+                throw PEEntryPointExecutionProbeError.importBindingFailed(error.localizedDescription)
+            }
             guestDispatcherToConfigure = dispatcher
             codeWindowProvider = { targetAddress, memory in
                 guard var guestProcessMemory = memory as? X64ProcessMemory else {
