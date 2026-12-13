@@ -261,6 +261,7 @@ struct ContentView: View {
             if result.relocationSummary.directoryPresent {
                 diagnosticRow("Relocation blocks", value: "\(result.relocationSummary.blockCount)")
                 diagnosticRow("Relocation entries", value: "\(result.relocationSummary.entryCount)")
+                diagnosticRow("Validated targets", value: "\(result.relocationSummary.validatedTargetCount)")
                 ForEach(result.relocationSummary.typeCounts.keys.sorted(), id: \.self) { type in
                     diagnosticRow("Reloc \(type)", value: "\(result.relocationSummary.typeCounts[type] ?? 0)")
                 }
