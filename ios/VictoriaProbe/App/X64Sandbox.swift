@@ -61,7 +61,7 @@ struct X64Sandbox {
 
     /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
     /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register and NOP.
-    /// MOV supports 32-bit and 64-bit register operands, 8-bit MOV register/memory transfers, MOVZX/MOVSX from mapped byte/word memory, MOVSXD sign extension, plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
+    /// MOV supports 32-bit and 64-bit register operands, 8/16-bit MOV register/memory transfers, MOVZX/MOVSX from mapped byte/word memory, MOVSXD sign extension, plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
     /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil, programBaseAddress: UInt64 = 0x4_0000) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
@@ -82,6 +82,12 @@ struct X64Sandbox {
         while ip < bytes.count {
             guard executed < maximumInstructions else { throw SandboxError.instructionLimit }
             let start = ip
+            var operand16 = false
+            if bytes[ip] == 0x66 {
+                operand16 = true
+                ip += 1
+                guard ip < bytes.count else { throw SandboxError.truncatedInstruction }
+            }
             var rex: UInt8 = 0
             if bytes[ip] >= 0x40 && bytes[ip] <= 0x4F {
                 rex = bytes[ip]
@@ -263,21 +269,34 @@ struct X64Sandbox {
                 let mode = modRM >> 6
                 let rmLow = Int(modRM & 7)
                 let destination = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
-                let rawImmediate = try readUInt32(bytes, at: &ip)
-                if mode == 0b11 {
-                    registers[destination] = (rex & 0x08) != 0
-                        ? UInt64(bitPattern: Int64(Int32(bitPattern: rawImmediate)))
-                        : UInt64(rawImmediate)
-                } else {
-                    guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
-                    let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
-                                                       rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress)
-                    if (rex & 0x08) != 0 {
-                        try mapped.writeUInt64(UInt64(bitPattern: Int64(Int32(bitPattern: rawImmediate))), at: address)
+                if operand16 && (rex & 0x08) == 0 {
+                    let rawImmediate = try readUInt16(bytes, at: &ip)
+                    if mode == 0b11 {
+                        registers[destination] = (registers[destination] & ~UInt64(0xFFFF)) | UInt64(rawImmediate)
                     } else {
-                        try mapped.writeUInt32(rawImmediate, at: address)
+                        guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                        let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                           rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress)
+                        try mapped.writeUInt16(rawImmediate, at: address)
+                        memoryState = mapped
                     }
-                    memoryState = mapped
+                } else {
+                    let rawImmediate = try readUInt32(bytes, at: &ip)
+                    if mode == 0b11 {
+                        registers[destination] = (rex & 0x08) != 0
+                            ? UInt64(bitPattern: Int64(Int32(bitPattern: rawImmediate)))
+                            : UInt64(rawImmediate)
+                    } else {
+                        guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                        let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                           rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress)
+                        if (rex & 0x08) != 0 {
+                            try mapped.writeUInt64(UInt64(bitPattern: Int64(Int32(bitPattern: rawImmediate))), at: address)
+                        } else {
+                            try mapped.writeUInt32(rawImmediate, at: address)
+                        }
+                        memoryState = mapped
+                    }
                 }
                 executed += 1
                 continue
@@ -386,12 +405,16 @@ struct X64Sandbox {
                 if opcode == 0x89 {
                     if (rex & 0x08) != 0 {
                         try mapped.writeUInt64(registers[reg], at: address)
+                    } else if operand16 {
+                        try mapped.writeUInt16(UInt16(truncatingIfNeeded: registers[reg]), at: address)
                     } else {
                         try mapped.writeUInt32(UInt32(truncatingIfNeeded: registers[reg]), at: address)
                     }
                 } else {
                     if (rex & 0x08) != 0 {
                         registers[reg] = try mapped.readUInt64(at: address)
+                    } else if operand16 {
+                        registers[reg] = (registers[reg] & ~UInt64(0xFFFF)) | UInt64(try mapped.readUInt16(at: address))
                     } else {
                         registers[reg] = UInt64(try mapped.readUInt32(at: address))
                     }
@@ -406,9 +429,13 @@ struct X64Sandbox {
 
             switch opcode {
             case 0x89:
-                registers[rm] = (rex & 0x08) != 0 ? right : UInt64(UInt32(truncatingIfNeeded: right))
+                if (rex & 0x08) != 0 { registers[rm] = right }
+                else if operand16 { registers[rm] = (left & ~UInt64(0xFFFF)) | (right & 0xFFFF) }
+                else { registers[rm] = UInt64(UInt32(truncatingIfNeeded: right)) }
             case 0x8B:
-                registers[reg] = (rex & 0x08) != 0 ? left : UInt64(UInt32(truncatingIfNeeded: left))
+                if (rex & 0x08) != 0 { registers[reg] = left }
+                else if operand16 { registers[reg] = (right & ~UInt64(0xFFFF)) | (left & 0xFFFF) }
+                else { registers[reg] = UInt64(UInt32(truncatingIfNeeded: left)) }
             default:
                 let operation: UInt8
                 let lhs: UInt64
@@ -713,6 +740,10 @@ struct X64VirtualMemory {
     func readUInt16(at address: UInt64) throws -> UInt16 {
         let bytes = try read(at: address, count: 2)
         return UInt16(bytes[0]) | (UInt16(bytes[1]) << 8)
+    }
+
+    mutating func writeUInt16(_ value: UInt16, at address: UInt64) throws {
+        try write([UInt8(truncatingIfNeeded: value), UInt8(truncatingIfNeeded: value >> 8)], at: address)
     }
 
     func readUInt32(at address: UInt64) throws -> UInt32 {
