@@ -78,7 +78,7 @@ struct X64Sandbox {
     /// Memory operations use a caller-supplied bounded region with base/SIB,
     /// displacement, and RIP-relative addressing. Unsupported encodings fail closed.
     /// This is not a PE loader, JIT, ABI, operating-system, or Xbox runtime.
-    static func execute(_ bytes: [UInt8], memory: (any X64MemoryAccess)? = nil, programBaseAddress: UInt64 = 0x4_0000, entryOffset: Int = 0) throws -> Result {
+    static func execute(_ bytes: [UInt8], memory: (any X64MemoryAccess)? = nil, programBaseAddress: UInt64 = 0x4_0000, entryOffset: Int = 0, initialStackPointer: UInt64? = nil) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
         guard bytes.count <= maximumProgramBytes else { throw SandboxError.programTooLarge }
         guard entryOffset >= 0 && entryOffset < bytes.count else { throw SandboxError.invalidEntryOffset }
@@ -90,9 +90,45 @@ struct X64Sandbox {
         var executed = 0
         var flags = Flags()
         var memoryState = memory
+        let usesGuestStack = initialStackPointer != nil
+        if let initialStackPointer {
+            guard memoryState != nil else { throw SandboxError.memoryNotMapped }
+            registers[Register.rsp.rawValue] = initialStackPointer
+        }
 
         func updateStackPointer() {
             registers[Register.rsp.rawValue] = UInt64(maximumStackEntries - stack.count) * 8
+        }
+
+        func pushStackValue(_ value: UInt64) throws {
+            if usesGuestStack {
+                guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                let (next, underflow) = registers[Register.rsp.rawValue].subtractingReportingOverflow(8)
+                guard !underflow else { throw SandboxError.stackOverflow }
+                try mapped.writeUInt64(value, at: next)
+                memoryState = mapped
+                registers[Register.rsp.rawValue] = next
+            } else {
+                guard stack.count < Self.maximumStackEntries else { throw SandboxError.stackOverflow }
+                stack.append(value)
+                updateStackPointer()
+            }
+        }
+
+        func popStackValue() throws -> UInt64 {
+            if usesGuestStack {
+                guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                let current = registers[Register.rsp.rawValue]
+                let value = try mapped.readUInt64(at: current)
+                let (next, overflow) = current.addingReportingOverflow(8)
+                guard !overflow else { throw SandboxError.stackUnderflow }
+                registers[Register.rsp.rawValue] = next
+                memoryState = mapped
+                return value
+            }
+            guard let value = stack.popLast() else { throw SandboxError.stackUnderflow }
+            updateStackPointer()
+            return value
         }
 
         while ip < bytes.count {
@@ -128,6 +164,10 @@ struct X64Sandbox {
             if opcode == 0xC3 && rex == 0 {
                 executed += 1
                 if let returnAddress = callStack.popLast() {
+                    if usesGuestStack {
+                        let storedReturn = try popStackValue()
+                        guard storedReturn == UInt64(returnAddress) else { throw SandboxError.invalidBranchTarget }
+                    }
                     ip = returnAddress
                     continue
                 }
@@ -144,6 +184,7 @@ struct X64Sandbox {
                 guard target64 >= 0 && target64 < Int64(bytes.count) else {
                     throw SandboxError.invalidBranchTarget
                 }
+                if usesGuestStack { try pushStackValue(UInt64(ip)) }
                 callStack.append(ip)
                 ip = Int(target64)
                 executed += 1
@@ -175,7 +216,6 @@ struct X64Sandbox {
 
             // PUSH sign-extended immediate (imm8 or imm32).
             if (opcode == 0x6A || opcode == 0x68) && rex == 0 {
-                guard stack.count < maximumStackEntries else { throw SandboxError.stackOverflow }
                 let value: UInt64
                 if opcode == 0x6A {
                     value = UInt64(bitPattern: Int64(Int8(bitPattern: try readByte(bytes, at: &ip))))
@@ -183,8 +223,7 @@ struct X64Sandbox {
                     let raw = try readUInt32(bytes, at: &ip)
                     value = UInt64(bitPattern: Int64(Int32(bitPattern: raw)))
                 }
-                stack.append(value)
-                updateStackPointer()
+                try pushStackValue(value)
                 executed += 1
                 continue
             }
@@ -193,13 +232,10 @@ struct X64Sandbox {
             if opcode >= 0x50 && opcode <= 0x5F && (rex == 0 || (rex & 0xF0) == 0x40) {
                 let index = Int(opcode & 0x07) + ((rex & 0x01) == 0 ? 0 : 8)
                 if opcode <= 0x57 {
-                    guard stack.count < maximumStackEntries else { throw SandboxError.stackOverflow }
-                    stack.append(registers[index])
+                    try pushStackValue(registers[index])
                 } else {
-                    guard let value = stack.popLast() else { throw SandboxError.stackUnderflow }
-                    registers[index] = value
+                    registers[index] = try popStackValue()
                 }
-                updateStackPointer()
                 executed += 1
                 continue
             }
@@ -477,9 +513,7 @@ struct X64Sandbox {
                     }
 
                     if operation == 6 {
-                        guard stack.count < maximumStackEntries else { throw SandboxError.stackOverflow }
-                        stack.append(operand)
-                        updateStackPointer()
+                        try pushStackValue(operand)
                     } else {
                         let (targetOffset, underflow) = operand.subtractingReportingOverflow(programBaseAddress)
                         guard !underflow, targetOffset < UInt64(bytes.count) else {
@@ -489,6 +523,7 @@ struct X64Sandbox {
                             guard callStack.count < maximumCallDepth else {
                                 throw SandboxError.callStackOverflow
                             }
+                            if usesGuestStack { try pushStackValue(UInt64(ip)) }
                             callStack.append(ip)
                         }
                         ip = Int(targetOffset)
