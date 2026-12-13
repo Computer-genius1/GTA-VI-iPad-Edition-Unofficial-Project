@@ -559,6 +559,125 @@ enum PEEntryPointFetch {
     }
 }
 
+struct PEGuestRelocationReport: Sendable {
+    let blockCount: Int
+    let entryCount: Int
+    let dir64Applied: Int
+    let absolutePaddingEntries: Int
+}
+
+/// Applies validated PE32+ DIR64 relocations to the guest-only patch overlay.
+/// The source executable remains unchanged; unsupported relocation types fail closed.
+enum PEGuestRelocationLoader {
+    static let maximumDirectoryBytes = 1_048_576
+    static let maximumBlocks = 65_536
+    static let maximumEntries = 1_000_000
+
+    static func apply(report: PEInspectionReport, to memory: inout PEGuestAddressSpace) throws -> PEGuestRelocationReport {
+        guard let directory = report.dataDirectories.first(where: { $0.index == 5 }),
+              directory.address != 0, directory.size != 0 else {
+            return PEGuestRelocationReport(blockCount: 0, entryCount: 0, dir64Applied: 0, absolutePaddingEntries: 0)
+        }
+        guard directory.addressKind == "RVA", directory.size >= 8,
+              directory.size <= maximumDirectoryBytes else {
+            throw PERelocationApplyError.invalidDirectory
+        }
+
+        let delta: Int64
+        if memory.imageBase >= report.imageBase {
+            let difference = memory.imageBase - report.imageBase
+            guard difference <= UInt64(Int64.max) else { throw PERelocationApplyError.relocationOverflow }
+            delta = Int64(difference)
+        } else {
+            let difference = report.imageBase - memory.imageBase
+            guard difference <= UInt64(Int64.max) else { throw PERelocationApplyError.relocationOverflow }
+            delta = -Int64(difference)
+        }
+
+        let (directoryAddress, addressOverflow) = memory.imageBase.addingReportingOverflow(UInt64(directory.address))
+        guard !addressOverflow else { throw PERelocationApplyError.invalidDirectory }
+        let bytes = try memory.read(at: directoryAddress, count: Int(directory.size))
+        var consumed = 0
+        var blocks = 0
+        var entries = 0
+        var applied = 0
+        var absolute = 0
+        var seenTargets = Set<UInt32>()
+        var patches: [(UInt32, UInt64)] = []
+
+        func u16(_ offset: Int) throws -> UInt16 {
+            guard offset >= 0, offset <= bytes.count - 2 else { throw PERelocationApplyError.invalidDirectory }
+            return UInt16(bytes[offset]) | (UInt16(bytes[offset + 1]) << 8)
+        }
+        func u32(_ offset: Int) throws -> UInt32 {
+            guard offset >= 0, offset <= bytes.count - 4 else { throw PERelocationApplyError.invalidDirectory }
+            return UInt32(bytes[offset]) | (UInt32(bytes[offset + 1]) << 8) |
+                (UInt32(bytes[offset + 2]) << 16) | (UInt32(bytes[offset + 3]) << 24)
+        }
+
+        while consumed < bytes.count {
+            guard bytes.count - consumed >= 8, blocks < maximumBlocks else {
+                throw PERelocationApplyError.invalidBlock
+            }
+            let pageRVA = try u32(consumed)
+            let blockSize = try u32(consumed + 4)
+            guard pageRVA & 0xFFF == 0, blockSize >= 8, blockSize % 2 == 0,
+                  UInt64(blockSize) <= UInt64(bytes.count - consumed) else {
+                throw PERelocationApplyError.invalidBlock
+            }
+            let blockEntries = Int((blockSize - 8) / 2)
+            guard entries <= maximumEntries - blockEntries else {
+                throw PERelocationApplyError.entryLimitExceeded
+            }
+            for index in 0..<blockEntries {
+                let item = try u16(consumed + 8 + index * 2)
+                let type = item >> 12
+                entries += 1
+                if type == 0 {
+                    absolute += 1
+                    continue
+                }
+                guard type == 10 else { throw PERelocationApplyError.unsupportedRelocationType(type) }
+                let (targetRVA, overflow) = pageRVA.addingReportingOverflow(UInt32(item & 0x0FFF))
+                guard !overflow, UInt64(targetRVA) + 8 <= UInt64(report.sizeOfImage),
+                      seenTargets.insert(targetRVA).inserted else {
+                    throw PERelocationApplyError.invalidTarget
+                }
+                let (targetAddress, targetAddressOverflow) = memory.imageBase.addingReportingOverflow(UInt64(targetRVA))
+                guard !targetAddressOverflow else { throw PERelocationApplyError.invalidTarget }
+                let original = try memory.read(at: targetAddress, count: 8).enumerated().reduce(UInt64.zero) {
+                    $0 | (UInt64($1.element) << ($1.offset * 8))
+                }
+                let relocated: UInt64
+                if delta >= 0 {
+                    let (value, overflow) = original.addingReportingOverflow(UInt64(delta))
+                    guard !overflow else { throw PERelocationApplyError.relocationOverflow }
+                    relocated = value
+                } else {
+                    let (value, overflow) = original.subtractingReportingOverflow(delta.magnitude)
+                    guard !overflow else { throw PERelocationApplyError.relocationOverflow }
+                    relocated = value
+                }
+                patches.append((targetRVA, relocated))
+                applied += 1
+            }
+            blocks += 1
+            consumed += Int(blockSize)
+        }
+
+        for (targetRVA, value) in patches {
+            let (targetAddress, overflow) = memory.imageBase.addingReportingOverflow(UInt64(targetRVA))
+            guard !overflow else { throw PERelocationApplyError.invalidTarget }
+            let patch = Data((0..<8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) })
+            try memory.loaderWrite(patch, at: targetAddress)
+        }
+        return PEGuestRelocationReport(
+            blockCount: blocks, entryCount: entries,
+            dir64Applied: applied, absolutePaddingEntries: absolute
+        )
+    }
+}
+
 /// Minimal guest process memory composed of a sparse PE image and a bounded synthetic stack.
 /// Stack addresses follow the interpreter's current synthetic RSP convention; all other
 /// addresses are resolved against the PE image. Cross-region accesses fail closed.
@@ -773,9 +892,9 @@ struct PEGuestAddressSpace: Sendable, X64MemoryAccess {
     var overlay: PEImagePatchOverlay
     var pageCache: PEImagePageCache
 
-    init(url: URL, report: PEInspectionReport, maximumCachedPages: Int = 64, maximumPatchBytes: Int = 1_048_576) {
+    init(url: URL, report: PEInspectionReport, guestImageBase: UInt64? = nil, maximumCachedPages: Int = 64, maximumPatchBytes: Int = 1_048_576) {
         let view = PEImageReadOnlyView(url: url, report: report)
-        imageBase = report.imageBase
+        imageBase = guestImageBase ?? report.imageBase
         base = view
         overlay = PEImagePatchOverlay(base: view, maximumPatchBytes: maximumPatchBytes)
         pageCache = PEImagePageCache(base: view, maximumCachedPages: maximumCachedPages)
