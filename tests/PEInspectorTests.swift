@@ -58,6 +58,21 @@ enum PEInspectorTests {
         put16(0xA010, at: 0x208)
         put16(0x0000, at: 0x20A)
 
+        // Import directory with one named function and one ordinal import.
+        put32(0x1040, at: optional + 120)
+        put32(40, at: optional + 124)
+        put32(0x10A0, at: 0x240) // OriginalFirstThunk
+        put32(0, at: 0x244) // TimeDateStamp
+        put32(0, at: 0x248) // ForwarderChain
+        put32(0x1080, at: 0x24C) // Name RVA
+        put32(0x10C0, at: 0x250) // FirstThunk
+        Array("test.dll\\0".utf8).enumerated().forEach { bytes[0x280 + $0.offset] = $0.element }
+        put64(0x10E0, at: 0x2A0)
+        put64(0x8000_0000_0000_0007, at: 0x2A8)
+        put64(0, at: 0x2B0)
+        put16(0, at: 0x2E0) // Hint
+        Array("TestFunction\\0".utf8).enumerated().forEach { bytes[0x2E2 + $0.offset] = $0.element }
+
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("exe")
@@ -193,6 +208,11 @@ enum PEInspectorTests {
                 "Overflowing relocation partially mutated the synthetic image")
         require(report.sectionDetails.first?.permissions == "RWX",
                 "PE section permission decoding failed")
+        require(report.importLibraries.count == 1 && report.importedSymbolCount == 2,
+                "PE import descriptor/symbol parsing failed")
+        require(report.importLibraries.first?.module == "test.dll" &&
+                report.importLibraries.first?.symbols == ["TestFunction", "Ordinal 7"],
+                "Named and ordinal import decoding failed")
         require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
         require(report.relocationSummary.blockCount == 1, "Relocation block count was incorrect")
         require(report.relocationSummary.entryCount == 2, "Relocation entry count was incorrect")
