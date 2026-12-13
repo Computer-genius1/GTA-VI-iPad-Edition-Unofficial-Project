@@ -133,7 +133,6 @@ enum PEInspectorTests {
         try Data(bytes).write(to: url)
 
         let report = try PEInspector.inspect(url: url)
-        print("PE TEST PHASE: initial inspection")
 
         require(report.importLibraries.count == 1 &&
                 report.importLibraries[0].module == "api-ms-win-core-sysinfo-l1-1-0.dll" &&
@@ -181,7 +180,6 @@ enum PEInspectorTests {
             base: PEImageReadOnlyView(url: largeWindowURL, report: largeWindowReport),
             maximumCachedPages: largeCodeWindow.cachedPageCount
         )
-        print("PE TEST PHASE: before large executable cache fetch")
         let largeExecutableWindow = try largeExecutableCache.readExecutable(
             rva: largeCodeWindow.startRVA,
             count: largeCodeWindow.byteCount
@@ -208,7 +206,6 @@ enum PEInspectorTests {
         ]
         var importBindingImage = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
         var importDispatcher = X64GuestImportDispatcher()
-        print("PE TEST PHASE: before manual import binding")
         let importBinding = try PEGuestImportBinder.bind(
             libraries: bootstrapLibraries,
             image: &importBindingImage,
@@ -330,7 +327,6 @@ enum PEInspectorTests {
         )
         require(unresolvedInstall.boundCount == 0 && unresolvedInstall.unresolvedCount == 1,
                 "Unknown guest imports must remain unresolved rather than receive guessed stubs")
-        print("PE TEST PHASE: before first entry-point probe")
         let interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report)
         require(interpretedEntryPoint.stoppedByReturn &&
                 interpretedEntryPoint[.rax] == PEGuestBootstrapEnvironment.testEnvironment.fileTime,
@@ -372,7 +368,6 @@ enum PEInspectorTests {
                 "Guest relocation loader accounting was incorrect")
         require(relocatedPointer == 0x1122334455767788,
                 "Guest relocation loader did not apply the DIR64 image-base delta in its overlay")
-        print("PE TEST PHASE: before rebased entry-point probe")
         let rebasedEntryPointRun = try PEEntryPointExecutionProbe.run(
             url: url, report: report, guestImageBase: rebasedImageBase
         )
@@ -533,7 +528,6 @@ enum PEInspectorTests {
                 "Guest TLS index slot was not written through the guest image overlay")
         require(guestProcessMemory.tlsCallbackAddresses == [report.imageBase + 0x1030],
                 "Guest TLS callback addresses were not retained as rebased guest pointers")
-        print("PE TEST PHASE: before TLS callback entry-point probe")
         let tlsBootResult = try PEEntryPointExecutionProbe.run(url: url, report: report)
         guard let tlsBootMemory = tlsBootResult.memory as? X64ProcessMemory else {
             fatalError("TLS entry-point probe did not return guest process memory")
@@ -641,7 +635,6 @@ enum PEInspectorTests {
                 "Guest process memory accepted a stack read outside its bounded stack")
 
         var executablePages = PEImagePageCache(base: sparseView, maximumCachedPages: 2)
-        print("PE TEST PHASE: before standalone page-cache tests")
         let entryPageBytes = try executablePages.readExecutable(rva: 0x1000, count: 16)
         require(Array(entryPageBytes) == Array(bytes[0x200..<0x210]),
                 "Executable page cache did not fetch the correct file-backed bytes")
