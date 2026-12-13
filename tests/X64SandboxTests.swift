@@ -343,6 +343,42 @@ enum X64SandboxTests {
             return false
         }
 
+        // 64-bit ADD and 32-bit SUB operate on mapped memory with bounded writeback.
+        var arithmeticMemory64 = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
+        try! arithmeticMemory64.writeUInt64(5, at: 0x12000)
+        let addMemory64 = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0xB8,7,0,0,0,0,0,0,0,
+            0x48,0x01,0x03, // ADD [RBX], RAX
+            0xC3
+        ], memory: arithmeticMemory64)
+        require(try! addMemory64.memory!.readUInt64(at: 0x12000) == 12,
+                "64-bit ADD memory writeback failed")
+
+        var arithmeticMemory32 = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
+        try! arithmeticMemory32.writeUInt32(10, at: 0x12000)
+        let subMemory32 = try! X64Sandbox.execute([
+            0xBB,0x00,0x20,0x01,0, // MOV EBX, 0x12000
+            0xB8,3,0,0,0,           // MOV EAX, 3
+            0x29,0x03,              // SUB [RBX], EAX
+            0xC3
+        ], memory: arithmeticMemory32)
+        require(try! subMemory32.memory!.readUInt32(at: 0x12000) == 7,
+                "32-bit SUB memory writeback failed")
+
+        // CMP and TEST memory operands update flags without modifying the region.
+        var compareMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! compareMemory.writeUInt32(9, at: 0x12000)
+        let compareMemoryResult = try! X64Sandbox.execute([
+            0xBB,0x00,0x20,0x01,0,
+            0xB8,9,0,0,0,
+            0x39,0x03, // CMP [RBX], EAX
+            0xC3
+        ], memory: compareMemory)
+        require(compareMemoryResult.zeroFlag &&
+                (try! compareMemoryResult.memory!.readUInt32(at: 0x12000)) == 9,
+                "CMP memory form changed data or failed to set ZF")
+
         // SIB: [RBX + RSI*4 + 8], with an 8-bit displacement.
         let sibProgram: [UInt8] = [
             0x48,0xB8,0xEF,0xBE,0xAD,0xDE,0,0,0,0,
