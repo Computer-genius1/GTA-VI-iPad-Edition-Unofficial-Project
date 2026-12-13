@@ -1,6 +1,23 @@
 import CryptoKit
 import Foundation
 
+struct PESectionInfo: Sendable, Identifiable {
+    let name: String
+    let virtualAddress: UInt32
+    let virtualSize: UInt32
+    let rawOffset: UInt32
+    let rawSize: UInt32
+    let characteristics: UInt32
+
+    var id: String { "\(name.lowercased())!\(virtualAddress)" }
+    var isReadable: Bool { (characteristics & 0x4000_0000) != 0 }
+    var isWritable: Bool { (characteristics & 0x8000_0000) != 0 }
+    var isExecutable: Bool { (characteristics & 0x2000_0000) != 0 }
+    var permissions: String {
+        "\(isReadable ? "R" : "-")\(isWritable ? "W" : "-")\(isExecutable ? "X" : "-")"
+    }
+}
+
 struct PEImportGroup: Sendable, Identifiable {
     let name: String
     let modules: [String]
@@ -60,7 +77,13 @@ struct PEInspectionReport: Sendable {
     let architecture: String
     let machine: String
     let subsystem: String
+    let imageBase: UInt64
+    let entryPointRVA: UInt32
+    let sizeOfImage: UInt32
+    let sectionAlignment: UInt32
+    let fileAlignment: UInt32
     let sectionNames: [String]
+    let sectionDetails: [PESectionInfo]
     let importLibraries: [PEImportLibrary]
     let hasCLRHeader: Bool
 
@@ -135,6 +158,24 @@ struct PEInspectionReport: Sendable {
             "architecture": architecture,
             "machine": machine,
             "subsystem": subsystem,
+            "imageLayout": [
+                "imageBase": String(format: "0x%016llX", imageBase),
+                "entryPointRVA": String(format: "0x%08X", entryPointRVA),
+                "sizeOfImage": sizeOfImage,
+                "sectionAlignment": sectionAlignment,
+                "fileAlignment": fileAlignment
+            ] as [String: Any],
+            "sections": sectionDetails.map { section in
+                [
+                    "name": section.name,
+                    "virtualAddress": String(format: "0x%08X", section.virtualAddress),
+                    "virtualSize": section.virtualSize,
+                    "rawOffset": section.rawOffset,
+                    "rawSize": section.rawSize,
+                    "characteristics": String(format: "0x%08X", section.characteristics),
+                    "permissions": section.permissions
+                ] as [String: Any]
+            },
             "imports": importLibraries.map { library in
                 [
                     "module": library.module,
@@ -206,6 +247,11 @@ enum PEInspector {
             throw InspectionError.unsupportedPEFormat(magic)
         }
 
+        let entryPointRVA = try readUInt32(data, at: optional + 16)
+        let imageBase = try readUInt64(data, at: optional + 24)
+        let sectionAlignment = try readUInt32(data, at: optional + 32)
+        let fileAlignment = try readUInt32(data, at: optional + 36)
+        let sizeOfImage = try readUInt32(data, at: optional + 56)
         let subsystemValue = try readUInt16(data, at: optional + 68)
         let sizeOfHeaders = Int(try readUInt32(data, at: optional + 60))
         let directoryCount = Int(try readUInt32(data, at: optional + 108))
@@ -218,6 +264,7 @@ enum PEInspector {
 
         var sections: [Section] = []
         var sectionNames: [String] = []
+        var sectionDetails: [PESectionInfo] = []
         for index in 0..<sectionCount {
             let offset = sectionTable + index * 40
             let nameBytes = data[offset..<offset + 8].prefix { $0 != 0 }
@@ -226,14 +273,25 @@ enum PEInspector {
             let virtualAddress = try readUInt32(data, at: offset + 12)
             let rawSize = try readUInt32(data, at: offset + 16)
             let rawPointer = try readUInt32(data, at: offset + 20)
+            let characteristics = try readUInt32(data, at: offset + 36)
             sections.append(Section(
                 name: name,
                 virtualSize: virtualSize,
                 virtualAddress: virtualAddress,
                 rawSize: rawSize,
-                rawPointer: rawPointer
+                rawPointer: rawPointer,
+                characteristics: characteristics
             ))
-            sectionNames.append(name.isEmpty ? "(unnamed)" : name)
+            let displayName = name.isEmpty ? "(unnamed)" : name
+            sectionNames.append(displayName)
+            sectionDetails.append(PESectionInfo(
+                name: displayName,
+                virtualAddress: virtualAddress,
+                virtualSize: virtualSize,
+                rawOffset: rawPointer,
+                rawSize: rawSize,
+                characteristics: characteristics
+            ))
         }
 
         func fileOffset(for rva: UInt32, length: Int = 1) throws -> Int {
@@ -403,7 +461,13 @@ enum PEInspector {
             architecture: machineNames[machineValue] ?? "Unknown",
             machine: String(format: "0x%04x", machineValue),
             subsystem: subsystemNames[subsystemValue] ?? "Unknown (\(subsystemValue))",
+            imageBase: imageBase,
+            entryPointRVA: entryPointRVA,
+            sizeOfImage: sizeOfImage,
+            sectionAlignment: sectionAlignment,
+            fileAlignment: fileAlignment,
             sectionNames: sectionNames,
+            sectionDetails: sectionDetails,
             importLibraries: importLibraries,
             hasCLRHeader: clrPresent,
             hasResourceDirectory: resourcePresent,
@@ -446,6 +510,7 @@ enum PEInspector {
         let virtualAddress: UInt32
         let rawSize: UInt32
         let rawPointer: UInt32
+        let characteristics: UInt32
     }
 
     private enum InspectionError: LocalizedError {
