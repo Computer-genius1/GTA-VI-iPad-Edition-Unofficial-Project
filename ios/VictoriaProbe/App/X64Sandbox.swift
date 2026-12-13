@@ -265,6 +265,50 @@ struct X64Sandbox {
                 continue
             }
 
+            // Three-operand signed IMUL with imm8/imm32; supports register or mapped-memory sources.
+            if opcode == 0x69 || opcode == 0x6B {
+                let modRM = try readByte(bytes, at: &ip)
+                let mode = modRM >> 6
+                let destination = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
+                let rmLow = Int(modRM & 7)
+                let source: UInt64
+                if mode == 0b11 {
+                    let sourceRegister = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                    source = registers[sourceRegister]
+                } else {
+                    guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                    let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                       rmLow: rmLow, rex: rex, registers: registers,
+                                                       programBaseAddress: programBaseAddress)
+                    source = (rex & 0x08) != 0
+                        ? try mapped.readUInt64(at: address)
+                        : UInt64(try mapped.readUInt32(at: address))
+                }
+                let immediate: Int64
+                if opcode == 0x6B {
+                    immediate = Int64(Int8(bitPattern: try readByte(bytes, at: &ip)))
+                } else {
+                    immediate = Int64(Int32(bitPattern: try readUInt32(bytes, at: &ip)))
+                }
+                if (rex & 0x08) != 0 {
+                    let lhs = Int64(bitPattern: source)
+                    let (product, overflow) = lhs.multipliedReportingOverflow(by: immediate)
+                    registers[destination] = UInt64(bitPattern: product)
+                    flags.carry = overflow
+                    flags.overflow = overflow
+                } else {
+                    let lhs = Int64(Int32(bitPattern: UInt32(truncatingIfNeeded: source)))
+                    let product = lhs * immediate
+                    let truncated = Int32(truncatingIfNeeded: product)
+                    let overflow = product != Int64(truncated)
+                    registers[destination] = UInt64(UInt32(bitPattern: truncated))
+                    flags.carry = overflow
+                    flags.overflow = overflow
+                }
+                executed += 1
+                continue
+            }
+
             // Group-2 immediate/count-one shifts on register operands: SHL, SHR, SAR.
             if opcode == 0xC1 || opcode == 0xD1 {
                 let modRM = try readByte(bytes, at: &ip)
