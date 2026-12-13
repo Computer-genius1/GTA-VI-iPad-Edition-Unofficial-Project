@@ -118,6 +118,10 @@ enum PEInspectorTests {
         try Data(bytes).write(to: url)
 
         let report = try PEInspector.inspect(url: url)
+        let entryCodeWindow = try PEExecutableCodeWindow.make(report: report)
+        require(entryCodeWindow.startRVA == 0x1000 && entryCodeWindow.byteCount == 0x1000 &&
+                entryCodeWindow.entryOffset == 0x10 && entryCodeWindow.cachedPageCount == 1,
+                "PE entry-point code-window planner did not respect executable-section bounds")
 
         let bootstrapLibraries = [
             PEImportLibrary(module: "api-ms-win-core-sysinfo-l1-1-0.dll",
