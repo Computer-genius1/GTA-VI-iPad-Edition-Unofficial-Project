@@ -46,7 +46,7 @@ enum PEInspectorTests {
         for (index, byte) in Array(".reloc".utf8).enumerated() {
             bytes[section + index] = byte
         }
-        put32(0x200, at: section + 8)
+        put32(0x280, at: section + 8)
         put32(0x1000, at: section + 12)
         put32(0x200, at: section + 16)
         put32(0x200, at: section + 20)
@@ -79,9 +79,9 @@ enum PEInspectorTests {
                 "Header mapping segment was incorrect")
         require(mapping[1].name == ".reloc" && mapping[1].virtualAddress == 0x1000,
                 "Section mapping segment was incorrect")
-        require(mapping[1].fileBackedSize == 0x200 && mapping[1].zeroFillSize == 0,
+        require(mapping[1].fileBackedSize == 0x200 && mapping[1].zeroFillSize == 0x80,
                 "File-backed and zero-fill section sizes were incorrect")
-        require(mapping[1].mappedSize == 0x1000 && mapping[1].alignmentPadding == 0xE00,
+        require(mapping[1].mappedSize == 0x1000 && mapping[1].alignmentPadding == 0xD80,
                 "Section alignment padding was incorrect")
         require(report.sparseMappedByteCount == 0x1200 && report.sparseMappedByteCount < UInt64(report.sizeOfImage),
                 "Sparse mapping byte accounting was incorrect")
@@ -99,7 +99,7 @@ enum PEInspectorTests {
         require(!unknown.evidence.isEmpty, "Unreviewed imports must include an evidence note")
 
         let json = try JSONSerialization.jsonObject(with: Data(report.manifestJSON.utf8)) as? [String: Any]
-        require(json?["schemaVersion"] as? Int == 2, "PE manifest schema version was incorrect")
+        require(json?["schemaVersion"] as? Int == 3, "PE manifest schema version was incorrect")
         let layoutJSON = json?["imageLayout"] as? [String: Any]
         require(layoutJSON?["imageBase"] as? String == "0x0000000140000000",
                 "PE image layout was missing from JSON export")
