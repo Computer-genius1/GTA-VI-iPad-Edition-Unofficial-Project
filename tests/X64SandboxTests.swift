@@ -57,6 +57,13 @@ enum X64SandboxTests {
         require(bitTestImmediate.flags.carry,
                 "BT immediate form did not set CF from the selected bit")
 
+        let subtractWithBorrow = try! X64Sandbox.execute([
+            0xB8,8,0,0,0,0xB9,3,0,0,0,
+            0x48,0x0F,0xA3,0xC8,0x1B,0xC1,0xC3
+        ])
+        require(subtractWithBorrow[.rax] == 4,
+                "SBB did not subtract the incoming carry/borrow flag")
+
         let guestStackMemory = try! X64VirtualMemory(baseAddress: 0x7000, size: 256)
         let guestStackTop: UInt64 = 0x70F8
         let guestStackCall = try! X64Sandbox.execute([
