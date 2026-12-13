@@ -1311,6 +1311,9 @@ enum PEEntryPointExecutionProbe {
                           let updatedProcessMemory = callbackResult.memory as? X64ProcessMemory else {
                         throw X64Sandbox.SandboxError.missingReturn
                     }
+                    guard callbackResult.registers[X64Sandbox.Register.rsp.rawValue] == processMemory.initialStackPointer else {
+                        throw X64Sandbox.SandboxError.stackOverflow
+                    }
                     processMemory = updatedProcessMemory
                     totalTLSCallbackInstructions += callbackResult.instructionsExecuted
                     guard totalTLSCallbackInstructions <= 16_384 else {
