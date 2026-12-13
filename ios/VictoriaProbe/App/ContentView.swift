@@ -424,6 +424,8 @@ struct ContentView: View {
             if !result.importLibraries.isEmpty {
                 diagnosticRow("Imported symbols", value: "\(result.importedSymbolCount)")
                 diagnosticRow("IAT binding slots", value: "\(result.importBindingPlan.mappedSlotCount) / \(result.importBindingPlan.slotCount)")
+                diagnosticRow("Exact resolver matches", value: "\(result.importBindingPlan.resolvableStubCount)")
+                diagnosticRow("Imports without resolver", value: "\(result.importBindingPlan.unresolvedResolverCount)")
                 diagnosticRow("Imports marked implemented", value: "\(result.importBindingPlan.implementedAdapterCount)")
                 diagnosticRow("Imports not marked implemented", value: "\(result.importBindingPlan.unresolvedAdapterCount)")
                 if result.importBindingPlan.missingSlotCount > 0 {
