@@ -1153,14 +1153,26 @@ struct PEInspectorTestRunner {
             }
             print("Real import table: \(realImportBinding.boundCount) bound, \(realImportBinding.unresolvedCount) unresolved, \(realImportBinding.missingIATSlotCount) missing IAT slots.")
 
-            // This runs the real PE loader again, initializes guest TLS/TEB/PEB state,
-            // executes both image TLS callbacks with DLL_PROCESS_ATTACH, and enters the PE entry point.
-            let startup = try PEEntryPointExecutionProbe.run(
+            // Run the full loader once and retain each startup-stage result so a real
+            // executable failure can be attributed to relocation, TLS, imports, or entry execution.
+            let startupReport = try PEEntryPointExecutionProbe.runDetailed(
                 url: executableURL, report: report, guestImageBase: guestImageBase
             )
+            let startup = startupReport.execution
+            guard let startupRelocation = startupReport.relocation,
+                  startupRelocation.blockCount == report.relocationSummary.blockCount,
+                  startupRelocation.dir64Applied == report.relocationSummary.validatedTargetCount,
+                  startupReport.tlsCallbackCount == (report.tlsInfo?.callbackCount ?? 0),
+                  startupReport.importBinding?.missingIATSlotCount == 0 else {
+                fatalError("The real-image startup report did not preserve the validated relocation, TLS, and import stages")
+            }
+            print("Full startup relocation patches: \(startupRelocation.dir64Applied)")
+            print("Full startup TLS callbacks: \(startupReport.tlsCallbackCount), instructions: \(startupReport.tlsCallbackInstructions)")
+            print("Full startup imports: \(startupReport.importBinding?.boundCount ?? 0) bound, \(startupReport.importBinding?.unresolvedCount ?? 0) unresolved")
             print("Real-image entry-point probe returned: \(startup.stoppedByReturn)")
             print("Guest instructions executed: \(startup.instructionsExecuted)")
             print("Guest RAX: 0x\(String(startup[.rax], radix: 16, uppercase: true))")
+            print("Note: an entry-point return is not proof of game initialization or playable gameplay.")
 
             let after = try PEInspector.inspect(url: executableURL)
             guard after.sha256 == report.sha256 else {
