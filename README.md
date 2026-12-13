@@ -26,7 +26,8 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [x] Connect the executable-only PE page cache to a bounded x86-64 interpreter probe that starts at the PE entry-point offset; the probe reads one 4 KiB page and enforces a 256-instruction budget.
 - [x] Validate relocation targets against mapped image ranges and apply DIR64 fixups in a bounded guest-only overlay; the current synthetic tests exercise rebasing, relocated instruction fetch, and RIP-relative guest data reads.
 - [x] Inventory PE data directories, AMD64 exception/unwind metadata, TLS template/index/callback metadata, load-configuration security/CFG pointers, DLL characteristics, and IAT slot RVAs.
-- [x] Add an ordered import-to-IAT binding plan that preserves each symbol's evidence status; no host API adapters are registered.
+- [x] Add an ordered import-to-IAT binding plan that preserves each symbol's evidence status.
+- [x] Add four deterministic guest bootstrap adapters for `GetSystemTimeAsFileTime`, `GetCurrentThreadId`, `GetCurrentProcessId`, and `QueryPerformanceCounter`, with synthetic-memory tests; the dispatcher is not yet connected to IAT thunks or interpreter indirect calls.
 - [x] Add bounded indirect CALL/JMP/PUSH support for synthetic code; external function pointers remain rejected.
 - [ ] Prove a viable x86-64 execution strategy for real workloads under iPadOS.
 - [ ] Research Xbox runtime, graphics, memory, storage and audio interfaces.
@@ -40,7 +41,7 @@ The stages below track engineering work, not a prediction that the supplied game
 
 1. **PE instruction fetch and interpreter bridge — prototype complete.** A single executable page can be fetched and interpreted with a 256-instruction ceiling.
 2. **PE image loading — partial.** Header/section validation, sparse file-backed reads, zero-fill, guest virtual addresses, bounded overlays, and synthetic DIR64 rebasing exist. A complete loader still needs broader mapping semantics and production-scale validation against the supplied executable.
-3. **Windows/Xbox import dispatch — inventory only.** The 68-module / 587-symbol import map and IAT slot plan exist. No Windows or Xbox host API adapters are registered yet.
+3. **Windows/Xbox import dispatch — early prototype.** The 68-module / 587-symbol import map and IAT slot plan exist. Four deterministic guest-side bootstrap adapters have isolated tests, but they are not yet wired to IAT slots or the interpreter's indirect-call path. No Xbox service adapters exist.
 4. **Guest process environment — partial.** The interpreter can use a bounded guest stack and sparse guest image memory. TLS, exception/unwind execution, security-cookie initialization, ABI details, and process services are not implemented.
 5. **x86-64 CPU coverage — partial.** The interpreter supports a deliberately limited instruction subset. The supplied executable's full instruction stream has not been validated against it.
 6. **Xbox system services — not started.** Xbox memory allocation/mapping, threading, synchronization, storage, and platform service adapters remain to be researched and implemented.
@@ -50,7 +51,7 @@ The stages below track engineering work, not a prediction that the supplied game
 
 ### Latest verified engineering checkpoint
 
-The synthetic PE tests now exercise the complete small path: validate a PE image, create a sparse guest address space at a different image base, apply a DIR64 relocation into the guest-only overlay, fetch the relocated entry-point page, and interpret a RIP-relative read from relocated guest data. A source-file comparison verifies that relocation does not modify the original executable. The latest iOS workflow has passed its interpreter and PE-inspector test step; the Simulator build and unsigned device-target compile are still in progress at the time of this update. These are synthetic tests, not a boot attempt of the supplied game executable.
+The synthetic PE tests now exercise the complete small path: validate a PE image, create a sparse guest address space at a different image base, apply a DIR64 relocation into the guest-only overlay, fetch the relocated entry-point page, and interpret a RIP-relative read from relocated guest data. A source-file comparison verifies that relocation does not modify the original executable. Separate synthetic-memory tests cover four deterministic bootstrap import adapters; these are not yet invoked by guest CALL instructions. The latest iOS workflow has passed its interpreter and PE-inspector test step; the Simulator build and unsigned device-target compile are still in progress at the time of this update. These are synthetic tests, not a boot attempt of the supplied game executable.
 
 ## PE inspector
 
