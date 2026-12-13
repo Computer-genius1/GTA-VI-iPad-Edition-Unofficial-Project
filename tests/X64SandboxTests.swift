@@ -88,6 +88,53 @@ enum X64SandboxTests {
         let inittermMemory = inittermResult.memory as! X64VirtualMemory
         require((try! inittermMemory.readUInt32(at: 0x50020)) == 1,
                 "Guest _initterm did not invoke all non-null initializer functions")
+        var atexitMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
+        try! atexitMemory.writeUInt64(
+            X64GuestImportStub.registerThreadLocalAtexitCallback.guestAddress,
+            at: 0x40100
+        )
+        let atexitCode: [UInt8] = [
+            0x48,0xB9,0x34,0x12,0,0,0,0,0,0,
+            0xFF,0x15,0xF0,0,0,0,
+            0xC3
+        ]
+        var atexitDispatcher = X64GuestImportDispatcher()
+        atexitDispatcher.register(.registerThreadLocalAtexitCallback)
+        let atexitResult = try! X64Sandbox.execute(
+            atexitCode,
+            memory: atexitMemory,
+            programBaseAddress: 0x40000,
+            initialStackPointer: 0x5FFF8,
+            importDispatcher: atexitDispatcher
+        )
+        require(atexitResult[.rax] == 0 &&
+                atexitDispatcher.registeredThreadLocalAtexitCallbacks == [0x1234],
+                "Guest CRT atexit adapter did not retain the callback pointer")
+
+        var commandLineMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
+        try! commandLineMemory.writeUInt64(
+            X64GuestImportStub.getNarrowWinMainCommandLine.guestAddress,
+            at: 0x40100
+        )
+        let commandLineEnvironment = PEGuestBootstrapEnvironment(
+            fileTime: PEGuestBootstrapEnvironment.testEnvironment.fileTime,
+            threadID: PEGuestBootstrapEnvironment.testEnvironment.threadID,
+            processID: PEGuestBootstrapEnvironment.testEnvironment.processID,
+            performanceCounter: PEGuestBootstrapEnvironment.testEnvironment.performanceCounter,
+            commandLineAddress: 0x50080
+        )
+        var commandLineDispatcher = X64GuestImportDispatcher(environment: commandLineEnvironment)
+        commandLineDispatcher.register(.getNarrowWinMainCommandLine)
+        let commandLineResult = try! X64Sandbox.execute(
+            [0xFF,0x15,0xFA,0,0,0,0xC3],
+            memory: commandLineMemory,
+            programBaseAddress: 0x40000,
+            initialStackPointer: 0x5FFF8,
+            importDispatcher: commandLineDispatcher
+        )
+        require(commandLineResult[.rax] == 0x50080,
+                "Guest CRT command-line adapter did not return the guest command-line buffer")
+
 
 
         let cpuidVendor = try! X64Sandbox.execute([0x31,0xC0,0x31,0xC9,0x0F,0xA2,0xC3])
