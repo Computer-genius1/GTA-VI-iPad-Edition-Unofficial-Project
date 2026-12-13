@@ -138,6 +138,40 @@ enum PEInspectorTests {
                 report.importLibraries[0].module == "api-ms-win-core-sysinfo-l1-1-0.dll" &&
                 report.importLibraries[0].symbols.first == "GetSystemTimeAsFileTime",
                 "Synthetic PE import parser did not recover the bootstrap module and function")
+
+        let serviceCoverage = PEGuestPlatformModuleCatalog.assessments(for: [
+            PEImportLibrary(module: "d3d12_xs.dll", symbols: ["D3D12CreateDevice"], iatSlotRVAs: [0x10C0]),
+            PEImportLibrary(module: "xapu.dll", symbols: ["XAudioCreateVoice"], iatSlotRVAs: [0x10C8]),
+            PEImportLibrary(
+                module: "api-ms-win-core-sysinfo-l1-1-0.dll",
+                symbols: ["GetSystemTimeAsFileTime"],
+                iatSlotRVAs: [0x10D0]
+            )
+        ])
+        let graphicsCoverage = serviceCoverage.first { $0.module == "d3d12_xs.dll" }
+        let audioCoverage = serviceCoverage.first { $0.module == "xapu.dll" }
+        let windowsCoverage = serviceCoverage.first { $0.module == "api-ms-win-core-sysinfo-l1-1-0.dll" }
+        require(graphicsCoverage?.category == .graphics &&
+                graphicsCoverage?.coverage == .unimplemented &&
+                audioCoverage?.category == .audio &&
+                audioCoverage?.coverage == .unimplemented,
+                "Xbox graphics/audio modules were not correctly identified as unimplemented")
+        require(windowsCoverage?.category == .windowsRuntime &&
+                windowsCoverage?.coverage == .partial &&
+                windowsCoverage?.supportedSymbolCount == 1,
+                "Platform catalog did not identify the exact Windows bootstrap stub as partial coverage")
+        let serviceSummaries = PEGuestPlatformModuleCatalog.summaries(for: [
+            PEImportLibrary(module: "d3d12_xs.dll", symbols: ["D3D12CreateDevice"], iatSlotRVAs: [0x10C0]),
+            PEImportLibrary(module: "xapu.dll", symbols: ["XAudioCreateVoice"], iatSlotRVAs: [0x10C8]),
+            PEImportLibrary(
+                module: "api-ms-win-core-sysinfo-l1-1-0.dll",
+                symbols: ["GetSystemTimeAsFileTime"],
+                iatSlotRVAs: [0x10D0]
+            )
+        ])
+        require(serviceSummaries.count == 3 &&
+                serviceSummaries.first(where: { $0.category == .graphics })?.partiallyCoveredModuleCount == 0,
+                "Platform category summaries did not preserve unimplemented Xbox service counts")
         var parsedImportImage = PEGuestAddressSpace(url: url, report: report)
         var parsedImportDispatcher = X64GuestImportDispatcher()
         let parsedImportBinding = try PEGuestImportBinder.bind(
