@@ -1397,7 +1397,7 @@ enum PEEntryPointExecutionProbeError: LocalizedError {
     }
 }
 
-struct PEEntryPointExecutionReport: Sendable {
+struct PEEntryPointExecutionReport {
     let execution: X64Sandbox.Result
     let guestImageBase: UInt64
     let entryPointAddress: UInt64
