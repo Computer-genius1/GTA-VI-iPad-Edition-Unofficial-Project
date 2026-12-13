@@ -65,6 +65,9 @@ enum X64SandboxTests {
         crossPageCall[5] = 0xC3
         crossPageCall[crossPageTarget] = 0xB8
         crossPageCall[crossPageTarget + 1] = 42
+        crossPageCall[crossPageTarget + 2] = 0
+        crossPageCall[crossPageTarget + 3] = 0
+        crossPageCall[crossPageTarget + 4] = 0
         crossPageCall[crossPageTarget + 5] = 0xC3
         let crossPageResult = try! X64Sandbox.execute(crossPageCall)
         require(crossPageResult.stoppedByReturn && crossPageResult[.rax] == 42,
