@@ -360,12 +360,15 @@ struct ContentView: View {
                                 .font(.system(.caption2, design: .monospaced))
                                 .foregroundStyle(.white.opacity(0.55))
                         } else {
-                            Text(library.symbols.prefix(24).joined(separator: "\n")
+                            let slotEntries = zip(library.symbols.prefix(24), library.iatSlotRVAs.prefix(24)).map { pair in
+                                "\(pair.0) @ \(String(format: "0x%08X", pair.1))"
+                            }
+                            Text(slotEntries.joined(separator: "\n")
                                  + (library.symbols.count > 24 ? "\n… and \(library.symbols.count - 24) more" : ""))
                                 .font(.system(.caption2, design: .monospaced))
                                 .foregroundStyle(.white.opacity(0.82))
                                 .textSelection(.enabled)
-                            Text("IAT slot RVAs align with the symbol order in the JSON export.")
+                            Text("Each line pairs an imported symbol with its IAT slot RVA.")
                                 .font(.caption2)
                                 .foregroundStyle(.white.opacity(0.5))
                         }
