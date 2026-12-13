@@ -61,7 +61,7 @@ struct X64Sandbox {
 
     /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
     /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register, PUSH immediate, and NOP.
-    /// MOV supports 32-bit and 64-bit register operands, 8/16-bit MOV register/memory transfers, MOVZX/MOVSX from mapped byte/word memory, MOVSXD sign extension, plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
+    /// MOV supports 32-bit and 64-bit register operands, 8/16-bit MOV register/memory/immediate transfers, MOVZX/MOVSX from mapped byte/word memory, MOVSXD sign extension, plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
     /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil, programBaseAddress: UInt64 = 0x4_0000) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
@@ -297,6 +297,30 @@ struct X64Sandbox {
                     flags.carry = carry
                     flags.zero = value == 0
                     flags.sign = ((value >> (width - 1)) & 1) != 0
+                }
+                executed += 1
+                continue
+            }
+
+            // MOV r/m8, imm8 (C6 /0).
+            if opcode == 0xC6 {
+                let modRM = try readByte(bytes, at: &ip)
+                guard ((modRM >> 3) & 7) == 0 else {
+                    throw SandboxError.unsupportedInstruction("C6 group operation")
+                }
+                let mode = modRM >> 6
+                let rmLow = Int(modRM & 7)
+                let destination = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                let immediate = try readByte(bytes, at: &ip)
+                if mode == 0b11 {
+                    setByteRegisterValue(immediate, index: destination, hasREX: rex != 0, registers: &registers)
+                } else {
+                    guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                    let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                       rmLow: rmLow, rex: rex, registers: registers,
+                                                       programBaseAddress: programBaseAddress)
+                    try mapped.writeUInt8(immediate, at: address)
+                    memoryState = mapped
                 }
                 executed += 1
                 continue
