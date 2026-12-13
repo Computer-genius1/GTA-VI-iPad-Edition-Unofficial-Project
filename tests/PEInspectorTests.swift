@@ -1083,8 +1083,9 @@ struct PEInspectorTestRunner {
             print("Guest RAX: 0x\(String(startup[.rax], radix: 16, uppercase: true))")
 
             let after = try PEInspector.inspect(url: executableURL)
-            require(after.sha256 == report.sha256,
-                    "Real-image guest startup modified the source executable")
+            guard after.sha256 == report.sha256 else {
+                fatalError("Real-image guest startup modified the source executable")
+            }
             print("Source executable remained byte-for-byte unchanged.")
         } else {
             print("Real-image integration skipped: set SCARLETT_EXECUTABLE_PATH to an authorized executable file.")
