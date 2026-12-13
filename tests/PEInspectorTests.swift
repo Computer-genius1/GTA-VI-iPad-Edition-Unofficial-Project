@@ -128,6 +128,23 @@ enum PEInspectorTests {
         try Data(bytes).write(to: url)
 
         let report = try PEInspector.inspect(url: url)
+
+        require(report.importLibraries.count == 1 &&
+                report.importLibraries[0].module == "api-ms-win-core-sysinfo-l1-1-0.dll" &&
+                report.importLibraries[0].symbols.first == "GetSystemTimeAsFileTime",
+                "Synthetic PE import parser did not recover the bootstrap module and function")
+        var parsedImportImage = PEGuestAddressSpace(url: url, report: report)
+        var parsedImportDispatcher = X64GuestImportDispatcher()
+        let parsedImportBinding = try PEGuestImportBinder.bind(
+            report: report, image: &parsedImportImage, dispatcher: &parsedImportDispatcher
+        )
+        require(parsedImportBinding.boundCount == 1 &&
+                parsedImportBinding.unresolvedCount == 1 &&
+                parsedImportBinding.missingIATSlotCount == 0,
+                "Parsed PE imports did not bind the known API while preserving the unknown ordinal")
+        let parsedIATValue = try parsedImportImage.readUInt64(at: report.imageBase + 0x10C0)
+        require(parsedIATValue == X64GuestImportStub.getSystemTimeAsFileTime.guestAddress,
+                "Parsed PE IAT did not receive the deterministic guest bootstrap thunk")
         let entryCodeWindow = try PEExecutableCodeWindow.make(report: report)
         require(entryCodeWindow.startRVA == 0x1000 && entryCodeWindow.byteCount == 0x1000 &&
                 entryCodeWindow.entryOffset == 0x10 && entryCodeWindow.cachedPageCount == 1,
@@ -269,15 +286,10 @@ enum PEInspectorTests {
         )
         require(unresolvedInstall.boundCount == 0 && unresolvedInstall.unresolvedCount == 1,
                 "Unknown guest imports must remain unresolved rather than receive guessed stubs")
-        var entryPointMemory = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
-        let interpretedEntryPoint: X64Sandbox.Result
-        do {
-            interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report, memory: entryPointMemory)
-        } catch {
-            fatalError("PE entry-point read probe failed: \(error)")
-        }
-        require(interpretedEntryPoint.stoppedByReturn && interpretedEntryPoint[.rax] == 0x1122334455667788,
-                "PE-backed entry-point code could not read data through the sparse guest address space")
+        let interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report)
+        require(interpretedEntryPoint.stoppedByReturn &&
+                interpretedEntryPoint[.rax] == PEGuestBootstrapEnvironment.testEnvironment.fileTime,
+                "Synthetic PE entry point did not call its patched GetSystemTimeAsFileTime IAT thunk")
 
         // MOV [RIP+disp32], RAX writes through the same guest-memory bridge.
         let storeValue: UInt64 = 0x8877665544332211
@@ -299,15 +311,6 @@ enum PEInspectorTests {
         let storedValue = try storeResult.memory?.readUInt64(at: report.imageBase + 0x10F0)
         require(storedValue == storeValue,
                 "x86-64 interpreter did not write through the sparse PE guest address space")
-        let automaticGuestMemoryRun: X64Sandbox.Result
-        do {
-            automaticGuestMemoryRun = try PEEntryPointExecutionProbe.run(url: url, report: report)
-        } catch {
-            fatalError("Automatic PE process-memory probe failed: \(error)")
-        }
-        require(automaticGuestMemoryRun.stoppedByReturn &&
-                automaticGuestMemoryRun[.rax] == 0x1122334455667788,
-                "PE entry-point probe did not automatically map sparse guest image memory")
         let rebasedImageBase = report.imageBase + 0x10_0000
         var rebasedGuestImage = PEGuestAddressSpace(
             url: url, report: report, guestImageBase: rebasedImageBase, maximumCachedPages: 2
@@ -328,8 +331,8 @@ enum PEInspectorTests {
             url: url, report: report, guestImageBase: rebasedImageBase
         )
         require(rebasedEntryPointRun.stoppedByReturn &&
-                rebasedEntryPointRun[.rax] == 0x1122334455767788,
-                "Rebased PE entry point did not fetch relocated code and read relocated guest data")
+                rebasedEntryPointRun[.rax] == PEGuestBootstrapEnvironment.testEnvironment.fileTime,
+                "Rebased PE entry point did not dispatch its relocated guest IAT thunk")
         var executableOverlayImage = PEGuestAddressSpace(url: url, report: report)
         try executableOverlayImage.loaderWrite(Data([0x90]), at: report.imageBase + 0x1010)
         let patchedInstruction = try executableOverlayImage.fetchInstructions(
@@ -446,7 +449,7 @@ enum PEInspectorTests {
         var guestSpace = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
         let guestEntryAddress = report.imageBase + 0x1010
         let guestEntryBytes = try guestSpace.read(at: guestEntryAddress, count: 6)
-        require(Array(guestEntryBytes) == [0x48, 0x8B, 0x05, 0xD9, 0, 0x00],
+        require(Array(guestEntryBytes) == [0x48, 0x8D, 0x0D, 0xD9, 0, 0x00],
                 "Sparse guest address space did not translate image VA to the correct PE bytes")
         let guestFetchedCode = try guestSpace.fetchInstructions(at: guestEntryAddress, count: 8)
         require(guestFetchedCode.prefix(6) == guestEntryBytes,
