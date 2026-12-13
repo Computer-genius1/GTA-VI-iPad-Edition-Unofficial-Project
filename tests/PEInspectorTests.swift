@@ -131,8 +131,8 @@ enum PEInspectorTests {
                 largeWindowBytes[offset + index] = UInt8(truncatingIfNeeded: value >> (index * 8))
             }
         }
-        setLargeWindow32(0x200000, at: section + 8)
-        setLargeWindow32(0x201000, at: optional + 56)
+        setLargeWindow32(0x1200000, at: section + 8)
+        setLargeWindow32(0x1201000, at: optional + 56)
         let largeWindowURL = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("exe")
@@ -140,10 +140,10 @@ enum PEInspectorTests {
         try Data(largeWindowBytes).write(to: largeWindowURL)
         let largeWindowReport = try PEInspector.inspect(url: largeWindowURL)
         let largeCodeWindow = try PEExecutableCodeWindow.make(report: largeWindowReport)
-        require(largeCodeWindow.byteCount == 1_048_576 &&
-                largeCodeWindow.cachedPageCount == 256 &&
+        require(largeCodeWindow.byteCount == 16_777_216 &&
+                largeCodeWindow.cachedPageCount == 4_096 &&
                 largeCodeWindow.entryOffset == 0x10,
-                "PE entry-point code-window planner did not enforce the centered 1 MiB / 256-page cap")
+                "PE entry-point code-window planner did not enforce the bounded 16 MiB / 4,096-page cap")
 
         let bootstrapLibraries = [
             PEImportLibrary(module: "api-ms-win-core-sysinfo-l1-1-0.dll",
