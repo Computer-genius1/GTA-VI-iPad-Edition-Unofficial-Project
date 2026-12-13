@@ -209,6 +209,8 @@ enum PEInspectorTests {
         require(report.importLibraries.first?.module == "test.dll" &&
                 report.importLibraries.first?.symbols == ["TestFunction", "Ordinal 7"],
                 "Named and ordinal import decoding failed")
+        require(report.implementedImportCount == 0 && report.unreviewedImportCount == 2,
+                "Imported symbols must remain unreviewed without tested adapters")
         require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
         require(report.relocationSummary.blockCount == 1, "Relocation block count was incorrect")
         require(report.relocationSummary.entryCount == 2, "Relocation entry count was incorrect")
@@ -225,6 +227,9 @@ enum PEInspectorTests {
         let layoutJSON = json?["imageLayout"] as? [String: Any]
         require(layoutJSON?["imageBase"] as? String == "0x0000000140000000",
                 "PE image layout was missing from JSON export")
+        let importsJSON = json?["imports"] as? [[String: Any]]
+        require(importsJSON?.first?["module"] as? String == "test.dll",
+                "Import module inventory was missing from JSON export")
         let sectionJSON = (json?["sections"] as? [[String: Any]])?.first
         require(sectionJSON?["permissions"] as? String == "RWX",
                 "PE section details were missing from JSON export")
