@@ -105,7 +105,8 @@ The initial startup stub is short, but the helper it reaches already exercises m
 
 ## Engineering implications
 
-1. **The current x86-64 interpreter is not close to executing this image.** It supports a bounded subset of scalar instructions and synthetic memory only; it lacks a complete x86-64 ISA, Windows/Xbox ABI, exception/unwind machinery, TLS initialization, thread/process model, and system-call/runtime services.
+1. **Relocation and page protections are mandatory loader concerns.** The PE advertises `DYNAMIC_BASE`, `HIGH_ENTROPY_VA`, and `NX_COMPAT`; a loader must correctly rebase the image and preserve section protections. The current project validates relocation target ranges and applies DIR64 only to synthetic fixtures; it does not rebase this executable.
+2. **The current x86-64 interpreter is not close to executing this image.** It supports a bounded subset of scalar instructions and synthetic memory only; it lacks a complete x86-64 ISA, Windows/Xbox ABI, exception/unwind machinery, TLS initialization, thread/process model, and system-call/runtime services.
 2. **Graphics is a major platform gap.** The explicit Xbox D3D12 device and Xbox BVH/ray-tracing imports are not implemented by the Metal diagnostic probe. A D3D12-to-Metal translation/runtime layer would be a separate major project.
 3. **Xbox platform services are a major gap.** XMem, GameInput, GDK HTTP, DirectStorage, APU/audio, and video imports have no tested adapters in this repository. The compatibility ledger must keep them unreviewed until each adapter has real implementation and tests.
 4. **The binary's scale matters.** Its virtual image is about 176 MiB and it contains roughly 61.8 MiB of zero-fill data plus almost 600,000 relocation entries. A sparse/page-backed memory design is more appropriate than the current small interpreter memory region.
