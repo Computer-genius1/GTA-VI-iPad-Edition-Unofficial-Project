@@ -141,7 +141,7 @@ struct X64Sandbox {
         var errorDescription: String? {
             switch self {
             case .emptyProgram: return "The synthetic program is empty."
-            case .programTooLarge: return "The synthetic program exceeds the 4 KiB safety limit."
+            case .programTooLarge: return "The synthetic program exceeds the configured code-window byte limit."
             case .instructionLimit: return "Execution stopped at the instruction safety limit."
             case .truncatedInstruction: return "The program ends in the middle of an instruction."
             case .unsupportedInstruction(let detail): return "Unsupported x86-64 instruction: \(detail)"
