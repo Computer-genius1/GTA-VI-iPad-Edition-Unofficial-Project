@@ -196,6 +196,23 @@ struct ContentView: View {
             diagnosticRow("Entry point RVA", value: String(format: "0x%08X", result.entryPointRVA))
             diagnosticRow("Image size", value: "\(result.sizeOfImage) bytes")
             diagnosticRow("Section alignment", value: "\(result.sectionAlignment)")
+            diagnosticRow("Sparse map segments", value: "\(result.imageMappingPlan.count)")
+            diagnosticRow("Mapped segment bytes", value: ByteCountFormatter.string(fromByteCount: Int64(result.sparseMappedByteCount), countStyle: .memory))
+            Text("SPARSE IMAGE MAP PLAN")
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundStyle(.cyan)
+            Text("Metadata only: describes where headers and sections would map, separating file-backed bytes, zero-fill and alignment padding. No image memory is allocated or populated.")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.55))
+                .fixedSize(horizontal: false, vertical: true)
+            ForEach(result.imageMappingPlan) { segment in
+                VStack(alignment: .leading, spacing: 2) {
+                    diagnosticRow(segment.name, value: segment.permissions)
+                    Text("RVA \(String(format: "0x%08X", segment.virtualAddress)) · file \(segment.fileBackedSize) · zero-fill \(segment.zeroFillSize) · pad \(segment.alignmentPadding) · mapped \(segment.mappedSize)")
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.58))
+                }
+            }
             diagnosticRow("File alignment", value: "\(result.fileAlignment)")
             diagnosticRow("Sections", value: "\(result.sectionNames.count)")
             diagnosticRow("CLR/.NET header", value: result.hasCLRHeader ? "Present" : "Not present")
