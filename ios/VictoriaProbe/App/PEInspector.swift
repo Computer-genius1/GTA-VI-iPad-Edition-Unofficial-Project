@@ -894,13 +894,13 @@ struct PEImagePatchOverlay: Sendable {
     let base: PEImageReadOnlyView
     let maximumPatchBytes: Int
     private(set) var pages: [UInt32: PEImagePatchPage] = [:]
+    private(set) var patchByteCount = 0
 
     init(base: PEImageReadOnlyView, maximumPatchBytes: Int = 8_388_608) {
         self.base = base
         self.maximumPatchBytes = max(0, maximumPatchBytes)
     }
 
-    var patchByteCount: Int { pages.values.reduce(0) { $0 + $1.patchedCount } }
     var cachedPatchPageCount: Int { pages.count }
 
     func patchedByte(at rva: UInt32) -> UInt8? {
@@ -948,10 +948,12 @@ struct PEImagePatchOverlay: Sendable {
         for index in 0..<bytes.count {
             let address = UInt32(start + UInt64(index))
             let pageRVA = address & ~UInt32(PEImagePatchPage.pageSize - 1)
-            var page = pages[pageRVA] ?? PEImagePatchPage()
-            page.set(bytes[index], at: Int(address - pageRVA))
-            pages[pageRVA] = page
+            pages[pageRVA, default: PEImagePatchPage()].set(
+                bytes[index],
+                at: Int(address - pageRVA)
+            )
         }
+        patchByteCount += newByteCount
     }
 
     func read(rva: UInt32, count: Int) throws -> Data {
