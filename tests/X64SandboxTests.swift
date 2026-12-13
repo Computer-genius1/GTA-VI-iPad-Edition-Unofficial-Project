@@ -361,6 +361,19 @@ enum X64SandboxTests {
                 (try! immediateByteMemoryResult.memory!.readUInt8(at: 0x12000)) == 0xAB,
                 "C6 immediate byte memory write failed")
 
+        // C6 immediate follows SIB and displacement bytes in the encoded instruction.
+        var immediateByteSIBMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 64)
+        let immediateByteSIB = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0, // RBX = base
+            0x48,0xBE,2,0,0,0,0,0,0,0,           // RSI = index
+            0xC6,0x44,0xB3,0x08,0xAB,             // MOV byte [RBX+RSI*4+8], 0xAB
+            0x0F,0xB6,0x4C,0xB3,0x08,             // MOVZX ECX, byte [RBX+RSI*4+8]
+            0xC3
+        ], memory: immediateByteSIBMemory)
+        require(immediateByteSIB[.rcx] == 0xAB &&
+                (try! immediateByteSIB.memory!.readUInt8(at: 0x12010)) == 0xAB,
+                "C6 immediate with SIB/displacement decoded the immediate at the wrong offset")
+
         // MOVZX loads unsigned byte and word values from mapped memory.
         var movzxMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
         try! movzxMemory.write([0xFE,0x34,0x12], at: 0x12000)
