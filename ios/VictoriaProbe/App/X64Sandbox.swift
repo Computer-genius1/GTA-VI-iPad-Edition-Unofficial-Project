@@ -61,7 +61,7 @@ struct X64Sandbox {
 
     /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
     /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register and NOP.
-    /// MOV supports 32-bit and 64-bit register operands, MOVZX from mapped byte/word memory, MOVSXD sign extension, plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
+    /// MOV supports 32-bit and 64-bit register operands, MOVZX/MOVSX from mapped byte/word memory, MOVSXD sign extension, plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
     /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil, programBaseAddress: UInt64 = 0x4_0000) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
@@ -170,7 +170,7 @@ struct X64Sandbox {
             // 0F-prefixed instructions: MOVZX from mapped memory or near Jcc rel32.
             if opcode == 0x0F {
                 let second = try readByte(bytes, at: &ip)
-                if second == 0xB6 || second == 0xB7 {
+                if [UInt8(0xB6),0xB7,0xBE,0xBF].contains(second) {
                     let modRM = try readByte(bytes, at: &ip)
                     let mode = modRM >> 6
                     guard mode != 0b11 else { throw SandboxError.unsupportedAddressingMode }
@@ -180,9 +180,19 @@ struct X64Sandbox {
                     let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                        rmLow: rmLow, rex: rex, registers: registers,
                                                        programBaseAddress: programBaseAddress)
-                    registers[destination] = second == 0xB6
-                        ? UInt64(try mapped.readUInt8(at: address))
-                        : UInt64(try mapped.readUInt16(at: address))
+                    let isByte = second == 0xB6 || second == 0xBE
+                    let raw = isByte ? UInt64(try mapped.readUInt8(at: address))
+                                     : UInt64(try mapped.readUInt16(at: address))
+                    let isSigned = second == 0xBE || second == 0xBF
+                    if isSigned {
+                        let signed = isByte ? Int64(Int8(bitPattern: UInt8(raw)))
+                                            : Int64(Int16(bitPattern: UInt16(raw)))
+                        registers[destination] = (rex & 0x08) != 0
+                            ? UInt64(bitPattern: signed)
+                            : UInt64(UInt32(bitPattern: Int32(signed)))
+                    } else {
+                        registers[destination] = raw
+                    }
                     executed += 1
                     continue
                 }
