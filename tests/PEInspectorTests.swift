@@ -267,7 +267,15 @@ enum PEInspectorTests {
         let processStackValue = try guestProcessMemory.readUInt64(at: 2_040)
         require(processStackValue == 0xAABBCCDDEEFF0011,
                 "Guest process memory did not round-trip a stack value")
-        let processImageData = try guestProcessMemory.read(at: guestEntryAddress, count: 6)
+        let stackProgram: [UInt8] = [
+            0x48, 0xC7, 0x44, 0x24, 0xF8, 0x78, 0x56, 0x34, 0x12,
+            0x48, 0x8B, 0x44, 0x24, 0xF8,
+            0xC3
+        ]
+        let stackExecution = try X64Sandbox.execute(stackProgram, memory: guestProcessMemory)
+        require(stackExecution.stoppedByReturn && stackExecution[.rax] == 0x12345678,
+                "x86-64 interpreter could not write and read its guest stack through process memory")
+                let processImageData = try guestProcessMemory.read(at: guestEntryAddress, count: 6)
         require(processImageData == guestEntryBytes,
                 "Guest process memory did not route image reads to the sparse PE address space")
         require((try? guestProcessMemory.readUInt64(at: 4_088)) == nil,
