@@ -1127,6 +1127,17 @@ struct PEInspectorTestRunner {
             print("Swift relocation pass: \(relocation.blockCount) blocks, \(relocation.dir64Applied) DIR64 patches, \(relocation.absolutePaddingEntries) ABSOLUTE entries.")
             print("Rebased sample pointer: 0x\(String(relocatedPointer, radix: 16, uppercase: true))")
 
+            var realImportDispatcher = X64GuestImportDispatcher()
+            let realImportBinding = try PEGuestImportBinder.bind(
+                report: report, image: &rebasedImage, dispatcher: &realImportDispatcher
+            )
+            guard realImportBinding.boundCount == 31 &&
+                  realImportBinding.unresolvedCount == 556 &&
+                  realImportBinding.missingIATSlotCount == 0 else {
+                fatalError("The real import table did not bind the expected 31 known adapters with no missing IAT slots")
+            }
+            print("Real import table: \\(realImportBinding.boundCount) bound, \\(realImportBinding.unresolvedCount) unresolved, \\(realImportBinding.missingIATSlotCount) missing IAT slots.")
+
             // This runs the real PE loader again, initializes guest TLS/TEB/PEB state,
             // executes both image TLS callbacks with DLL_PROCESS_ATTACH, and enters the PE entry point.
             let startup = try PEEntryPointExecutionProbe.run(
