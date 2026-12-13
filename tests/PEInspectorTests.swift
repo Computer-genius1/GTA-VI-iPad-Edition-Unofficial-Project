@@ -146,7 +146,7 @@ enum PEInspectorTests {
                 "Guest import binder did not write the registered stub address to the IAT")
 
         // CALL [RIP+disp32] resolves the patched IAT entry and dispatches the guest API.
-        let qpcTarget = report.imageBase + 0x10E8
+        let qpcTarget = report.imageBase + 0x10F8
         let qpcCallProgram: [UInt8] = [
             0x48,0xB9,
             UInt8(truncatingIfNeeded: qpcTarget),
