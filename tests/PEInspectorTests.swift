@@ -66,12 +66,12 @@ enum PEInspectorTests {
         put32(0, at: 0x248) // ForwarderChain
         put32(0x1080, at: 0x24C) // Name RVA
         put32(0x10C0, at: 0x250) // FirstThunk
-        Array("test.dll\\0".utf8).enumerated().forEach { bytes[0x280 + $0.offset] = $0.element }
+        (Array("test.dll".utf8) + [0]).enumerated().forEach { bytes[0x280 + $0.offset] = $0.element }
         put64(0x10E0, at: 0x2A0)
         put64(0x8000_0000_0000_0007, at: 0x2A8)
         put64(0, at: 0x2B0)
         put16(0, at: 0x2E0) // Hint
-        Array("TestFunction\\0".utf8).enumerated().forEach { bytes[0x2E2 + $0.offset] = $0.element }
+        (Array("TestFunction".utf8) + [0]).enumerated().forEach { bytes[0x2E2 + $0.offset] = $0.element }
 
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
