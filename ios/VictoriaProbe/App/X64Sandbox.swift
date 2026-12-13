@@ -61,7 +61,7 @@ struct X64Sandbox {
 
     /// A deliberately limited x86-64 subset for synthetic byte sequences:
     /// width-specific MOV, MOVSX/MOVZX/MOVSXD, LEA, XCHG, arithmetic/logical,
-    /// signed IMUL, INC/DEC, shifts, short/near branches, SETcc, relative CALL/RET,
+    /// signed IMUL, INC/DEC, shifts, short/near branches, SETcc/CMOVcc, relative CALL/RET,
     /// bounded PUSH/POP, and NOP.
     /// Memory operations use a caller-supplied bounded region with base/SIB,
     /// displacement, and RIP-relative addressing. Unsupported encodings fail closed.
@@ -232,6 +232,37 @@ struct X64Sandbox {
             // 0F-prefixed instructions: MOVZX from mapped memory or near Jcc rel32.
             if opcode == 0x0F {
                 let second = try readByte(bytes, at: &ip)
+                // CMOVcc r16/32/64, r/m16/32/64 (selected conditions).
+                if second >= 0x40 && second <= 0x4F {
+                    guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
+                    let modRM = try readByte(bytes, at: &ip)
+                    let mode = modRM >> 6
+                    let destination = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
+                    let rmLow = Int(modRM & 7)
+                    let take = try condition(for: second & 0x0F, flags: flags)
+                        ?? { throw SandboxError.unsupportedInstruction(String(format: "CMOVcc 0F %02X", second)) }()
+                    let source: UInt64
+                    if mode == 0b11 {
+                        let sourceRegister = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                        source = registers[sourceRegister]
+                    } else {
+                        guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                        let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                           rmLow: rmLow, rex: rex, registers: registers,
+                                                           programBaseAddress: programBaseAddress)
+                        source = (rex & 0x08) != 0
+                            ? try mapped.readUInt64(at: address)
+                            : UInt64(try mapped.readUInt32(at: address))
+                    }
+                    if take {
+                        registers[destination] = (rex & 0x08) != 0
+                            ? source
+                            : UInt64(UInt32(truncatingIfNeeded: source))
+                    }
+                    executed += 1
+                    continue
+                }
+
                 // SETcc r/m8 uses the same bounded condition model as Jcc.
                 if second >= 0x90 && second <= 0x9F {
                     let modRM = try readByte(bytes, at: &ip)
