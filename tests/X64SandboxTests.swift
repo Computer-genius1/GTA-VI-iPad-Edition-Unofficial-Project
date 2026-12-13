@@ -32,6 +32,31 @@ enum X64SandboxTests {
         ])
         require(nestedCalls[.rax] == 42, "Nested CALL/RET sequence failed; RAX=\(nestedCalls[.rax]), instructions=\(nestedCalls.instructionsExecuted)")
 
+        // Signed two-operand IMUL in 64-bit and 32-bit modes.
+        let imul64 = try! X64Sandbox.execute([
+            0x48,0xB8,0xFE,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF, // RAX = -2
+            0x48,0xBB,3,0,0,0,0,0,0,0,                       // RBX = 3
+            0x48,0x0F,0xAF,0xC3,0xC3                           // IMUL RAX, RBX = -6
+        ])
+        require(imul64[.rax] == UInt64.max - 5 && !imul64.flags.overflow && !imul64.flags.carry,
+                "64-bit signed IMUL result or overflow flags were incorrect")
+
+        let imul32Overflow = try! X64Sandbox.execute([
+            0xC7,0xC0,0xFF,0xFF,0xFF,0x7F, // EAX = INT32_MAX
+            0xC7,0xC3,2,0,0,0,             // EBX = 2
+            0x0F,0xAF,0xC3,0xC3             // IMUL EAX, EBX (truncated result, OF=1)
+        ])
+        require(imul32Overflow[.rax] == 0xFFFFFFFE &&
+                imul32Overflow.flags.overflow && imul32Overflow.flags.carry,
+                "32-bit signed IMUL truncation or overflow flags were incorrect")
+
+        expectFailure("memory-form IMUL is not implemented", bytes: [
+            0x48,0x0F,0xAF,0x03,0xC3
+        ]) { error in
+            if case X64Sandbox.SandboxError.unsupportedAddressingMode = error { return true }
+            return false
+        }
+
         // Near JZ (0F 84 rel32) must select the second result.
         let nearConditional = try! X64Sandbox.execute([
             0x48,0xB8,9,0,0,0,0,0,0,0,
