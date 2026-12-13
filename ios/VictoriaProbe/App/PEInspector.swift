@@ -127,7 +127,11 @@ enum PEImportCompatibilityCatalog {
         "api-ms-win-crt-runtime-l1-1-0.dll!_initterm":
             (.implemented, "Bounded guest CRT initializer-table dispatcher; invokes each non-null function pointer within the executable window and instruction budget."),
         "api-ms-win-crt-runtime-l1-1-0.dll!_initterm_e":
-            (.implemented, "Bounded guest CRT error-returning initializer-table dispatcher; stops on the first non-zero initializer result.")
+            (.implemented, "Bounded guest CRT error-returning initializer-table dispatcher; stops on the first non-zero initializer result."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_register_thread_local_exe_atexit_callback":
+            (.implemented, "Records the guest thread-local atexit callback in the bounded guest import state."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_get_narrow_winmain_command_line":
+            (.implemented, "Returns a deterministic guest command-line buffer initialized in process environment memory.")
     ]
 
     static func assessment(module: String, symbol: String) -> PEImportAssessment {
