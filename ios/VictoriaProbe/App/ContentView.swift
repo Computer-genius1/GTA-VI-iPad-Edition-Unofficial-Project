@@ -280,7 +280,7 @@ struct ContentView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("This probe interprets up to a 16 MiB executable window (4,096 PE pages), clipped to the executable section, with a 65,536-instruction limit per interpreter invocation, plus bounded nested-call depth and aggregate instruction limits. It initializes guest TLS/TEB/PEB/stack state, runs TLS callbacks with DLL_PROCESS_ATTACH, and supports 31 exact-match Windows/CRT/synchronization guest import stubs and two dynamically resolved condition-variable adapters, plus on-demand code windows for in-image guest CALLs. Unknown imports, unsupported instructions, and out-of-image control flow fail closed. No native code is launched, and this is not a full Windows/Xbox process environment.")
+            Text("This probe interprets up to a 16 MiB executable window (4,096 PE pages), clipped to the executable section, with a 65,536-instruction limit per interpreter invocation, plus bounded nested-call depth and aggregate instruction limits. It initializes guest TLS/TEB/PEB/stack state, runs TLS callbacks with DLL_PROCESS_ATTACH, and has 33 exact-match imported-symbol resolver cases and two additional dynamically resolved condition-variable adapters, plus on-demand code windows for in-image guest CALLs. Unknown imports, unsupported instructions, and out-of-image control flow fail closed. No native code is launched, and this is not a full Windows/Xbox process environment.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
@@ -424,12 +424,12 @@ struct ContentView: View {
             if !result.importLibraries.isEmpty {
                 diagnosticRow("Imported symbols", value: "\(result.importedSymbolCount)")
                 diagnosticRow("IAT binding slots", value: "\(result.importBindingPlan.mappedSlotCount) / \(result.importBindingPlan.slotCount)")
-                diagnosticRow("Implemented guest adapters", value: "\(result.importBindingPlan.implementedAdapterCount)")
-                diagnosticRow("Unresolved API adapters", value: "\(result.importBindingPlan.unresolvedAdapterCount)")
+                diagnosticRow("Imports marked implemented", value: "\(result.importBindingPlan.implementedAdapterCount)")
+                diagnosticRow("Imports not marked implemented", value: "\(result.importBindingPlan.unresolvedAdapterCount)")
                 if result.importBindingPlan.missingSlotCount > 0 {
                     diagnosticRow("Missing IAT slot mappings", value: "\(result.importBindingPlan.missingSlotCount)")
                 }
-                Text("This is an ordered import-to-IAT inventory. Thirty-one exact imported module/symbol pairs can be redirected to deterministic guest-only stubs, with two additional dynamically resolved condition-variable adapters; no host function pointers or real Windows/Xbox APIs are invoked.")
+                Text("This is an ordered import-to-IAT inventory. The resolver has 33 exact imported module/symbol matches for this executable, plus two dynamically resolved condition-variable adapters. The separate compatibility ledger marks 27 imported pairs as implemented with test evidence; the other six resolver matches are not yet marked implemented. No host function pointers or real Windows/Xbox APIs are invoked.")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
