@@ -283,6 +283,8 @@ enum PEInspectorTests {
         require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
         require(report.relocationSummary.blockCount == 1, "Relocation block count was incorrect")
         require(report.relocationSummary.entryCount == 2, "Relocation entry count was incorrect")
+        require(report.relocationSummary.validatedTargetCount == 1,
+                "Relocation target validation count was incorrect")
         require(report.relocationSummary.typeCounts["DIR64"] == 1, "DIR64 relocation count was incorrect")
         require(report.relocationSummary.typeCounts["ABSOLUTE"] == 1, "ABSOLUTE relocation count was incorrect")
         require(report.relocationSummary.sampleTargetRVAs == ["0x00001010"], "Relocation target RVA was incorrect")
@@ -292,7 +294,7 @@ enum PEInspectorTests {
         require(!unknown.evidence.isEmpty, "Unreviewed imports must include an evidence note")
 
         let json = try JSONSerialization.jsonObject(with: Data(report.manifestJSON.utf8)) as? [String: Any]
-        require(json?["schemaVersion"] as? Int == 6, "PE manifest schema version was incorrect")
+        require(json?["schemaVersion"] as? Int == 7, "PE manifest schema version was incorrect")
         let layoutJSON = json?["imageLayout"] as? [String: Any]
         require(layoutJSON?["imageBase"] as? String == "0x0000000140000000",
                 "PE image layout was missing from JSON export")
@@ -377,6 +379,14 @@ enum PEInspectorTests {
         } catch {
             // The declared image-size cap must be enforced before mapping.
         }
+
+        // A DIR64 target must stay inside a mapped image range.
+        var outOfRangeRelocation = bytes
+        outOfRangeRelocation[0x208] = 0xFF
+        outOfRangeRelocation[0x209] = 0xAF
+        try Data(outOfRangeRelocation).write(to: url)
+        require((try? PEInspector.inspect(url: url)) == nil,
+                "PE inspector accepted an out-of-range relocation target")
 
         // A malformed block size must be rejected rather than trusted.
         var malformed = bytes
