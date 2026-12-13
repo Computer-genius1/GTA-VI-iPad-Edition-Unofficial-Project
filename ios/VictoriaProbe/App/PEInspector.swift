@@ -1132,7 +1132,7 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     }
 }
 
-/// Runs one bounded page of PE-backed code through the interpreter.
+/// Runs a bounded multi-page PE code window through the interpreter.
 /// The guest image is never mapped into host process memory; imported calls still require
 /// explicit guest-side memory and tested adapters and will fail closed when unavailable.
 struct PEExecutableCodeWindow: Sendable {
