@@ -59,6 +59,9 @@ enum PEInspectorTests {
         put16(0xA010, at: 0x208)
         put16(0x0000, at: 0x20A)
 
+        // Synthetic entry-point code lives at RVA 0x1010 (raw file offset 0x210).
+        bytes.replaceSubrange(0x210..<0x216, with: [0xB8, 0x2A, 0, 0, 0, 0xC3])
+
         // Import directory with one named function and one ordinal import.
         put32(0x1040, at: optional + 120)
         put32(40, at: optional + 124)
@@ -114,6 +117,9 @@ enum PEInspectorTests {
         try Data(bytes).write(to: url)
 
         let report = try PEInspector.inspect(url: url)
+        let interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report)
+        require(interpretedEntryPoint.stoppedByReturn && interpretedEntryPoint[.rax] == 42,
+                "PE-backed entry-point bytes did not execute through the bounded x86-64 interpreter")
 
         // Independent two-section PE fixture for PE32+ load-configuration pointers.
         var loadConfigBytes = Array(repeating: UInt8.zero, count: 0x600)
