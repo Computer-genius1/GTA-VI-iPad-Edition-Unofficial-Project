@@ -59,10 +59,13 @@ struct X64Sandbox {
     static let maximumStackEntries = 256
     static let maximumCallDepth = 64
 
-    /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
-    /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register, PUSH immediate, and NOP.
-    /// MOV supports 32-bit and 64-bit register operands, 8/16-bit MOV register/memory/immediate transfers, MOVZX/MOVSX from mapped byte/word memory, MOVSXD sign extension, plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
-    /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
+    /// A deliberately limited x86-64 subset for synthetic byte sequences:
+    /// width-specific MOV, MOVSX/MOVZX/MOVSXD, LEA, XCHG, arithmetic/logical,
+    /// signed IMUL, INC/DEC, shifts, short/near branches, relative CALL/RET,
+    /// bounded PUSH/POP, and NOP.
+    /// Memory operations use a caller-supplied bounded region with base/SIB,
+    /// displacement, and RIP-relative addressing. Unsupported encodings fail closed.
+    /// This is not a PE loader, JIT, ABI, operating-system, or Xbox runtime.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil, programBaseAddress: UInt64 = 0x4_0000) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
         guard bytes.count <= maximumProgramBytes else { throw SandboxError.programTooLarge }
