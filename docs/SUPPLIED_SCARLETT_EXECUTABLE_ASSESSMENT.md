@@ -89,6 +89,7 @@ The base-relocation directory is present at RVA `0x0AF41000`, size `0x0012A350`.
 - Relocation entries including ABSOLUTE padding: **599,676**
 - `DIR64`: **598,282**
 - `ABSOLUTE`: **1,394**
+- Validated non-ABSOLUTE target RVAs: **598,282** (all fall within mapped header/section ranges under the current bounds checks).
 
 This is a large relocation workload. The current project inventories these records only; it does not apply them. A future implementation must validate each target RVA and perform overflow-safe 64-bit rebasing against a synthetic test image before considering any larger loader work.
 
