@@ -12,6 +12,11 @@ enum PEInspectorTests {
                 bytes[offset + index] = UInt8(truncatingIfNeeded: value >> (index * 8))
             }
         }
+        func put64(_ value: UInt64, at offset: Int) {
+            for index in 0..<8 {
+                bytes[offset + index] = UInt8(truncatingIfNeeded: value >> (index * 8))
+            }
+        }
 
         // DOS + PE32+ headers.
         bytes[0] = 0x4D
@@ -25,6 +30,11 @@ enum PEInspectorTests {
 
         let optional = 0x98
         put16(0x20B, at: optional)
+        put32(0x1010, at: optional + 16)
+        put64(0x140000000, at: optional + 24)
+        put32(0x1000, at: optional + 32)
+        put32(0x200, at: optional + 36)
+        put32(0x2000, at: optional + 56)
         put32(0x200, at: optional + 60) // SizeOfHeaders
         put16(3, at: optional + 68) // Windows console
         put32(16, at: optional + 108) // NumberOfRvaAndSizes
@@ -40,6 +50,7 @@ enum PEInspectorTests {
         put32(0x1000, at: section + 12)
         put32(0x200, at: section + 16)
         put32(0x200, at: section + 20)
+        put32(0xE0000020, at: section + 36)
 
         // One relocation block: DIR64 at RVA 0x1010 plus ABSOLUTE padding.
         put32(0x1000, at: 0x200)
@@ -55,6 +66,12 @@ enum PEInspectorTests {
 
         let report = try PEInspector.inspect(url: url)
         require(report.architecture == "x86-64", "PE inspector architecture identification failed")
+        require(report.imageBase == 0x140000000 && report.entryPointRVA == 0x1010,
+                "PE image base or entry point inventory failed")
+        require(report.sizeOfImage == 0x2000 && report.sectionAlignment == 0x1000 &&
+                report.fileAlignment == 0x200, "PE image sizing/alignment inventory failed")
+        require(report.sectionDetails.first?.permissions == "RWX",
+                "PE section permission decoding failed")
         require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
         require(report.relocationSummary.blockCount == 1, "Relocation block count was incorrect")
         require(report.relocationSummary.entryCount == 2, "Relocation entry count was incorrect")
@@ -68,6 +85,12 @@ enum PEInspectorTests {
 
         let json = try JSONSerialization.jsonObject(with: Data(report.manifestJSON.utf8)) as? [String: Any]
         require(json?["schemaVersion"] as? Int == 2, "PE manifest schema version was incorrect")
+        let layoutJSON = json?["imageLayout"] as? [String: Any]
+        require(layoutJSON?["imageBase"] as? String == "0x0000000140000000",
+                "PE image layout was missing from JSON export")
+        let sectionJSON = (json?["sections"] as? [[String: Any]])?.first
+        require(sectionJSON?["permissions"] as? String == "RWX",
+                "PE section details were missing from JSON export")
         let relocationJSON = json?["baseRelocations"] as? [String: Any]
         require(relocationJSON?["blockCount"] as? Int == 1, "Relocation summary was missing from JSON export")
 
