@@ -545,6 +545,44 @@ struct X64Sandbox {
                 executed += 1
                 continue
             }
+            // Arithmetic/logical memory forms use the same bounded region as MOV.
+            // 16-bit arithmetic memory operands are deliberately not implemented.
+            if mode != 0b11 && isArithmetic {
+                guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
+                guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                   rmLow: rmLow, rex: rex, registers: registers,
+                                                   programBaseAddress: programBaseAddress)
+                let width64 = (rex & 0x08) != 0
+                let memoryValue = width64 ? try mapped.readUInt64(at: address)
+                                          : UInt64(try mapped.readUInt32(at: address))
+                let operation: UInt8
+                switch opcode {
+                case 0x01: operation = 0       // ADD r/m, reg
+                case 0x09: operation = 1       // OR r/m, reg
+                case 0x21: operation = 4       // AND r/m, reg
+                case 0x29: operation = 5       // SUB r/m, reg
+                case 0x31: operation = 6       // XOR r/m, reg
+                case 0x39, 0x3B: operation = 7 // CMP
+                case 0x85: operation = 8       // TEST
+                default: throw SandboxError.unsupportedInstruction("memory arithmetic opcode")
+                }
+                let lhs = opcode == 0x3B ? registers[reg] : memoryValue
+                let rhs = opcode == 0x3B ? memoryValue : registers[reg]
+                let outcome = try applyArithmetic(operation, lhs: lhs, rhs: rhs,
+                                                  width64: width64, flags: &flags)
+                if outcome.writes {
+                    if width64 {
+                        try mapped.writeUInt64(outcome.value, at: address)
+                    } else {
+                        try mapped.writeUInt32(UInt32(truncatingIfNeeded: outcome.value), at: address)
+                    }
+                }
+                memoryState = mapped
+                executed += 1
+                continue
+            }
+
             guard mode == 0b11 else { throw SandboxError.unsupportedAddressingMode }
             let left = registers[rm]
             let right = registers[reg]
