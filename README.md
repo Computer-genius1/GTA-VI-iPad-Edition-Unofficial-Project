@@ -19,6 +19,7 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (limited subset; not a general emulator).
 - [x] Add a sparse PE image map plan, bounded file-backed RVA reader, zero-fill handling, and capped in-memory patch overlay.
 - [x] Add a sparse guest virtual-address space that translates image VAs to validated RVAs, supports bounded reads and permission-checked overlays, and avoids allocating the full PE image.
+- [x] Initialize a bounded guest TLS template and zero-fill block, write the guest TLS index, and rebase callback addresses; callbacks are inventoried but not executed.
 - [x] Apply validated PE32+ DIR64 relocations to a rebased sparse guest image through a page-based, bounded loader-only overlay; target reads are batched by 4 KiB page, and the original executable remains unchanged.
 - [x] Store patches in a byte-mask page overlay rather than one dictionary entry per patched byte, capped at 8 MiB of patched data.
 - [x] Fetch relocated executable instructions through the overlay and verify a rebased synthetic PE entry point can read its relocated guest data.
@@ -42,7 +43,7 @@ The stages below track engineering work, not a prediction that the supplied game
 1. **PE instruction fetch and interpreter bridge — prototype complete.** A single executable page can be fetched and interpreted with a 256-instruction ceiling.
 2. **PE image loading — partial.** Header/section validation, sparse file-backed reads, zero-fill, guest virtual addresses, bounded overlays, and synthetic DIR64 rebasing exist. A complete loader still needs broader mapping semantics and production-scale validation against the supplied executable.
 3. **Windows/Xbox import dispatch — early prototype.** The 68-module / 587-symbol import map and IAT slot plan exist. Four deterministic guest-side bootstrap adapters can be installed into synthetic IAT slots and invoked by bounded indirect CALLs. This has synthetic PE test coverage but has not yet been validated against the supplied executable's complete import table. No Xbox service adapters exist.
-4. **Guest process environment — partial.** The interpreter can use a bounded guest stack and sparse guest image memory. TLS, exception/unwind execution, security-cookie initialization, ABI details, and process services are not implemented.
+4. **Guest process environment — partial.** The interpreter can use a bounded guest stack and sparse guest image memory. TLS template/index initialization and callback-address rebasing are implemented, but TLS callbacks are not executed. Exception/unwind execution, security-cookie initialization, full ABI details, and process services remain incomplete.
 5. **x86-64 CPU coverage — partial.** The interpreter supports a deliberately limited instruction subset. The supplied executable's full instruction stream has not been validated against it.
 6. **Xbox system services — not started.** Xbox memory allocation/mapping, threading, synchronization, storage, and platform service adapters remain to be researched and implemented.
 7. **Graphics translation — not started.** There is a native Metal capability probe, but no Xbox D3D12/GDK-to-Metal translation layer.
