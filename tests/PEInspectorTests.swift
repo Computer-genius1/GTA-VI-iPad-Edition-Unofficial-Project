@@ -117,48 +117,100 @@ enum PEInspectorTests {
         defer { try? FileManager.default.removeItem(at: url) }
         try Data(bytes).write(to: url)
 
-        // Deterministic guest bootstrap imports used by the statically inspected startup stub.
-        var bootstrapMemory: any X64MemoryAccess = try X64VirtualMemory(
+        let report = try PEInspector.inspect(url: url)
+
+        // Install exact-match guest import stubs into synthetic IAT slots.
+        let bootstrapLibraries = [
+            PEImportLibrary(module: "api-ms-win-core-sysinfo-l1-1-0.dll",
+                            symbols: ["GetSystemTimeAsFileTime"], iatSlotRVAs: [0x10C0]),
+            PEImportLibrary(module: "api-ms-win-core-processthreads-l1-1-0.dll",
+                            symbols: ["GetCurrentThreadId", "GetCurrentProcessId"],
+                            iatSlotRVAs: [0x10C8, 0x10D0]),
+            PEImportLibrary(module: "api-ms-win-core-profile-l1-1-0.dll",
+                            symbols: ["QueryPerformanceCounter"], iatSlotRVAs: [0x10D8])
+        ]
+        var importImage = PEGuestAddressSpace(url: url, report: report)
+        var importDispatcher = X64GuestImportDispatcher(
+            environment: PEGuestBootstrapEnvironment.testEnvironment
+        )
+        let installation = try PEGuestImportInstaller.install(
+            libraries: bootstrapLibraries,
+            imageBase: report.imageBase,
+            memory: &importImage,
+            dispatcher: &importDispatcher
+        )
+        require(installation.totalImports == 4 && installation.installedThunks == 4 &&
+                installation.missingIATSlots == 0 && installation.unresolvedImports == 0,
+                "Guest import installer did not install all four exact-match bootstrap imports")
+        let installedFileTimeThunk = try importImage.readUInt64(at: report.imageBase + 0x10C0)
+        require(installedFileTimeThunk == X64GuestImportStub.getSystemTimeAsFileTime.guestAddress,
+                "Guest import installer wrote the wrong IAT thunk address")
+
+        func callStubProgram(_ target: UInt64, rcx: UInt64? = nil) -> [UInt8] {
+            var program: [UInt8] = []
+            func appendImmediate(_ value: UInt64, to bytes: inout [UInt8]) {
+                bytes += (0..<8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }
+            }
+            if let rcx {
+                program += [0x48, 0xB9] // MOV RCX, imm64
+                appendImmediate(rcx, to: &program)
+            }
+            program += [0x48, 0xB8] // MOV RAX, imm64
+            appendImmediate(target, to: &program)
+            program += [0xFF, 0xD0, 0xC3] // CALL RAX; RET
+            return program
+        }
+
+        let bootstrapEnvironment = PEGuestBootstrapEnvironment.testEnvironment
+        var importTestMemory: any X64MemoryAccess = try X64VirtualMemory(
             baseAddress: 0x7000, size: 256, access: .readWrite
         )
-        let bootstrapEnvironment = PEGuestBootstrapEnvironment.testEnvironment
-        let fileTimeDispatch = try PEGuestImportDispatcher.dispatch(
-            symbol: "GetSystemTimeAsFileTime", arguments: [0x7010],
-            memory: &bootstrapMemory, environment: bootstrapEnvironment
+        let fileTimeCall = try X64Sandbox.execute(
+            callStubProgram(X64GuestImportStub.getSystemTimeAsFileTime.guestAddress, rcx: 0x7010),
+            memory: importTestMemory,
+            importDispatcher: importDispatcher
         )
-        require(fileTimeDispatch == .handled(returnValue: 0),
-                "GetSystemTimeAsFileTime guest adapter was not dispatched")
-        let writtenFileTime = try bootstrapMemory.readUInt64(at: 0x7010)
-        require(writtenFileTime == bootstrapEnvironment.fileTime,
-                "GetSystemTimeAsFileTime guest adapter wrote an unexpected value")
-        let threadDispatch = try PEGuestImportDispatcher.dispatch(
-            symbol: "GetCurrentThreadId", arguments: [],
-            memory: &bootstrapMemory, environment: bootstrapEnvironment
-        )
-        require(threadDispatch == .handled(returnValue: UInt64(bootstrapEnvironment.threadID)),
-                "GetCurrentThreadId guest adapter returned an unexpected ID")
-        let processDispatch = try PEGuestImportDispatcher.dispatch(
-            symbol: "GetCurrentProcessId", arguments: [],
-            memory: &bootstrapMemory, environment: bootstrapEnvironment
-        )
-        require(processDispatch == .handled(returnValue: UInt64(bootstrapEnvironment.processID)),
-                "GetCurrentProcessId guest adapter returned an unexpected ID")
-        let counterDispatch = try PEGuestImportDispatcher.dispatch(
-            symbol: "QueryPerformanceCounter", arguments: [0x7018],
-            memory: &bootstrapMemory, environment: bootstrapEnvironment
-        )
-        require(counterDispatch == .handled(returnValue: 1),
-                "QueryPerformanceCounter guest adapter did not return TRUE")
-        let writtenCounter = try bootstrapMemory.readUInt64(at: 0x7018)
-        require(writtenCounter == bootstrapEnvironment.performanceCounter,
-                "QueryPerformanceCounter guest adapter wrote an unexpected value")
-        let unsupportedDispatch = try PEGuestImportDispatcher.dispatch(
-            symbol: "CreateFileW", arguments: [], memory: &bootstrapMemory
-        )
-        require(unsupportedDispatch == .unsupported,
-                "Unimplemented guest import was incorrectly marked handled")
+        require(fileTimeCall.stoppedByReturn && fileTimeCall[.rax] == 0,
+                "Guest CALL did not dispatch GetSystemTimeAsFileTime")
+        let returnedFileTime = try fileTimeCall.memory?.readUInt64(at: 0x7010)
+        require(returnedFileTime == bootstrapEnvironment.fileTime,
+                "GetSystemTimeAsFileTime guest CALL wrote the wrong FILETIME")
 
-        let report = try PEInspector.inspect(url: url)
+        let threadCall = try X64Sandbox.execute(
+            callStubProgram(X64GuestImportStub.getCurrentThreadId.guestAddress),
+            memory: importTestMemory, importDispatcher: importDispatcher
+        )
+        require(threadCall.stoppedByReturn && threadCall[.rax] == UInt64(bootstrapEnvironment.threadID),
+                "Guest CALL did not return the configured thread ID")
+
+        let processCall = try X64Sandbox.execute(
+            callStubProgram(X64GuestImportStub.getCurrentProcessId.guestAddress),
+            memory: importTestMemory, importDispatcher: importDispatcher
+        )
+        require(processCall.stoppedByReturn && processCall[.rax] == UInt64(bootstrapEnvironment.processID),
+                "Guest CALL did not return the configured process ID")
+
+        let counterCall = try X64Sandbox.execute(
+            callStubProgram(X64GuestImportStub.queryPerformanceCounter.guestAddress, rcx: 0x7018),
+            memory: importTestMemory, importDispatcher: importDispatcher
+        )
+        require(counterCall.stoppedByReturn && counterCall[.rax] == 1,
+                "Guest CALL did not dispatch QueryPerformanceCounter")
+        let returnedCounter = try counterCall.memory?.readUInt64(at: 0x7018)
+        require(returnedCounter == bootstrapEnvironment.performanceCounter,
+                "QueryPerformanceCounter guest CALL wrote the wrong counter value")
+
+        var unresolvedImage = PEGuestAddressSpace(url: url, report: report)
+        var unresolvedDispatcher = X64GuestImportDispatcher()
+        let unresolvedInstall = try PEGuestImportInstaller.install(
+            libraries: [PEImportLibrary(module: "unknown.dll", symbols: ["CreateFileW"],
+                                        iatSlotRVAs: [0x10C0])],
+            imageBase: report.imageBase,
+            memory: &unresolvedImage,
+            dispatcher: &unresolvedDispatcher
+        )
+        require(unresolvedInstall.installedThunks == 0 && unresolvedInstall.unresolvedImports == 1,
+                "Unknown guest imports must remain unresolved rather than receive guessed stubs")
         var entryPointMemory = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
         let interpretedEntryPoint: X64Sandbox.Result
         do {
