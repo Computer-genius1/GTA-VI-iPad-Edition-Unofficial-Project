@@ -135,7 +135,33 @@ enum PEImportCompatibilityCatalog {
         "api-ms-win-crt-runtime-l1-1-0.dll!__p___argv":
             (.implemented, "Returns the guest argv pointer-variable address from the initialized process environment."),
         "api-ms-win-crt-runtime-l1-1-0.dll!__p___argc":
-            (.implemented, "Returns the guest argc variable address from the initialized process environment.")
+            (.implemented, "Returns the guest argc variable address from the initialized process environment."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_set_app_type":
+            (.implemented, "Stores the bounded guest CRT application-type setting."),
+        "api-ms-win-crt-stdio-l1-1-0.dll!_set_fmode":
+            (.implemented, "Stores the bounded guest CRT file-mode setting."),
+        "api-ms-win-crt-stdio-l1-1-0.dll!__p__commode":
+            (.implemented, "Returns the guest commode variable address in process environment memory."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_configure_narrow_argv":
+            (.implemented, "Stores the narrow-argv configuration mode in guest CRT state."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_initialize_narrow_environment":
+            (.implemented, "Marks the bounded guest narrow environment as initialized."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_initialize_onexit_table":
+            (.implemented, "Initializes a guest on-exit table with bounded array pointers and capacity."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_register_onexit_function":
+            (.implemented, "Adds a callback to a validated guest on-exit table and advances its end pointer."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_crt_atexit":
+            (.implemented, "Records a guest CRT atexit callback in bounded import state."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_errno":
+            (.implemented, "Returns the guest errno variable address in process environment memory."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_get_errno":
+            (.implemented, "Writes the guest CRT errno value to a caller-supplied guest pointer."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_set_errno":
+            (.implemented, "Updates guest CRT errno state and synchronizes its guest memory variable."),
+        "api-ms-win-crt-math-l1-1-0.dll!__setusermatherr":
+            (.implemented, "Stores the guest user-math-error handler pointer."),
+        "api-ms-win-crt-locale-l1-1-0.dll!_configthreadlocale":
+            (.implemented, "Stores the guest thread-locale mode and returns the previous mode.")
     ]
 
     static func assessment(module: String, symbol: String) -> PEImportAssessment {
