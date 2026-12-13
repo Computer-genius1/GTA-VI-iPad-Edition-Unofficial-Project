@@ -60,7 +60,7 @@ Notable Xbox / Scarlett-specific dependencies include:
 - `Bink2Scarlett.dll`: Scarlett-specific Bink video playback APIs.
 - `chad.dll`: XDsp audio/DSP interfaces.
 
-The file also imports Windows API-set modules, Win32 windowing, synchronization, memory, filesystem, networking, Media Foundation, WinHTTP, COM, Winsock, and Microsoft C/C++ runtime functions. Several imports use ordinals rather than names. A compatibility layer would need to account for all imports actually reached at runtime, dynamic `LoadLibrary`/`GetProcAddress` behavior, and the relevant calling conventions and data structures. Static import discovery alone is not enough to determine runtime reachability. The complete 68-module inventory and per-module symbol counts are in [SUPPLIED_SCARLETT_IMPORT_MODULES.md](SUPPLIED_SCARLETT_IMPORT_MODULES.md).
+The inspector now also records the IAT slot RVA for each imported symbol, preserving the symbol-to-slot order needed for later static call-site mapping. This does not resolve the slot to a host function or provide an ABI bridge. The file also imports Windows API-set modules, Win32 windowing, synchronization, memory, filesystem, networking, Media Foundation, WinHTTP, COM, Winsock, and Microsoft C/C++ runtime functions. Several imports use ordinals rather than names. A compatibility layer would need to account for all imports actually reached at runtime, dynamic `LoadLibrary`/`GetProcAddress` behavior, and the relevant calling conventions and data structures. Static import discovery alone is not enough to determine runtime reachability. The complete 68-module inventory and per-module symbol counts are in [SUPPLIED_SCARLETT_IMPORT_MODULES.md](SUPPLIED_SCARLETT_IMPORT_MODULES.md).
 
 ## Additional PE directories
 
