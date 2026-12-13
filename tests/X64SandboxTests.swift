@@ -451,6 +451,35 @@ enum X64SandboxTests {
                 (try! wordMoveProgram.memory!.readUInt16(at: 0x12000)) == 0xDEF0,
                 "16-bit MOV register/memory/immediate semantics failed")
 
+        // XCHG accumulator, register, byte-register and mapped-memory forms.
+        let accumulatorXchg = try! X64Sandbox.execute([
+            0xB8,5,0,0,0,
+            0xB9,9,0,0,0,
+            0x91, // XCHG EAX, ECX
+            0xC3
+        ])
+        require(accumulatorXchg[.rax] == 9 && accumulatorXchg[.rcx] == 5,
+                "Accumulator XCHG failed")
+
+        let byteXchg = try! X64Sandbox.execute([
+            0x48,0xB8,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,
+            0x86,0xE0, // XCHG AL, AH
+            0xC3
+        ])
+        require(byteXchg[.rax] == 0x1122334455668877, "Byte XCHG high/low register behavior failed")
+
+        var xchgMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! xchgMemory.writeUInt64(0xAABBCCDD, at: 0x12000)
+        let xchgMemoryResult = try! X64Sandbox.execute([
+            0x48,0xB8,0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0x87,0x03, // XCHG [RBX], RAX
+            0xC3
+        ], memory: xchgMemory)
+        require(xchgMemoryResult[.rax] == 0xAABBCCDD &&
+                (try! xchgMemoryResult.memory!.readUInt64(at: 0x12000)) == 0x8877665544332211,
+                "64-bit memory XCHG failed")
+
         // Byte MOV supports low-byte registers, legacy high-byte registers, and mapped memory.
         let highByteMove = try! X64Sandbox.execute([
             0x48,0xB8,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,
