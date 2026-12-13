@@ -158,6 +158,14 @@ enum X64SandboxTests {
         require(shift32[.rax] == 0x80000000 && shift32.flags.sign,
                 "32-bit SHL did not preserve operand width")
 
+        // PUSH sign-extended imm8 and imm32 values onto the bounded interpreter stack.
+        let pushImmediate8 = try! X64Sandbox.execute([0x6A,0xFF,0x58,0xC3])
+        require(pushImmediate8[.rax] == UInt64.max, "PUSH imm8 did not sign-extend")
+        let pushImmediate32 = try! X64Sandbox.execute([
+            0x68,0x78,0x56,0x34,0x12,0x5B,0xC3
+        ])
+        require(pushImmediate32[.rbx] == 0x12345678, "PUSH imm32 did not preserve its value")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
