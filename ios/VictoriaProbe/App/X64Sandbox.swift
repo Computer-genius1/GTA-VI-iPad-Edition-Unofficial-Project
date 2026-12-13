@@ -100,7 +100,7 @@ struct X64Sandbox {
 
             // Do not silently execute 16-bit forms using 32-bit semantics.
             // Only the explicitly implemented MOV forms accept operand-size override.
-            let supportsOperand16 = [UInt8(0x88),0x89,0x8A,0x8B,0xC6,0xC7,0x90].contains(opcode)
+            let supportsOperand16 = [UInt8(0x88),0x89,0x8A,0x8B,0xC6,0xC7,0x90].contains(opcode) || (opcode >= 0xB8 && opcode <= 0xBF)
             guard !operand16 || supportsOperand16 else {
                 throw SandboxError.unsupportedInstruction("16-bit operand-size override for opcode 0x\(String(format: "%02X", opcode))")
             }
@@ -164,10 +164,17 @@ struct X64Sandbox {
                 executed += 1
                 continue
             }
-            // MOV r64, imm64.
-            if opcode >= 0xB8 && opcode <= 0xBF && (rex & 0x08) != 0 {
+            // MOV r16/r32/r64, immediate with architectural zero-extension/partial-write rules.
+            if opcode >= 0xB8 && opcode <= 0xBF {
                 let index = Int(opcode - 0xB8) + ((rex & 0x01) == 0 ? 0 : 8)
-                registers[index] = try readUInt64(bytes, at: &ip)
+                if (rex & 0x08) != 0 {
+                    registers[index] = try readUInt64(bytes, at: &ip)
+                } else if operand16 {
+                    let immediate = try readUInt16(bytes, at: &ip)
+                    registers[index] = (registers[index] & ~UInt64(0xFFFF)) | UInt64(immediate)
+                } else {
+                    registers[index] = UInt64(try readUInt32(bytes, at: &ip))
+                }
                 executed += 1
                 continue
             }
