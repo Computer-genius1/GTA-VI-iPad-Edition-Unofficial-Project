@@ -415,6 +415,11 @@ enum PEInspectorTests {
         let runtimeOverlayRead = try runtimeOverlay.read(rva: 0x1010, count: 4)
         require(runtimeOverlayRead == Data([0xAA, 0xBB, 0xCC, 0xDD]),
                 "Runtime patch overlay did not return patched bytes")
+        try runtimeOverlay.write(rva: 0x1010, bytes: Data([0xEE]), mode: .runtime)
+        let overwrittenOverlayRead = try runtimeOverlay.read(rva: 0x1010, count: 4)
+        require(overwrittenOverlayRead == Data([0xEE, 0xBB, 0xCC, 0xDD]) &&
+                runtimeOverlay.patchByteCount == 4 && runtimeOverlay.cachedPatchPageCount == 1,
+                "Page-based patch overlay miscounted overwritten bytes or allocated duplicate pages")
         let sourceFileAfterOverlay = try Data(contentsOf: url)
         require(runtimeOverlay.patchByteCount == 4 && sourceFileAfterOverlay == Data(bytes),
                 "Patch overlay changed the source file or miscounted patch bytes")
