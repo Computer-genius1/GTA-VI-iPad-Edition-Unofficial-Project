@@ -1173,6 +1173,81 @@ enum PEInspector {
             }
         }
 
+        var loadConfigInfo: PELoadConfigInfo?
+        if directoryCount > 10, optionalSize >= 200 {
+            let loadConfigRVA = try readUInt32(data, at: optional + 112 + 10 * 8)
+            let loadConfigDirectorySize = try readUInt32(data, at: optional + 112 + 10 * 8 + 4)
+            if loadConfigRVA != 0 || loadConfigDirectorySize != 0 {
+                guard loadConfigRVA != 0, loadConfigDirectorySize >= 148 else {
+                    throw InspectionError.invalidLoadConfig
+                }
+                let loadConfigOffset = try fileOffset(for: loadConfigRVA, length: 4)
+                let declaredSize = try readUInt32(data, at: loadConfigOffset)
+                guard declaredSize >= 148, declaredSize <= loadConfigDirectorySize else {
+                    throw InspectionError.invalidLoadConfig
+                }
+                _ = try fileOffset(for: loadConfigRVA, length: Int(declaredSize))
+
+                func optionalLoadConfigPointer(_ value: UInt64) throws -> UInt32? {
+                    guard value != 0 else { return nil }
+                    guard value >= imageBase else { throw InspectionError.invalidLoadConfig }
+                    let relative = value - imageBase
+                    guard relative < UInt64(sizeOfImage), relative <= UInt64(UInt32.max) else {
+                        throw InspectionError.invalidLoadConfig
+                    }
+                    let rva = UInt32(relative)
+                    guard isMappedImageRange(rva, length: 1) else {
+                        throw InspectionError.invalidLoadConfig
+                    }
+                    return rva
+                }
+
+                let securityCookieRVA = try optionalLoadConfigPointer(
+                    try readUInt64(data, at: loadConfigOffset + 88)
+                )
+                let guardCheckRVA = try optionalLoadConfigPointer(
+                    try readUInt64(data, at: loadConfigOffset + 112)
+                )
+                let guardDispatchRVA = try optionalLoadConfigPointer(
+                    try readUInt64(data, at: loadConfigOffset + 120)
+                )
+                let guardTableRVA = try optionalLoadConfigPointer(
+                    try readUInt64(data, at: loadConfigOffset + 128)
+                )
+                let guardCount = try readUInt64(data, at: loadConfigOffset + 136)
+                let guardFlags = try readUInt32(data, at: loadConfigOffset + 144)
+                guard guardCount <= 1_000_000,
+                      (guardCount == 0) == (guardTableRVA == nil) else {
+                    throw InspectionError.invalidLoadConfig
+                }
+                if let guardTableRVA, guardCount > 0 {
+                    let tableBytes = guardCount.multipliedReportingOverflow(by: 4)
+                    guard !tableBytes.overflow,
+                          isMappedImageRange(guardTableRVA, length: tableBytes.partialValue) else {
+                        throw InspectionError.invalidLoadConfig
+                    }
+                }
+                if let securityCookieRVA {
+                    let isWritable = sections.contains { section in
+                        section.characteristics & 0x8000_0000 != 0 &&
+                        securityCookieRVA >= section.virtualAddress &&
+                        UInt64(securityCookieRVA) + 8 <=
+                            UInt64(section.virtualAddress) + UInt64(max(section.virtualSize, section.rawSize))
+                    }
+                    guard isWritable else { throw InspectionError.invalidLoadConfig }
+                }
+                loadConfigInfo = PELoadConfigInfo(
+                    declaredSize: declaredSize,
+                    securityCookieRVA: securityCookieRVA,
+                    guardCFCheckPointerRVA: guardCheckRVA,
+                    guardCFDispatchPointerRVA: guardDispatchRVA,
+                    guardCFFunctionTableRVA: guardTableRVA,
+                    guardCFFunctionCount: guardCount,
+                    guardFlags: guardFlags
+                )
+            }
+        }
+
         var importLibraries: [PEImportLibrary] = []
         var totalImportedSymbols = 0
         if directoryCount > 1, optionalSize >= 128 {
@@ -1404,6 +1479,7 @@ enum PEInspector {
         case invalidRelocationTable
         case invalidExceptionDirectory
         case invalidTLSDirectory
+        case invalidLoadConfig
         case invalidImportTable
         case fileTooLarge
         case truncatedFile
@@ -1421,6 +1497,7 @@ enum PEInspector {
             case .invalidRelocationTable: return "The PE base-relocation directory is malformed or exceeds the safety limits."
             case .invalidExceptionDirectory: return "The PE exception directory is malformed or outside raw section data."
             case .invalidTLSDirectory: return "The PE TLS directory, template, index, or callback array is invalid."
+            case .invalidLoadConfig: return "The PE load-configuration directory or its security/CFG pointers are invalid."
             case .invalidImportTable: return "The PE import table exceeds the symbol safety limit."
             case .fileTooLarge: return "The selected executable exceeds the 512 MiB inspection safety limit."
             case .truncatedFile: return "The selected file is truncated or malformed."
