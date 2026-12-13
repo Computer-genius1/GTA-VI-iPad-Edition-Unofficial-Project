@@ -480,6 +480,14 @@ struct X64Sandbox {
                     continue
                 }
 
+                if second == 0x31 { // RDTSC: deterministic guest counter, not host CPU state.
+                    let timestamp = UInt64(executed + 1) * 10_000 + 1_000_000
+                    registers[Register.rax.rawValue] = UInt64(UInt32(truncatingIfNeeded: timestamp))
+                    registers[Register.rdx.rawValue] = UInt64(UInt32(truncatingIfNeeded: timestamp >> 32))
+                    executed += 1
+                    continue
+                }
+
                 // BT r/m64, r64; register operands only for this startup CPU-feature probe.
                 if second == 0xA3 {
                     let modRM = try readByte(bytes, at: &ip)
@@ -1555,14 +1563,14 @@ struct X64Sandbox {
                 eax: 0x0080_0F12,
                 ebx: 0,
                 ecx: 0,
-                edx: (1 << 0) | (1 << 4) | (1 << 8) | (1 << 15) | (1 << 19)
+                edx: (1 << 4) | (1 << 15)
             )
         case 7 where subleaf == 0:
             return CPUIDValues(eax: 0, ebx: 0, ecx: 0, edx: 0)
         case 0x8000_0000:
             return CPUIDValues(eax: 0x8000_0008, ebx: 0, ecx: 0, edx: 0)
         case 0x8000_0001:
-            return CPUIDValues(eax: 0, ebx: 0, ecx: 0, edx: (1 << 20) | (1 << 29))
+            return CPUIDValues(eax: 0, ebx: 0, ecx: 0, edx: (1 << 29))
         case 0x8000_0007:
             return CPUIDValues(eax: 0, ebx: 0, ecx: 0, edx: 1 << 8)
         case 0x8000_0008:
