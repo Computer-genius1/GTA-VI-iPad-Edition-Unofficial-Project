@@ -86,6 +86,12 @@ enum X64GuestImportStub: CaseIterable, Sendable {
     case getCurrentThreadId
     case getCurrentProcessId
     case queryPerformanceCounter
+    case initializeCriticalSectionAndSpinCount
+    case getModuleHandleW
+    case getProcAddress
+    case createEventW
+    case sleepConditionVariableCS
+    case wakeAllConditionVariable
     case initterm
     case inittermE
     case registerThreadLocalAtexitCallback
@@ -116,6 +122,12 @@ enum X64GuestImportStub: CaseIterable, Sendable {
         case .getCurrentThreadId: return 0x0000_7FFF_FF00_0200
         case .getCurrentProcessId: return 0x0000_7FFF_FF00_0300
         case .queryPerformanceCounter: return 0x0000_7FFF_FF00_0400
+        case .initializeCriticalSectionAndSpinCount: return 0x0000_7FFF_FF00_1C00
+        case .getModuleHandleW: return 0x0000_7FFF_FF00_1D00
+        case .getProcAddress: return 0x0000_7FFF_FF00_1E00
+        case .createEventW: return 0x0000_7FFF_FF00_1F00
+        case .sleepConditionVariableCS: return 0x0000_7FFF_FF00_2000
+        case .wakeAllConditionVariable: return 0x0000_7FFF_FF00_2100
         case .initterm: return 0x0000_7FFF_FF00_0500
         case .inittermE: return 0x0000_7FFF_FF00_0600
         case .registerThreadLocalAtexitCallback: return 0x0000_7FFF_FF00_0700
@@ -152,6 +164,14 @@ enum X64GuestImportStub: CaseIterable, Sendable {
             return .getCurrentProcessId
         case "api-ms-win-core-profile-l1-1-0.dll!QueryPerformanceCounter":
             return .queryPerformanceCounter
+        case "api-ms-win-core-synch-l1-1-0.dll!InitializeCriticalSectionAndSpinCount":
+            return .initializeCriticalSectionAndSpinCount
+        case "api-ms-win-core-libraryloader-l1-2-0.dll!GetModuleHandleW":
+            return .getModuleHandleW
+        case "api-ms-win-core-libraryloader-l1-2-0.dll!GetProcAddress":
+            return .getProcAddress
+        case "api-ms-win-core-synch-l1-1-0.dll!CreateEventW":
+            return .createEventW
         case "api-ms-win-crt-runtime-l1-1-0.dll!_initterm":
             return .initterm
         case "api-ms-win-crt-runtime-l1-1-0.dll!_initterm_e":
@@ -210,10 +230,21 @@ struct X64GuestAppNotification: Equatable {
     let context: UInt64
 }
 
+struct X64GuestEvent: Equatable {
+    let handle: UInt64
+    let manualReset: Bool
+    var signaled: Bool
+}
+
 final class X64GuestImportState {
     var registeredAppStateNotifications: [X64GuestAppNotification] = []
     var registeredAppConstrainedNotifications: [X64GuestAppNotification] = []
     var nextAppNotificationHandle: UInt64 = 0x0000_7FFF_FF00_8000
+    var nextEventHandle: UInt64 = 0x0000_7FFF_FF00_A000
+    let synchronizationModuleHandle: UInt64 = 0x0000_7FFF_FF10_0000
+    var events: [UInt64: X64GuestEvent] = [:]
+    var conditionVariableWakeGenerations: [UInt64: UInt64] = [:]
+    var lastError: UInt32 = 0
     var registeredThreadLocalAtexitCallbacks: [UInt64] = []
     var onExitCallbacks: [UInt64] = []
     var appType: UInt32 = 0
@@ -250,6 +281,12 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
     ) {
         self.environment = environment
         self.state = state
+        // These two exports are resolved dynamically by GetProcAddress rather than
+        // appearing as direct PE imports, so register their guest thunks up front.
+        self.registered = [
+            X64GuestImportStub.sleepConditionVariableCS.guestAddress: .sleepConditionVariableCS,
+            X64GuestImportStub.wakeAllConditionVariable.guestAddress: .wakeAllConditionVariable
+        ]
     }
 
     mutating func register(_ stub: X64GuestImportStub) {
