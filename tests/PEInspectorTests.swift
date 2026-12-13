@@ -295,7 +295,7 @@ enum PEInspectorTests {
         require(stackExecution.stoppedByReturn && stackExecution[.rax] == 0x12345678,
                 "x86-64 interpreter could not write and read its guest stack through process memory")
                 let processImageData = try guestProcessMemory.read(at: guestEntryAddress, count: 6)
-        require(processImageData == guestEntryBytes,
+        require(processImageData == Array(guestEntryBytes),
                 "Guest process memory did not route image reads to the sparse PE address space")
         require((try? guestProcessMemory.readUInt64(at: 4_090)) == nil,
                 "Guest process memory accepted a stack read outside its bounded stack")
