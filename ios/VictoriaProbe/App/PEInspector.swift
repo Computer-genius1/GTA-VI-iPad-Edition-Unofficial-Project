@@ -1003,7 +1003,7 @@ struct PEExecutableCodeWindow: Sendable {
 }
 
 /// Runs a bounded contiguous executable window from the PE entry point through the interpreter.
-/// The window spans at most 16 PE pages, centered around the entry-point page where possible.
+/// The window spans at most 256 PE pages, centered around the entry-point page where possible.
 enum PEEntryPointExecutionProbe {
     static func run(
         url: URL,
