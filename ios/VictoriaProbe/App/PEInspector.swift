@@ -126,6 +126,55 @@ enum PEImportCompatibilityCatalog {
     }
 }
 
+/// Deterministic guest-only values for the small Windows bootstrap API subset.
+struct PEGuestBootstrapEnvironment: Sendable {
+    let fileTime: UInt64
+    let threadID: UInt32
+    let processID: UInt32
+    let performanceCounter: UInt64
+
+    static let testEnvironment = PEGuestBootstrapEnvironment(
+        fileTime: 0x01DB_A5E0_0000_0000,
+        threadID: 0x1001,
+        processID: 0x2001,
+        performanceCounter: 0x0000_0000_00F4_2400
+    )
+}
+
+enum PEGuestImportDispatchResult: Equatable {
+    case handled(returnValue: UInt64)
+    case unsupported
+}
+
+/// First guest-side bootstrap adapters for APIs observed in the supplied entry-point
+/// startup disassembly. Values are deterministic test-environment values, not host APIs.
+/// This dispatcher is not yet wired into the interpreter's indirect-call path or IAT.
+enum PEGuestImportDispatcher {
+    static func dispatch(
+        symbol: String,
+        arguments: [UInt64],
+        memory: inout any X64MemoryAccess,
+        environment: PEGuestBootstrapEnvironment = .testEnvironment
+    ) throws -> PEGuestImportDispatchResult {
+        switch symbol.lowercased() {
+        case "getsystemtimeasfiletime":
+            guard let output = arguments.first else { return .unsupported }
+            try memory.writeUInt64(environment.fileTime, at: output)
+            return .handled(returnValue: 0)
+        case "getcurrentthreadid":
+            return .handled(returnValue: UInt64(environment.threadID))
+        case "getcurrentprocessid":
+            return .handled(returnValue: UInt64(environment.processID))
+        case "queryperformancecounter":
+            guard let output = arguments.first else { return .unsupported }
+            try memory.writeUInt64(environment.performanceCounter, at: output)
+            return .handled(returnValue: 1)
+        default:
+            return .unsupported
+        }
+    }
+}
+
 /// Ordered import-to-IAT slot inventory used as the input to a future guest import dispatcher.
 /// It deliberately contains no host function pointers and does not claim an adapter exists.
 struct PEImportBindingSlot: Sendable, Identifiable {
