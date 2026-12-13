@@ -17,7 +17,7 @@ enum X64SandboxTests {
             return false
         }
 
-        var bootstrapMemory = try! X64VirtualMemory(baseAddress: 0x50000, size: 64)
+        let bootstrapMemory = try! X64VirtualMemory(baseAddress: 0x50000, size: 64)
         var bootstrapDispatcher = X64GuestImportDispatcher()
         bootstrapDispatcher.register(.getCurrentProcessId)
         let bootstrapStubAddress = X64GuestImportStub.getCurrentProcessId.guestAddress
@@ -33,7 +33,7 @@ enum X64SandboxTests {
             UInt8(truncatingIfNeeded: bootstrapStubAddress >> 56),
             0xFF,0xD0,0xC3
         ], memory: bootstrapMemory, importDispatcher: bootstrapDispatcher)
-        require(bootstrapCall[.rax] == 1,
+        require(bootstrapCall[.rax] == UInt64(PEGuestBootstrapEnvironment.testEnvironment.processID),
                 "Guest import dispatcher did not handle an external indirect CALL")
 
         var crossPageProgram = Array(repeating: UInt8(0x90), count: 8_192)
