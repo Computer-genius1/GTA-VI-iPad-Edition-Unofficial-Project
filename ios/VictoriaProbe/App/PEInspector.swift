@@ -360,6 +360,10 @@ struct PEImportBindingPlan: Sendable {
     var slotCount: Int { slots.count }
     var mappedSlotCount: Int { slots.filter { $0.iatSlotRVA != nil }.count }
     var missingSlotCount: Int { slotCount - mappedSlotCount }
+    var resolvableStubCount: Int {
+        slots.filter { X64GuestImportStub.resolve(module: $0.module, symbol: $0.symbol) != nil }.count
+    }
+    var unresolvedResolverCount: Int { slotCount - resolvableStubCount }
     var implementedAdapterCount: Int { slots.filter { $0.assessment.status == .implemented }.count }
     var unresolvedAdapterCount: Int { slotCount - implementedAdapterCount }
 }
