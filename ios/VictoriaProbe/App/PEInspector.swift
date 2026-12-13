@@ -944,7 +944,7 @@ enum PEInspector {
                     let endRVA = try readUInt32(data, at: record + 4)
                     let unwindRVA = try readUInt32(data, at: record + 8)
                     guard isExecutableImageRange(beginRVA, endRVA),
-                          unwindRVA % 4 == 0 else {
+                          unwindRVA != 0, unwindRVA % 4 == 0 else {
                         throw InspectionError.invalidExceptionDirectory
                     }
                     _ = try fileOffset(for: unwindRVA, length: 4)
@@ -1035,7 +1035,7 @@ enum PEInspector {
                         let chainEnd = try readUInt32(data, at: chainedOffset + 4)
                         let chainUnwindRVA = try readUInt32(data, at: chainedOffset + 8)
                         guard isExecutableImageRange(chainBegin, chainEnd),
-                              chainUnwindRVA % 4 == 0 else {
+                              chainUnwindRVA != 0, chainUnwindRVA % 4 == 0 else {
                             throw InspectionError.invalidExceptionDirectory
                         }
                         _ = try fileOffset(for: chainUnwindRVA, length: 4)
