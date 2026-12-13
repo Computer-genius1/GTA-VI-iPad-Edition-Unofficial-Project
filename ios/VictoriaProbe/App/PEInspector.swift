@@ -539,6 +539,7 @@ struct PEImageReadOnlyView: Sendable {
 /// foundation only; it is not a CPU, ABI, import resolver, or runnable process.
 struct PEImagePageCache: Sendable {
     static let pageSize = 4096
+    static let maximumExecutableReadSize = 16_777_216
     let base: PEImageReadOnlyView
     let maximumCachedPages: Int
     private(set) var pages: [UInt32: Data] = [:]
@@ -552,7 +553,7 @@ struct PEImagePageCache: Sendable {
     var cachedPageCount: Int { pages.count }
 
     mutating func readExecutable(rva: UInt32, count: Int) throws -> Data {
-        guard count >= 0, count <= base.maximumReadSize else {
+        guard count >= 0, count <= Self.maximumExecutableReadSize else {
             throw PEImageReadError.pageCacheReadLimit
         }
         if count == 0 { return Data() }
@@ -660,7 +661,17 @@ enum PEGuestRelocationLoader {
 
         let (directoryAddress, addressOverflow) = memory.imageBase.addingReportingOverflow(UInt64(directory.address))
         guard !addressOverflow else { throw PERelocationApplyError.invalidDirectory }
-        let bytes = try memory.read(at: directoryAddress, count: Int(directory.size))
+        var bytes = Data()
+        bytes.reserveCapacity(Int(directory.size))
+        var directoryOffset = 0
+        while directoryOffset < Int(directory.size) {
+            let remaining = Int(directory.size) - directoryOffset
+            let chunkCount = min(remaining, memory.base.maximumReadSize)
+            let (chunkAddress, chunkOverflow) = directoryAddress.addingReportingOverflow(UInt64(directoryOffset))
+            guard !chunkOverflow else { throw PERelocationApplyError.invalidDirectory }
+            bytes.append(try memory.read(at: chunkAddress, count: chunkCount))
+            directoryOffset += chunkCount
+        }
         var consumed = 0
         var blocks = 0
         var entries = 0
@@ -979,7 +990,7 @@ struct PEExecutableCodeWindow: Sendable {
             throw PEImageReadError.executeAccessDenied
         }
 
-        let maximumBytes = UInt64(PEImageReadOnlyView.maximumReadSize)
+        let maximumBytes = UInt64(PEImagePageCache.maximumExecutableReadSize)
         // Keep a focused lookback around the entry point while leaving most of the
         // bounded window available for forward calls into nearby startup helpers.
         let lookback = min(UInt64(1_048_576), maximumBytes - pageSize)
