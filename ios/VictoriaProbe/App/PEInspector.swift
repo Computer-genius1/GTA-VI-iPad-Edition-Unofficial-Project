@@ -266,6 +266,90 @@ struct PEInspectionReport: Sendable {
 
 }
 
+/// Read-only, file-backed view of a validated PE image. It reads only requested
+/// ranges and synthesizes zero-fill bytes; it never allocates SizeOfImage.
+struct PEImageReadOnlyView: Sendable {
+    let url: URL
+    let segments: [PEImageMappingSegment]
+    let maximumReadSize: Int
+
+    init(url: URL, report: PEInspectionReport, maximumReadSize: Int = 1_048_576) {
+        self.url = url
+        self.segments = report.imageMappingPlan
+        self.maximumReadSize = maximumReadSize
+    }
+
+    func read(rva: UInt32, count: Int) throws -> Data {
+        guard count >= 0, count <= maximumReadSize else {
+            throw PEImageReadError.readLimitExceeded
+        }
+        if count == 0 { return Data() }
+
+        let start = UInt64(rva)
+        let length = UInt64(count)
+        let (end, overflow) = start.addingReportingOverflow(length)
+        guard !overflow,
+              let segment = segments.first(where: { candidate in
+                  let span = max(candidate.virtualSize, candidate.fileBackedSize)
+                  let segmentStart = UInt64(candidate.virtualAddress)
+                  return start >= segmentStart && end <= segmentStart + span
+              }) else {
+            throw PEImageReadError.unmappedRange
+        }
+        guard segment.permissions.contains("R") else {
+            throw PEImageReadError.accessDenied
+        }
+
+        let delta = start - UInt64(segment.virtualAddress)
+        let fileAvailable = delta < segment.fileBackedSize
+            ? min(length, segment.fileBackedSize - delta)
+            : 0
+        var result = Data()
+
+        if fileAvailable > 0 {
+            let accessed = url.startAccessingSecurityScopedResource()
+            defer {
+                if accessed { url.stopAccessingSecurityScopedResource() }
+            }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let (offset, offsetOverflow) = UInt64(segment.fileOffset).addingReportingOverflow(delta)
+            guard !offsetOverflow else { throw PEImageReadError.invalidFileOffset }
+            try handle.seek(toOffset: offset)
+            let requested = Int(fileAvailable)
+            let bytes = try handle.read(upToCount: requested) ?? Data()
+            guard bytes.count == requested else {
+                throw PEImageReadError.truncatedBackingFile
+            }
+            result.append(bytes)
+        }
+
+        let zeroFillCount = count - result.count
+        if zeroFillCount > 0 {
+            result.append(Data(repeating: 0, count: zeroFillCount))
+        }
+        return result
+    }
+}
+
+enum PEImageReadError: LocalizedError {
+    case readLimitExceeded
+    case unmappedRange
+    case accessDenied
+    case invalidFileOffset
+    case truncatedBackingFile
+
+    var errorDescription: String? {
+        switch self {
+        case .readLimitExceeded: return "The requested image read exceeds the bounded read limit."
+        case .unmappedRange: return "The requested RVA range is outside a mapped PE segment."
+        case .accessDenied: return "The requested PE segment is not readable."
+        case .invalidFileOffset: return "The PE file offset overflowed."
+        case .truncatedBackingFile: return "The PE backing file ended before the requested bytes were read."
+        }
+    }
+}
+
 enum PEInspector {
     static let maximumFileSize = 512 * 1024 * 1024
     static let maximumImportedSymbols = 200_000
