@@ -88,6 +88,153 @@ struct PEImportLibrary: Sendable, Identifiable {
     var id: String { module.lowercased() }
 }
 
+enum PEGuestPlatformModuleCategory: String, CaseIterable, Sendable {
+    case graphics
+    case memory
+    case input
+    case networking
+    case audio
+    case media
+    case storage
+    case threading
+    case security
+    case platformUI
+    case cRuntime
+    case windowsRuntime
+    case other
+
+    var displayName: String {
+        switch self {
+        case .graphics: return "Graphics / ray tracing"
+        case .memory: return "Memory / allocation"
+        case .input: return "Controller / input"
+        case .networking: return "Networking / Xbox services"
+        case .audio: return "Audio"
+        case .media: return "Video / media"
+        case .storage: return "File / storage / IPC"
+        case .threading: return "Threading / synchronization"
+        case .security: return "Security / cryptography"
+        case .platformUI: return "Platform UI / notifications"
+        case .cRuntime: return "C / C++ runtime"
+        case .windowsRuntime: return "Windows runtime"
+        case .other: return "Other platform dependency"
+        }
+    }
+}
+
+enum PEGuestPlatformModuleCoverage: String, Sendable {
+    case partial = "PARTIAL"
+    case unimplemented = "NOT IMPLEMENTED"
+}
+
+struct PEGuestPlatformModuleAssessment: Sendable, Identifiable {
+    let module: String
+    let category: PEGuestPlatformModuleCategory
+    let symbolCount: Int
+    let supportedSymbolCount: Int
+    var coverage: PEGuestPlatformModuleCoverage {
+        supportedSymbolCount > 0 ? .partial : .unimplemented
+    }
+    var id: String { module.lowercased() }
+}
+
+struct PEGuestPlatformCategorySummary: Sendable, Identifiable {
+    let category: PEGuestPlatformModuleCategory
+    let moduleCount: Int
+    let partiallyCoveredModuleCount: Int
+    let symbolCount: Int
+    let supportedSymbolCount: Int
+    var id: String { category.rawValue }
+}
+
+/// Groups imported modules by the platform service they imply. A module is only marked
+/// partial when at least one exact symbol has a tested guest stub; familiar module names
+/// never imply that the rest of the module is compatible.
+enum PEGuestPlatformModuleCatalog {
+    static func category(for module: String) -> PEGuestPlatformModuleCategory {
+        switch module.lowercased() {
+        case "d3d12_xs.dll", "xg_xs.dll", "xboxbvhbuilder.dll", "amd_fidelityfx_loader_xbox.dll":
+            return .graphics
+        case "xmem.dll", "api-ms-win-core-memory-l1-1-0.dll", "api-ms-win-core-heap-l2-1-0.dll":
+            return .memory
+        case "gameinput.dll":
+            return .input
+        case "xapu.dll", "acphal.dll":
+            return .audio
+        case "chad.dll", "bink2scarlett.dll", "mfplat.dll", "mfreadwrite.dll":
+            return .media
+        case "libhttpclient.gdk.dll", "xcrdapi.dll", "ws2_32.dll", "winhttp.dll":
+            return .networking
+        case "api-ms-win-core-file-l1-1-0.dll", "api-ms-win-core-file-l2-1-0.dll",
+             "api-ms-win-core-namedpipe-l1-1-0.dll":
+            return .storage
+        case "api-ms-win-core-processthreads-l1-1-0.dll",
+             "api-ms-win-core-processthreads-l1-1-1.dll",
+             "api-ms-win-core-processthreads-l1-1-2.dll",
+             "api-ms-win-core-synch-l1-1-0.dll",
+             "api-ms-win-core-synch-l1-2-0.dll",
+             "api-ms-win-core-synch-l1-2-1.dll",
+             "api-ms-win-core-processtopology-l1-1-0.dll",
+             "api-ms-win-core-interlocked-l1-1-0.dll":
+            return .threading
+        case "bcrypt.dll", "advapi32.dll", "api-ms-win-core-rtlsupport-l1-1-0.dll":
+            return .security
+        case "ext-ms-win-rtcore-ntuser-window-ansi-l1-1-0.dll",
+             "ext-ms-win-rtcore-ntuser-window-l1-1-0.dll",
+             "ext-ms-win-rtcore-ntuser-message-ansi-l1-1-0.dll",
+             "ext-ms-win-rtcore-ntuser-message-l1-1-0.dll",
+             "api-ms-win-core-psm-appnotify-l1-1-0.dll",
+             "api-ms-win-core-psm-appnotify-l1-1-1.dll":
+            return .platformUI
+        default:
+            let name = module.lowercased()
+            if name == "msvcp140.dll" || name == "vcruntime140.dll" ||
+                name == "vcruntime140_1.dll" || name.hasPrefix("api-ms-win-crt-") {
+                return .cRuntime
+            }
+            if name.hasPrefix("api-ms-win-core-") || name.hasPrefix("ext-ms-win-") {
+                return .windowsRuntime
+            }
+            return .other
+        }
+    }
+
+    static func assessments(for libraries: [PEImportLibrary]) -> [PEGuestPlatformModuleAssessment] {
+        libraries.map { library in
+            let supported = library.symbols.filter {
+                X64GuestImportStub.resolve(module: library.module, symbol: $0) != nil
+            }.count
+            return PEGuestPlatformModuleAssessment(
+                module: library.module,
+                category: category(for: library.module),
+                symbolCount: library.symbols.count,
+                supportedSymbolCount: supported
+            )
+        }
+        .sorted {
+            if $0.category.rawValue != $1.category.rawValue {
+                return $0.category.rawValue < $1.category.rawValue
+            }
+            return $0.module.localizedCaseInsensitiveCompare($1.module) == .orderedAscending
+        }
+    }
+
+    static func summaries(for libraries: [PEImportLibrary]) -> [PEGuestPlatformCategorySummary] {
+        let items = assessments(for: libraries)
+        return PEGuestPlatformModuleCategory.allCases.compactMap { category in
+            let group = items.filter { $0.category == category }
+            guard !group.isEmpty else { return nil }
+            return PEGuestPlatformCategorySummary(
+                category: category,
+                moduleCount: group.count,
+                partiallyCoveredModuleCount: group.filter { $0.coverage == .partial }.count,
+                symbolCount: group.reduce(0) { $0 + $1.symbolCount },
+                supportedSymbolCount: group.reduce(0) { $0 + $1.supportedSymbolCount }
+            )
+        }
+    }
+}
+
 struct PERelocationSummary: Sendable {
     let directoryPresent: Bool
     let blockCount: Int
