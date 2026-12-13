@@ -329,8 +329,6 @@ struct X64Sandbox {
                 if mode == 0b11 {
                     let source = byteRegisterValue(index: reg, hasREX: rex != 0, registers: registers)
                     if opcode == 0x88 {
-                        setByteRegisterValue(byteRegisterValue(index: rm, hasREX: rex != 0, registers: registers),
-                                             index: reg, hasREX: rex != 0, registers: &registers)
                         setByteRegisterValue(source, index: rm, hasREX: rex != 0, registers: &registers)
                     } else {
                         let value = byteRegisterValue(index: rm, hasREX: rex != 0, registers: registers)
