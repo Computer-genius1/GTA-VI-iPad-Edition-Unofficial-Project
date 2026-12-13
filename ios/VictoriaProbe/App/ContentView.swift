@@ -9,6 +9,9 @@ struct ContentView: View {
     @State private var isInspectingExecutable = false
     @State private var executableReport: PEInspectionReport?
     @State private var entryPointBytePreview: String?
+    @State private var selectedExecutableURL: URL?
+    @State private var isRunningEntryPointProbe = false
+    @State private var entryPointProbeResult: String?
     @State private var inspectionError: String?
 
     var body: some View {
@@ -166,9 +169,11 @@ struct ContentView: View {
 
     private func inspect(_ url: URL) {
         isInspectingExecutable = true
+        selectedExecutableURL = url
         inspectionError = nil
         executableReport = nil
         entryPointBytePreview = nil
+        entryPointProbeResult = nil
 
         Task {
             do {
@@ -193,6 +198,24 @@ struct ContentView: View {
                 inspectionError = error.localizedDescription
             }
             isInspectingExecutable = false
+        }
+    }
+
+    private func runEntryPointProbe(url: URL, report: PEInspectionReport) {
+        isRunningEntryPointProbe = true
+        entryPointProbeResult = nil
+
+        Task {
+            let outcome = await Task.detached(priority: .userInitiated) {
+                do {
+                    let result = try PEEntryPointExecutionProbe.run(url: url, report: report)
+                    return "Interpreter returned after \(result.instructionsExecuted) instructions. RAX=0x\(String(result[.rax], radix: 16, uppercase: true))."
+                } catch {
+                    return "Interpreter stopped safely: \(error.localizedDescription)"
+                }
+            }.value
+            entryPointProbeResult = outcome
+            isRunningEntryPointProbe = false
         }
     }
 
@@ -221,6 +244,34 @@ struct ContentView: View {
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Button {
+                guard let url = selectedExecutableURL else { return }
+                runEntryPointProbe(url: url, report: result)
+            } label: {
+                HStack {
+                    if isRunningEntryPointProbe {
+                        ProgressView().tint(.black)
+                    } else {
+                        Image(systemName: "cpu")
+                    }
+                    Text(isRunningEntryPointProbe ? "Running bounded interpreter…" : "Run bounded entry-point probe")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.cyan)
+            .disabled(isRunningEntryPointProbe || selectedExecutableURL == nil)
+            if let entryPointProbeResult {
+                Text(entryPointProbeResult)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.82))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text("This probe interprets at most one 4 KiB executable page with a 256-instruction budget. It does not run native code, call host APIs, or emulate the full Windows/Xbox process environment.")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.55))
+                .fixedSize(horizontal: false, vertical: true)
             diagnosticRow("Image size", value: "\(result.sizeOfImage) bytes")
             diagnosticRow("Section alignment", value: "\(result.sectionAlignment)")
             diagnosticRow("Sparse map segments", value: "\(result.imageMappingPlan.count)")
