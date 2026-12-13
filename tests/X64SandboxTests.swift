@@ -342,6 +342,25 @@ enum X64SandboxTests {
                 (try! byteMoveProgram.memory!.readUInt8(at: 0x12000)) == 0xAB,
                 "Byte MOV memory round-trip failed")
 
+        // C6 /0 writes immediate bytes to low/high byte registers and mapped memory.
+        let immediateByteRegister = try! X64Sandbox.execute([
+            0x48,0xB8,0,0,0,0,0,0,0,0,
+            0xC6,0xC4,0xAA, // MOV AH, 0xAA
+            0xC3
+        ])
+        require(immediateByteRegister[.rax] == 0xAA00, "C6 immediate high-byte register write failed")
+
+        var immediateByteMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        let immediateByteMemoryResult = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0xC6,0x03,0xAB,
+            0x8A,0x0B,
+            0xC3
+        ], memory: immediateByteMemory)
+        require(immediateByteMemoryResult[.rcx] == 0xAB &&
+                (try! immediateByteMemoryResult.memory!.readUInt8(at: 0x12000)) == 0xAB,
+                "C6 immediate byte memory write failed")
+
         // MOVZX loads unsigned byte and word values from mapped memory.
         var movzxMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
         try! movzxMemory.write([0xFE,0x34,0x12], at: 0x12000)
