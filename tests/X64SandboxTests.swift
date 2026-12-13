@@ -403,6 +403,18 @@ enum X64SandboxTests {
         ])
         require(extendR8Byte[.rax] == 0xFE, "MOVZX R8B register source failed")
 
+        // Immediate MOV decodes SIB/displacement bytes before consuming its immediate.
+        var immediateAddressMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 64)
+        let immediateAddressProgram = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0xC6,0x43,0x08,0xCC,             // MOV byte [RBX+8], 0xCC
+            0xC7,0x43,0x10,0x78,0x56,0x34,0x12, // MOV dword [RBX+16], 0x12345678
+            0xC3
+        ], memory: immediateAddressMemory)
+        require(try! immediateAddressProgram.memory!.readUInt8(at: 0x12008) == 0xCC &&
+                (try! immediateAddressProgram.memory!.readUInt32(at: 0x12010)) == 0x12345678,
+                "Immediate MOV with displacement decoded operand bytes incorrectly")
+
         // MOVSXD sign-extends a register and a mapped 32-bit memory value.
         let movsxdRegister = try! X64Sandbox.execute([
             0x48,0xC7,0xC3,0xFE,0xFF,0xFF,0xFF,
