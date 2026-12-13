@@ -100,6 +100,11 @@ enum X64SandboxTests {
         require(cpuidLeafOne[.rax] == 0x00800F12 && (cpuidLeafOne[.rdx] & (1 << 15)) != 0,
                 "CPUID leaf one did not return the conservative guest feature profile")
 
+        let guestTimestamp = try! X64Sandbox.execute([0x0F,0x31,0xC3])
+        let guestTSC = (guestTimestamp[.rdx] << 32) | guestTimestamp[.rax]
+        require(guestTSC > 0,
+                "RDTSC did not return a deterministic guest timestamp")
+
         let bitTestRegister = try! X64Sandbox.execute([
             0x48,0xB8,8,0,0,0,0,0,0,0,
             0x48,0xB9,3,0,0,0,0,0,0,0,
