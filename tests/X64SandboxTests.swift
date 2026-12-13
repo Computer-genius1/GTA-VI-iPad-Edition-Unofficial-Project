@@ -276,6 +276,43 @@ enum X64SandboxTests {
                 incDecMemoryResult.flags.carry,
                 "Memory INC/DEC failed or incorrectly modified CF")
 
+        // Group-3 TEST/NOT/NEG update only their architecturally defined flags.
+        let negNot64 = try! X64Sandbox.execute([
+            0x48,0xC7,0xC0,1,0,0,0,
+            0x48,0xF7,0xD8, // NEG RAX
+            0x48,0xF7,0xD0, // NOT RAX
+            0xC3
+        ])
+        require(negNot64[.rax] == 0 && negNot64.flags.carry && negNot64.flags.sign,
+                "64-bit NEG/NOT result or flag preservation failed")
+
+        let negOverflow32 = try! X64Sandbox.execute([
+            0xC7,0xC0,0,0,0,0x80,
+            0xF7,0xD8,
+            0xC3
+        ])
+        require(negOverflow32[.rax] == 0x80000000 &&
+                negOverflow32.flags.overflow && negOverflow32.flags.carry,
+                "32-bit NEG minimum-value overflow failed")
+
+        let testImmediate = try! X64Sandbox.execute([
+            0xB8,0xF0,0,0,0,
+            0xF7,0xC0,0x0F,0,0,0,
+            0xC3
+        ])
+        require(testImmediate[.rax] == 0xF0 && testImmediate.flags.zero,
+                "TEST immediate changed its operand or failed to set ZF")
+
+        var negMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! negMemory.writeUInt64(1, at: 0x12000)
+        let negMemoryResult = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0xF7,0x1B,
+            0xC3
+        ], memory: negMemory)
+        require(try! negMemoryResult.memory!.readUInt64(at: 0x12000) == UInt64.max,
+                "NEG mapped-memory writeback failed")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
