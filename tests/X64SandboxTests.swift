@@ -8,6 +8,60 @@ enum X64SandboxTests {
             print("\(test.passed ? "PASS" : "FAIL"): \(test.name) — \(test.detail)")
         }
         require(selfTests.allSatisfy(\.passed), "Built-in arithmetic/register self-tests failed")
+
+        let importResolutionCases: [(String, String, X64GuestImportStub)] = [
+            ("api-ms-win-core-sysinfo-l1-1-0.dll", "GetSystemTimeAsFileTime", .getSystemTimeAsFileTime),
+            ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentThreadId", .getCurrentThreadId),
+            ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentProcessId", .getCurrentProcessId),
+            ("api-ms-win-core-profile-l1-1-0.dll", "QueryPerformanceCounter", .queryPerformanceCounter),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_initterm", .initterm),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_initterm_e", .inittermE),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_register_thread_local_exe_atexit_callback", .registerThreadLocalAtexitCallback),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_get_narrow_winmain_command_line", .getNarrowWinMainCommandLine),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "__p___argv", .getPArgv),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "__p___argc", .getPArgc),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_set_app_type", .setAppType),
+            ("api-ms-win-crt-stdio-l1-1-0.dll", "_set_fmode", .setFmode),
+            ("api-ms-win-crt-stdio-l1-1-0.dll", "__p__commode", .getPCommode),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_configure_narrow_argv", .configureNarrowArgv),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_initialize_narrow_environment", .initializeNarrowEnvironment),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_initialize_onexit_table", .initializeOnExitTable),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_register_onexit_function", .registerOnExitFunction),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_crt_atexit", .crtAtexit),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_errno", .errno),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_get_errno", .getErrno),
+            ("api-ms-win-crt-runtime-l1-1-0.dll", "_set_errno", .setErrno),
+            ("api-ms-win-crt-math-l1-1-0.dll", "__setusermatherr", .setUserMathErrorHandler),
+            ("api-ms-win-crt-locale-l1-1-0.dll", "_configthreadlocale", .configThreadLocale),
+            ("api-ms-win-core-psm-appnotify-l1-1-0.dll", "RegisterAppStateChangeNotification", .registerAppStateChangeNotification),
+            ("api-ms-win-core-psm-appnotify-l1-1-0.dll", "UnregisterAppStateChangeNotification", .unregisterAppStateChangeNotification),
+            ("api-ms-win-core-psm-appnotify-l1-1-1.dll", "RegisterAppConstrainedChangeNotification", .registerAppConstrainedChangeNotification),
+            ("api-ms-win-core-psm-appnotify-l1-1-1.dll", "UnregisterAppConstrainedChangeNotification", .unregisterAppConstrainedChangeNotification)
+        ]
+        for (module, symbol, expectedStub) in importResolutionCases {
+            require(
+                X64GuestImportStub.resolve(module: module, symbol: symbol) == expectedStub,
+                "Guest import resolver did not map \\(module)!\\(symbol) to \\(expectedStub)"
+            )
+        }
+        require(
+            X64GuestImportStub.resolve(
+                module: "API-MS-WIN-CORE-SYSINFO-L1-1-0.DLL",
+                symbol: "GetSystemTimeAsFileTime"
+            ) == .getSystemTimeAsFileTime,
+            "Guest import resolver did not treat Windows module names case-insensitively"
+        )
+        require(
+            X64GuestImportStub.resolve(
+                module: "api-ms-win-core-sysinfo-l1-1-0.dll",
+                symbol: "DefinitelyNotAnExport"
+            ) == nil &&
+            X64GuestImportStub.resolve(
+                module: "unknown.dll",
+                symbol: "GetSystemTimeAsFileTime"
+            ) == nil,
+            "Guest import resolver did not fail closed for unknown module/symbol pairs"
+        )
         let offsetEntry = try! X64Sandbox.execute([
             0xCC, 0xB8, 0x2A, 0, 0, 0, 0xC3
         ], entryOffset: 1)
