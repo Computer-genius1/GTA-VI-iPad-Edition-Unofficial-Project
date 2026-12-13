@@ -52,6 +52,16 @@ struct PEExceptionSummary: Sendable {
     let unknownOpcodeCount: Int
 }
 
+struct PELoadConfigInfo: Sendable {
+    let declaredSize: UInt32
+    let securityCookieRVA: UInt32?
+    let guardCFCheckPointerRVA: UInt32?
+    let guardCFDispatchPointerRVA: UInt32?
+    let guardCFFunctionTableRVA: UInt32?
+    let guardCFFunctionCount: UInt64
+    let guardFlags: UInt32
+}
+
 struct PEDataDirectoryInfo: Sendable, Identifiable {
     let index: Int
     let name: String
@@ -136,6 +146,7 @@ struct PEInspectionReport: Sendable {
     let exceptionFunctionEntryCount: Int?
     let exceptionSummary: PEExceptionSummary?
     let tlsInfo: PETLSInfo?
+    let loadConfigInfo: PELoadConfigInfo?
     let importLibraries: [PEImportLibrary]
     let hasCLRHeader: Bool
 
@@ -282,6 +293,17 @@ struct PEInspectionReport: Sendable {
                     "chainedRecordCount": summary.chainedRecordCount,
                     "opcodeCounts": summary.opcodeCounts,
                     "unknownOpcodeCount": summary.unknownOpcodeCount
+                ] as [String: Any]
+            } as Any? ?? NSNull(),
+            "loadConfig": loadConfigInfo.map { loadConfig in
+                [
+                    "declaredSize": loadConfig.declaredSize,
+                    "securityCookieRVA": loadConfig.securityCookieRVA.map { String(format: "0x%08X", $0) } as Any? ?? NSNull(),
+                    "guardCFCheckPointerRVA": loadConfig.guardCFCheckPointerRVA.map { String(format: "0x%08X", $0) } as Any? ?? NSNull(),
+                    "guardCFDispatchPointerRVA": loadConfig.guardCFDispatchPointerRVA.map { String(format: "0x%08X", $0) } as Any? ?? NSNull(),
+                    "guardCFFunctionTableRVA": loadConfig.guardCFFunctionTableRVA.map { String(format: "0x%08X", $0) } as Any? ?? NSNull(),
+                    "guardCFFunctionCount": loadConfig.guardCFFunctionCount,
+                    "guardFlags": String(format: "0x%08X", loadConfig.guardFlags)
                 ] as [String: Any]
             } as Any? ?? NSNull(),
             "tls": tlsInfo.map { tls in
