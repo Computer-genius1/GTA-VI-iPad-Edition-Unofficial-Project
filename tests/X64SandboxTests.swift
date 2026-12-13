@@ -35,6 +35,60 @@ enum X64SandboxTests {
         ], memory: bootstrapMemory, importDispatcher: bootstrapDispatcher)
         require(bootstrapCall[.rax] == UInt64(PEGuestBootstrapEnvironment.testEnvironment.processID),
                 "Guest import dispatcher did not handle an external indirect CALL")
+        var initializerCode = Array(repeating: UInt8(0x90), count: 0x60)
+        let initializerMain: [UInt8] = [
+            0x48,0xB9,0x00,0x00,0x05,0x00,0,0,0,0,
+            0x48,0xBA,0x18,0x00,0x05,0x00,0,0,0,0,
+            0xFF,0x15,0xE6,0,0,0,
+            0xC3
+        ]
+        initializerCode.replaceSubrange(0..<initializerMain.count, with: initializerMain)
+        initializerCode.replaceSubrange(0x20..<0x26, with: [0xB8,0,0,0,0,0xC3])
+        initializerCode.replaceSubrange(0x30..<0x36, with: [0xB8,1,0,0,0,0xC3])
+        initializerCode.replaceSubrange(
+            0x40..<0x51,
+            with: [0x48,0xB8,0x20,0x00,0x05,0,0,0,0,0, 0xC7,0x00,1,0,0,0, 0xC3]
+        )
+
+        var initterMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
+        try! initterMemory.writeUInt64(0x40020, at: 0x50000)
+        try! initterMemory.writeUInt64(0x40030, at: 0x50008)
+        try! initterMemory.writeUInt64(0x40040, at: 0x50010)
+        try! initterMemory.writeUInt64(X64GuestImportStub.inittermE.guestAddress, at: 0x40100)
+        var initterEDispatcher = X64GuestImportDispatcher()
+        initterEDispatcher.register(.inittermE)
+        initterEDispatcher.configure(codeWindow: initializerCode, codeBaseAddress: 0x40000)
+        let initterEResult = try! X64Sandbox.execute(
+            initializerCode,
+            memory: initterMemory,
+            programBaseAddress: 0x40000,
+            initialStackPointer: 0x5FFF8,
+            importDispatcher: initterEDispatcher
+        )
+        let initterEMemory = initterEResult.memory as! X64VirtualMemory
+        require(initterEResult[.rax] == 1 &&
+                (try! initterEMemory.readUInt32(at: 0x50020)) == 0,
+                "Guest _initterm_e did not stop at the first failing initializer")
+
+        var initterMemoryAll = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
+        try! initterMemoryAll.writeUInt64(0x40020, at: 0x50000)
+        try! initterMemoryAll.writeUInt64(0x40030, at: 0x50008)
+        try! initterMemoryAll.writeUInt64(0x40040, at: 0x50010)
+        try! initterMemoryAll.writeUInt64(X64GuestImportStub.initterm.guestAddress, at: 0x40100)
+        var inittermDispatcher = X64GuestImportDispatcher()
+        inittermDispatcher.register(.initterm)
+        inittermDispatcher.configure(codeWindow: initializerCode, codeBaseAddress: 0x40000)
+        let inittermResult = try! X64Sandbox.execute(
+            initializerCode,
+            memory: initterMemoryAll,
+            programBaseAddress: 0x40000,
+            initialStackPointer: 0x5FFF8,
+            importDispatcher: inittermDispatcher
+        )
+        let inittermMemory = inittermResult.memory as! X64VirtualMemory
+        require((try! inittermMemory.readUInt32(at: 0x50020)) == 1,
+                "Guest _initterm did not invoke all non-null initializer functions")
+
 
         let cpuidVendor = try! X64Sandbox.execute([0x31,0xC0,0x31,0xC9,0x0F,0xA2,0xC3])
         require(cpuidVendor[.rbx] == 0x68747541 &&
