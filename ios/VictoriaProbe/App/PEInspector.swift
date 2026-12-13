@@ -308,7 +308,15 @@ enum PEImportCompatibilityCatalog {
         "api-ms-win-crt-math-l1-1-0.dll!__setusermatherr":
             (.implemented, "Stores the guest user-math-error handler pointer."),
         "api-ms-win-crt-locale-l1-1-0.dll!_configthreadlocale":
-            (.implemented, "Stores the guest thread-locale mode and returns the previous mode.")
+            (.implemented, "Stores the guest thread-locale mode and returns the previous mode."),
+        "api-ms-win-core-psm-appnotify-l1-1-0.dll!RegisterAppStateChangeNotification":
+            (.implemented, "Records callback/context and writes a synthetic guest notification handle; no host lifecycle callback is delivered."),
+        "api-ms-win-core-psm-appnotify-l1-1-0.dll!UnregisterAppStateChangeNotification":
+            (.implemented, "Removes a previously registered guest app-state notification handle."),
+        "api-ms-win-core-psm-appnotify-l1-1-1.dll!RegisterAppConstrainedChangeNotification":
+            (.implemented, "Records callback/context and writes a synthetic guest constrained-state handle; no host lifecycle callback is delivered."),
+        "api-ms-win-core-psm-appnotify-l1-1-1.dll!UnregisterAppConstrainedChangeNotification":
+            (.implemented, "Removes a previously registered guest constrained-state notification handle.")
     ]
 
     static func assessment(module: String, symbol: String) -> PEImportAssessment {
