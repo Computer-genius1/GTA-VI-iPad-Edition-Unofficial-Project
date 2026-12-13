@@ -61,7 +61,7 @@ struct X64Sandbox {
 
     /// A deliberately limited x86-64 subset for synthetic byte sequences:
     /// width-specific MOV, MOVSX/MOVZX/MOVSXD, LEA, XCHG, arithmetic/logical,
-    /// signed IMUL, INC/DEC, shifts, short/near branches, relative CALL/RET,
+    /// signed IMUL, INC/DEC, shifts, short/near branches, SETcc, relative CALL/RET,
     /// bounded PUSH/POP, and NOP.
     /// Memory operations use a caller-supplied bounded region with base/SIB,
     /// displacement, and RIP-relative addressing. Unsupported encodings fail closed.
@@ -232,6 +232,33 @@ struct X64Sandbox {
             // 0F-prefixed instructions: MOVZX from mapped memory or near Jcc rel32.
             if opcode == 0x0F {
                 let second = try readByte(bytes, at: &ip)
+                // SETcc r/m8 uses the same bounded condition model as Jcc.
+                if second >= 0x90 && second <= 0x9F {
+                    let modRM = try readByte(bytes, at: &ip)
+                    guard ((modRM >> 3) & 7) == 0 else {
+                        throw SandboxError.unsupportedInstruction("SETcc ModRM extension")
+                    }
+                    guard let take = condition(for: second & 0x0F, flags: flags) else {
+                        throw SandboxError.unsupportedInstruction(String(format: "SETcc 0F %02X", second))
+                    }
+                    let mode = modRM >> 6
+                    let rmLow = Int(modRM & 7)
+                    let value: UInt8 = take ? 1 : 0
+                    if mode == 0b11 {
+                        let destination = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                        setByteRegisterValue(value, index: destination, hasREX: rex != 0, registers: &registers)
+                    } else {
+                        guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                        let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                           rmLow: rmLow, rex: rex, registers: registers,
+                                                           programBaseAddress: programBaseAddress)
+                        try mapped.writeUInt8(value, at: address)
+                        memoryState = mapped
+                    }
+                    executed += 1
+                    continue
+                }
+
                 if [UInt8(0xB6),0xB7,0xBE,0xBF].contains(second) {
                     let modRM = try readByte(bytes, at: &ip)
                     let mode = modRM >> 6
