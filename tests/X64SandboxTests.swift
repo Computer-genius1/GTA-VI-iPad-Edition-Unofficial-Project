@@ -36,13 +36,6 @@ enum X64SandboxTests {
         require(bootstrapCall[.rax] == UInt64(PEGuestBootstrapEnvironment.testEnvironment.processID),
                 "Guest import dispatcher did not handle an external indirect CALL")
 
-        var crossPageProgram = Array(repeating: UInt8(0x90), count: 8_192)
-        crossPageProgram.replaceSubrange(0x100..<0x106, with: [0xB8,0x2A,0,0,0,0xC3])
-        crossPageProgram.replaceSubrange(0x1000..<0x1006, with: [0xE8,0xFB,0xF0,0xFF,0xFF,0xC3])
-        let crossPageCall = try! X64Sandbox.execute(crossPageProgram, entryOffset: 0x1000)
-        require(crossPageCall.stoppedByReturn && crossPageCall[.rax] == 42,
-                "Interpreter did not follow a bounded direct CALL across code-window pages")
-
         let guestStackMemory = try! X64VirtualMemory(baseAddress: 0x7000, size: 256)
         let guestStackTop: UInt64 = 0x70F8
         let guestStackCall = try! X64Sandbox.execute([
@@ -61,7 +54,7 @@ enum X64SandboxTests {
         require(guestStackPushPop[.rax] == 42 && guestStackPushPop[.rsp] == guestStackTop,
                 "Guest-memory PUSH/POP did not preserve register and stack state")
 
-        // A bounded 64 KiB code window can branch across the first 4 KiB page boundary.
+        // A bounded one-MiB code window can branch across PE page boundaries.
         var crossPageCall = Array(repeating: UInt8(0x90), count: 5_000)
         let crossPageTarget = 4_500
         let crossPageDisplacement = Int32(crossPageTarget - 5)
