@@ -165,6 +165,113 @@ enum X64SandboxTests {
         )
         require(crossWindowResult.stoppedByReturn && crossWindowResult[.rax] == 42,
                 "Nested direct CALLs did not fetch and execute guest functions from successive PE code windows")
+        let adapterEnvironment = PEGuestBootstrapEnvironment(
+            fileTime: 1, threadID: 2, processID: 3, performanceCounter: 4,
+            commodeAddress: 0x51000, errnoAddress: 0x51004,
+            onExitArrayAddress: 0x52000, onExitArrayCapacity: 4
+        )
+        var adapterMemory: (any X64MemoryAccess)? = try! X64VirtualMemory(baseAddress: 0x50000, size: 0x4000)
+        var adapterDispatcher = X64GuestImportDispatcher(environment: adapterEnvironment)
+        var adapterRegisters = try! invokeGuestStub(
+            .setAppType, rcx: 2, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterRegisters[0] == 0 && adapterDispatcher.state.appType == 2,
+                "Guest _set_app_type adapter did not retain its mode")
+        adapterRegisters = try! invokeGuestStub(
+            .setFmode, rcx: 1, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterRegisters[0] == 0 && adapterDispatcher.state.fileMode == 1,
+                "Guest _set_fmode adapter did not retain its mode")
+        adapterRegisters = try! invokeGuestStub(
+            .getPCommode, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterRegisters[0] == adapterEnvironment.commodeAddress,
+                "Guest __p__commode adapter returned the wrong variable address")
+        adapterRegisters = try! invokeGuestStub(
+            .configureNarrowArgv, rcx: 2, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterRegisters[0] == 0 && adapterDispatcher.state.argvMode == 2,
+                "Guest _configure_narrow_argv adapter did not retain its mode")
+        _ = try! invokeGuestStub(
+            .initializeNarrowEnvironment, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterDispatcher.state.narrowEnvironmentInitialized,
+                "Guest _initialize_narrow_environment adapter did not record initialization")
+
+        _ = try! invokeGuestStub(
+            .initializeOnExitTable, rcx: 0x53000, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        guard let adapterMappedMemory = adapterMemory as? X64VirtualMemory else {
+            fatalError("Guest adapter memory was not retained")
+        }
+        let onExitFirst = try! adapterMappedMemory.readUInt64(at: 0x53000)
+        let onExitLast = try! adapterMappedMemory.readUInt64(at: 0x53008)
+        let onExitEnd = try! adapterMappedMemory.readUInt64(at: 0x53010)
+        require(onExitFirst == 0x52000 && onExitLast == 0x52000 && onExitEnd == 0x52020,
+                "Guest _initialize_onexit_table adapter did not initialize the table bounds")
+        _ = try! invokeGuestStub(
+            .registerOnExitFunction, rcx: 0x53000, rdx: 0x60000,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        guard let afterOnExitMemory = adapterMemory as? X64VirtualMemory else {
+            fatalError("Guest on-exit memory was not retained")
+        }
+        let registeredOnExit = try! afterOnExitMemory.readUInt64(at: 0x52000)
+        let advancedOnExitLast = try! afterOnExitMemory.readUInt64(at: 0x53008)
+        require(registeredOnExit == 0x60000 && advancedOnExitLast == 0x52008 &&
+                adapterDispatcher.state.onExitCallbacks == [0x60000],
+                "Guest _register_onexit_function adapter did not append its callback")
+        _ = try! invokeGuestStub(
+            .crtAtexit, rcx: 0x61000, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterDispatcher.state.onExitCallbacks == [0x60000, 0x61000],
+                "Guest _crt_atexit adapter did not retain its callback")
+
+        adapterRegisters = try! invokeGuestStub(
+            .errno, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterRegisters[0] == adapterEnvironment.errnoAddress,
+                "Guest _errno adapter returned the wrong variable address")
+        adapterDispatcher.state.errnoValue = -17
+        _ = try! invokeGuestStub(
+            .getErrno, rcx: 0x51008, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        guard let errnoMemory = adapterMemory as? X64VirtualMemory else {
+            fatalError("Guest errno memory was not retained")
+        }
+        let errnoOutput = try! errnoMemory.readUInt32(at: 0x51008)
+        require(errnoOutput == UInt32(bitPattern: -17),
+                "Guest _get_errno adapter did not write the current error value")
+        _ = try! invokeGuestStub(
+            .setErrno, rcx: UInt64(UInt32(bitPattern: -23)),
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterDispatcher.state.errnoValue == -23,
+                "Guest _set_errno adapter did not update the current error value")
+        guard let updatedErrnoMemory = adapterMemory as? X64VirtualMemory else {
+            fatalError("Guest errno state was not retained")
+        }
+        let errnoVariable = try! updatedErrnoMemory.readUInt32(at: adapterEnvironment.errnoAddress)
+        require(errnoVariable == UInt32(bitPattern: -23),
+                "Guest _set_errno adapter did not synchronize the guest errno variable")
+
+        _ = try! invokeGuestStub(
+            .setUserMathErrorHandler, rcx: 0x62000,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterDispatcher.state.userMathErrorHandler == 0x62000,
+                "Guest __setusermatherr adapter did not retain its handler pointer")
+        adapterRegisters = try! invokeGuestStub(
+            .configThreadLocale, rcx: 2, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterRegisters[0] == 0 && adapterDispatcher.state.threadLocaleMode == 2,
+                "Guest _configthreadlocale adapter did not return the previous mode and update state")
+        adapterRegisters = try! invokeGuestStub(
+            .configThreadLocale, rcx: 1, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterRegisters[0] == 2 && adapterDispatcher.state.threadLocaleMode == 1,
+                "Guest _configthreadlocale adapter did not return the prior nonzero mode")
+
         var atexitMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
         try! atexitMemory.writeUInt64(
             X64GuestImportStub.registerThreadLocalAtexitCallback.guestAddress,
@@ -1253,6 +1360,27 @@ enum X64SandboxTests {
         } catch {
             fatalError("FAIL: \(name) returned non-memory error: \(error)")
         }
+    }
+
+    private static func invokeGuestStub(
+        _ stub: X64GuestImportStub,
+        rcx: UInt64 = 0,
+        rdx: UInt64 = 0,
+        dispatcher: inout X64GuestImportDispatcher,
+        memory: inout (any X64MemoryAccess)?
+    ) throws -> [UInt64] {
+        dispatcher.register(stub)
+        var registers = Array(repeating: UInt64.zero, count: 16)
+        registers[X64Sandbox.Register.rcx.rawValue] = rcx
+        registers[X64Sandbox.Register.rdx.rawValue] = rdx
+        _ = try dispatcher.invoke(
+            target: stub.guestAddress,
+            isCall: true,
+            returnAddress: nil,
+            registers: &registers,
+            memory: &memory
+        )
+        return registers
     }
 
     private static func require(_ condition: Bool, _ message: String) {
