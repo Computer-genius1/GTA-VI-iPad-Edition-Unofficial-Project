@@ -318,14 +318,15 @@ struct X64Sandbox {
                 let mode = modRM >> 6
                 let rmLow = Int(modRM & 7)
                 let destination = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
-                let immediate = try readByte(bytes, at: &ip)
                 if mode == 0b11 {
+                    let immediate = try readByte(bytes, at: &ip)
                     setByteRegisterValue(immediate, index: destination, hasREX: rex != 0, registers: &registers)
                 } else {
                     guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
                     let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
                                                        rmLow: rmLow, rex: rex, registers: registers,
                                                        programBaseAddress: programBaseAddress)
+                    let immediate = try readByte(bytes, at: &ip)
                     try mapped.writeUInt8(immediate, at: address)
                     memoryState = mapped
                 }
@@ -333,7 +334,7 @@ struct X64Sandbox {
                 continue
             }
 
-            // MOV r/m32 or r/m64, imm32 (C7 /0); 64-bit form sign-extends.
+            // MOV r/m16/32/64, immediate; memory addressing bytes precede the immediate.
             if opcode == 0xC7 {
                 let modRM = try readByte(bytes, at: &ip)
                 guard ((modRM >> 3) & 7) == 0 else {
@@ -342,35 +343,39 @@ struct X64Sandbox {
                 let mode = modRM >> 6
                 let rmLow = Int(modRM & 7)
                 let destination = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                var mapped = memoryState
+                let address: UInt64?
+                if mode == 0b11 {
+                    address = nil
+                } else {
+                    guard mapped != nil else { throw SandboxError.memoryNotMapped }
+                    address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                   rmLow: rmLow, rex: rex, registers: registers,
+                                                   programBaseAddress: programBaseAddress)
+                }
+
                 if operand16 && (rex & 0x08) == 0 {
-                    let rawImmediate = try readUInt16(bytes, at: &ip)
-                    if mode == 0b11 {
-                        registers[destination] = (registers[destination] & ~UInt64(0xFFFF)) | UInt64(rawImmediate)
+                    let immediate = try readUInt16(bytes, at: &ip)
+                    if let address {
+                        try mapped!.writeUInt16(immediate, at: address)
                     } else {
-                        guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
-                        let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
-                                                           rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress)
-                        try mapped.writeUInt16(rawImmediate, at: address)
-                        memoryState = mapped
+                        registers[destination] = (registers[destination] & ~UInt64(0xFFFF)) | UInt64(immediate)
                     }
                 } else {
                     let rawImmediate = try readUInt32(bytes, at: &ip)
-                    if mode == 0b11 {
+                    if let address {
+                        if (rex & 0x08) != 0 {
+                            try mapped!.writeUInt64(UInt64(bitPattern: Int64(Int32(bitPattern: rawImmediate))), at: address)
+                        } else {
+                            try mapped!.writeUInt32(rawImmediate, at: address)
+                        }
+                    } else {
                         registers[destination] = (rex & 0x08) != 0
                             ? UInt64(bitPattern: Int64(Int32(bitPattern: rawImmediate)))
                             : UInt64(rawImmediate)
-                    } else {
-                        guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
-                        let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
-                                                           rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress)
-                        if (rex & 0x08) != 0 {
-                            try mapped.writeUInt64(UInt64(bitPattern: Int64(Int32(bitPattern: rawImmediate))), at: address)
-                        } else {
-                            try mapped.writeUInt32(rawImmediate, at: address)
-                        }
-                        memoryState = mapped
                     }
                 }
+                memoryState = mapped
                 executed += 1
                 continue
             }
