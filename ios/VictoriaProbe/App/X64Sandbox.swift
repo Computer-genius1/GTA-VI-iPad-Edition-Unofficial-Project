@@ -1,7 +1,7 @@
 import Foundation
 
 /// A bounded interpreter for a deliberately small x86-64 subset.
-/// It accepts bounded instruction windows, including a single page fetched from a sparse PE guest image.
+/// It accepts bounded instruction windows, including multi-page executable windows fetched from a sparse PE guest image.
 protocol X64MemoryAccess {
     var gsBaseAddress: UInt64? { get }
     func readUInt8(at address: UInt64) throws -> UInt8
