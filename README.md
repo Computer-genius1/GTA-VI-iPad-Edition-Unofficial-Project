@@ -6,7 +6,7 @@ An independent research project investigating the feasibility of running an auth
 
 ## Fresh development direction
 
-Development is now guided by the user-supplied `game_scarlett_master.exe`, which was inspected locally in read-only mode. The executable bytes are not stored in this repository. Its SHA-256 matches the reference hash already recorded by the project; that establishes byte identity with the reference, not provenance, authorship, licensing, or authenticity. The inspected file is an AMD64 PE32+ Windows GUI image with 10 sections, 68 imported modules / 587 symbols, 599,676 relocation entries, 299,257 AMD64 exception-table entries, and two TLS callbacks. It imports Xbox Scarlett/GDK components including `d3d12_xs.dll`, `xmem.dll`, `xg_xs.dll`, `XboxBvhBuilder.dll`, Xbox audio/input, and video components. These findings do not prove that the file is a complete or authentic GTA VI build. See the [static executable assessment](docs/SUPPLIED_SCARLETT_EXECUTABLE_ASSESSMENT.md) and [complete imported-module inventory](docs/SUPPLIED_SCARLETT_IMPORT_MODULES.md).
+Development is now guided by the user-supplied `game_scarlett_master.exe`, which was inspected locally in read-only mode. The executable bytes are not stored in this repository. Its SHA-256 matches the reference hash already recorded by the project; that establishes byte identity with the reference, not provenance, authorship, licensing, or authenticity. The inspected file is an AMD64 PE32+ Windows GUI image with 10 sections, 68 imported modules / 587 symbols, 599,676 relocation entries, 299,257 AMD64 exception-table entries (8,653 unique unwind records, 529 handlers, 500 chained records), and two TLS callbacks. It imports Xbox Scarlett/GDK components including `d3d12_xs.dll`, `xmem.dll`, `xg_xs.dll`, `XboxBvhBuilder.dll`, Xbox audio/input, and video components. These findings do not prove that the file is a complete or authentic GTA VI build. See the [static executable assessment](docs/SUPPLIED_SCARLETT_EXECUTABLE_ASSESSMENT.md) and [complete imported-module inventory](docs/SUPPLIED_SCARLETT_IMPORT_MODULES.md).
 
 ## Technical status
 
@@ -19,7 +19,7 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (limited subset; not a general emulator).
 - [x] Add a sparse PE image map plan, bounded file-backed RVA reader, zero-fill handling, and capped in-memory patch overlay.
 - [x] Validate all 598,282 non-ABSOLUTE relocation targets against mapped image ranges; apply DIR64 only to small synthetic test images.
-- [x] Inventory PE data directories, AMD64 exception-table count, TLS template/index/callback metadata, DLL characteristics, and IAT slot RVAs.
+- [x] Inventory PE data directories, AMD64 exception/unwind metadata, TLS template/index/callback metadata, DLL characteristics, and IAT slot RVAs.
 - [x] Add bounded indirect CALL/JMP/PUSH support for synthetic code; external function pointers remain rejected.
 - [ ] Prove a viable x86-64 execution strategy for real workloads under iPadOS.
 - [ ] Research Xbox runtime, graphics, memory, storage and audio interfaces.
