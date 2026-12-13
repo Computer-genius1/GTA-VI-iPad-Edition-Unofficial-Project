@@ -504,6 +504,27 @@ struct PEImagePageCache: Sendable {
     }
 }
 
+/// Fetches a small, bounded instruction window from a validated PE entry point.
+/// Bytes are sourced through the executable-only page cache; this does not decode or execute them.
+enum PEEntryPointFetch {
+    static let maximumWindowBytes = 256
+
+    enum FetchError: Error {
+        case missingEntryPoint
+        case invalidWindowSize
+    }
+
+    static func read(url: URL, report: PEInspectionReport, count: Int = 16) throws -> Data {
+        guard report.entryPointRVA != 0 else { throw FetchError.missingEntryPoint }
+        guard count > 0 && count <= maximumWindowBytes else { throw FetchError.invalidWindowSize }
+        var cache = PEImagePageCache(
+            base: PEImageReadOnlyView(url: url, report: report),
+            maximumCachedPages: 2
+        )
+        return try cache.readExecutable(rva: report.entryPointRVA, count: count)
+    }
+}
+
 enum PEImageWriteMode: Sendable {
     case runtime
     case loader
