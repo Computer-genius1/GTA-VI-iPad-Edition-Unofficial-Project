@@ -103,10 +103,10 @@ enum PEInspectorTests {
                 "Sparse view exceeded its bounded read limit")
 
         var unreadableSection = bytes
-        unreadableSection[section + 36] = 0
+        unreadableSection[section + 36] = 0x20 // Keep IMAGE_SCN_MEM_EXECUTE for the entry point.
         unreadableSection[section + 37] = 0
         unreadableSection[section + 38] = 0
-        unreadableSection[section + 39] = 0
+        unreadableSection[section + 39] = 0x20
         try Data(unreadableSection).write(to: url)
         let unreadableReport = try PEInspector.inspect(url: url)
         let unreadableView = PEImageReadOnlyView(url: url, report: unreadableReport)
