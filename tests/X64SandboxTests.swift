@@ -14,6 +14,10 @@ enum X64SandboxTests {
             ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentThreadId", .getCurrentThreadId),
             ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentProcessId", .getCurrentProcessId),
             ("api-ms-win-core-profile-l1-1-0.dll", "QueryPerformanceCounter", .queryPerformanceCounter),
+            ("api-ms-win-core-synch-l1-1-0.dll", "InitializeCriticalSectionAndSpinCount", .initializeCriticalSectionAndSpinCount),
+            ("api-ms-win-core-libraryloader-l1-2-0.dll", "GetModuleHandleW", .getModuleHandleW),
+            ("api-ms-win-core-libraryloader-l1-2-0.dll", "GetProcAddress", .getProcAddress),
+            ("api-ms-win-core-synch-l1-1-0.dll", "CreateEventW", .createEventW),
             ("api-ms-win-crt-runtime-l1-1-0.dll", "_initterm", .initterm),
             ("api-ms-win-crt-runtime-l1-1-0.dll", "_initterm_e", .inittermE),
             ("api-ms-win-crt-runtime-l1-1-0.dll", "_register_thread_local_exe_atexit_callback", .registerThreadLocalAtexitCallback),
@@ -483,6 +487,94 @@ enum X64SandboxTests {
         )
         require(adapterRegisters[0] == 0x8000_4003,
                 "Guest app notification registration did not reject a null output handle pointer")
+
+        // The first real Scarlett CRT initializer uses these exact Windows APIs.
+        var syncBacking = try! X64VirtualMemory(baseAddress: 0x80000, size: 0x4000)
+        var syncMemory: (any X64MemoryAccess)? = syncBacking
+        var syncDispatcher = X64GuestImportDispatcher()
+        let moduleNameBytes = Array("api-ms-win-core-synch-l1-2-0.dll".utf16.flatMap {
+            [UInt8(truncatingIfNeeded: $0), UInt8(truncatingIfNeeded: $0 >> 8)]
+        }) + [0, 0]
+        try! syncBacking.write(moduleNameBytes, at: 0x80100)
+        let moduleHandleResult = try! invokeGuestStub(
+            .getModuleHandleW, rcx: 0x80100,
+            dispatcher: &syncDispatcher, memory: &syncMemory
+        )
+        let syncModuleHandle = syncDispatcher.state.synchronizationModuleHandle
+        require(moduleHandleResult[0] == syncModuleHandle,
+                "GetModuleHandleW did not resolve the supplied synchronization API-set contract")
+
+        try! syncBacking.write(Array("SleepConditionVariableCS".utf8) + [0], at: 0x80200)
+        let sleepProcResult = try! invokeGuestStub(
+            .getProcAddress, rcx: syncModuleHandle, rdx: 0x80200,
+            dispatcher: &syncDispatcher, memory: &syncMemory
+        )
+        require(sleepProcResult[0] == X64GuestImportStub.sleepConditionVariableCS.guestAddress &&
+                syncDispatcher.registered[sleepProcResult[0]] == .sleepConditionVariableCS,
+                "GetProcAddress did not return a registered guest SleepConditionVariableCS thunk")
+        try! syncBacking.write(Array("WakeAllConditionVariable".utf8) + [0], at: 0x80240)
+        let wakeProcResult = try! invokeGuestStub(
+            .getProcAddress, rcx: syncModuleHandle, rdx: 0x80240,
+            dispatcher: &syncDispatcher, memory: &syncMemory
+        )
+        require(wakeProcResult[0] == X64GuestImportStub.wakeAllConditionVariable.guestAddress &&
+                syncDispatcher.registered[wakeProcResult[0]] == .wakeAllConditionVariable,
+                "GetProcAddress did not return a registered guest WakeAllConditionVariable thunk")
+
+        let criticalSectionAddress: UInt64 = 0x80300
+        let criticalSectionResult = try! invokeGuestStub(
+            .initializeCriticalSectionAndSpinCount, rcx: criticalSectionAddress, rdx: 4_000,
+            dispatcher: &syncDispatcher, memory: &syncMemory
+        )
+        guard let syncMappedMemory = syncMemory as? X64VirtualMemory else {
+            fatalError("Guest synchronization memory was not retained")
+        }
+        require(criticalSectionResult[0] == 1 &&
+                (try! syncMappedMemory.readUInt32(at: criticalSectionAddress + 8)) == UInt32.max &&
+                (try! syncMappedMemory.readUInt32(at: criticalSectionAddress + 12)) == 0 &&
+                (try! syncMappedMemory.readUInt64(at: criticalSectionAddress + 32)) == 4_000,
+                "InitializeCriticalSectionAndSpinCount did not initialize the x64 CRITICAL_SECTION layout")
+
+        let eventResult = try! invokeGuestStub(
+            .createEventW, rdx: 1, r8: 0,
+            dispatcher: &syncDispatcher, memory: &syncMemory
+        )
+        let eventHandle = eventResult[0]
+        require(eventHandle != 0 && syncDispatcher.state.events[eventHandle] ==
+                X64GuestEvent(handle: eventHandle, manualReset: true, signaled: false),
+                "CreateEventW did not create a deterministic guest-only manual-reset event")
+
+        let conditionAddress: UInt64 = 0x80400
+        let sleepResult = try! invokeGuestStub(
+            .sleepConditionVariableCS, rcx: conditionAddress,
+            rdx: criticalSectionAddress, r8: 1_000,
+            dispatcher: &syncDispatcher, memory: &syncMemory
+        )
+        require(sleepResult[0] == 0 && syncDispatcher.state.lastError == 1_460,
+                "Single-threaded SleepConditionVariableCS did not report its deterministic timeout")
+        _ = try! invokeGuestStub(
+            .wakeAllConditionVariable, rcx: conditionAddress,
+            dispatcher: &syncDispatcher, memory: &syncMemory
+        )
+        require(syncDispatcher.state.conditionVariableWakeGenerations[conditionAddress] == 1,
+                "WakeAllConditionVariable did not advance the guest wake generation")
+
+        try! syncBacking.write(Array("UnknownExport".utf8) + [0], at: 0x80280)
+        let unknownProc = try! invokeGuestStub(
+            .getProcAddress, rcx: syncModuleHandle, rdx: 0x80280,
+            dispatcher: &syncDispatcher, memory: &syncMemory
+        )
+        require(unknownProc[0] == 0 && syncDispatcher.state.lastError == 127,
+                "GetProcAddress did not fail closed for an unknown export")
+        try! syncBacking.write(Array("missing-module.dll".utf16.flatMap {
+            [UInt8(truncatingIfNeeded: $0), UInt8(truncatingIfNeeded: $0 >> 8)]
+        }) + [0, 0], at: 0x80380)
+        let unknownModule = try! invokeGuestStub(
+            .getModuleHandleW, rcx: 0x80380,
+            dispatcher: &syncDispatcher, memory: &syncMemory
+        )
+        require(unknownModule[0] == 0 && syncDispatcher.state.lastError == 126,
+                "GetModuleHandleW did not fail closed for an unknown module")
 
         var atexitMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
         try! atexitMemory.writeUInt64(
