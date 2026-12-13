@@ -34,6 +34,15 @@ struct PEImageMappingSegment: Sendable, Identifiable {
     var id: String { "\(name.lowercased())!\(virtualAddress)" }
 }
 
+struct PEDataDirectoryInfo: Sendable, Identifiable {
+    let index: Int
+    let name: String
+    let address: UInt32
+    let size: UInt32
+    let addressKind: String
+    var id: Int { index }
+}
+
 struct PEImportGroup: Sendable, Identifiable {
     let name: String
     let modules: [String]
@@ -101,6 +110,7 @@ struct PEInspectionReport: Sendable {
     let fileAlignment: UInt32
     let sectionNames: [String]
     let sectionDetails: [PESectionInfo]
+    let dataDirectories: [PEDataDirectoryInfo]
     let importLibraries: [PEImportLibrary]
     let hasCLRHeader: Bool
 
@@ -193,7 +203,7 @@ struct PEInspectionReport: Sendable {
     var manifestJSON: String {
         let payload: [String: Any] = [
             "format": "Victoria PE Import Inventory",
-            "schemaVersion": 3,
+            "schemaVersion": 4,
             "fileName": fileName,
             "fileSize": fileSize,
             "sha256": sha256,
@@ -222,6 +232,15 @@ struct PEInspectionReport: Sendable {
                 ] as [String: Any]
             },
             "sparseMappedByteCount": sparseMappedByteCount,
+            "dataDirectories": dataDirectories.map { directory in
+                [
+                    "index": directory.index,
+                    "name": directory.name,
+                    "address": String(format: "0x%08X", directory.address),
+                    "size": directory.size,
+                    "addressKind": directory.addressKind
+                ] as [String: Any]
+            },
             "sections": sectionDetails.map { section in
                 [
                     "name": section.name,
@@ -658,6 +677,30 @@ enum PEInspector {
         let subsystemValue = try readUInt16(data, at: optional + 68)
         let sizeOfHeaders = Int(try readUInt32(data, at: optional + 60))
         let directoryCount = Int(try readUInt32(data, at: optional + 108))
+        let directoryNames = [
+            "Export", "Import", "Resource", "Exception", "Security",
+            "Base Relocation", "Debug", "Architecture", "Global Pointer",
+            "TLS", "Load Configuration", "Bound Import", "Import Address Table",
+            "Delay Import", "CLR", "Reserved"
+        ]
+        let availableDirectorySlots = max(0, (optionalSize - 112) / 8)
+        guard directoryCount <= availableDirectorySlots else {
+            throw InspectionError.invalidOptionalHeader
+        }
+        var dataDirectories: [PEDataDirectoryInfo] = []
+        for index in 0..<min(directoryCount, directoryNames.count) {
+            let address = try readUInt32(data, at: optional + 112 + index * 8)
+            let size = try readUInt32(data, at: optional + 116 + index * 8)
+            if address != 0 || size != 0 {
+                dataDirectories.append(PEDataDirectoryInfo(
+                    index: index,
+                    name: directoryNames[index],
+                    address: address,
+                    size: size,
+                    addressKind: index == 4 ? "File offset" : "RVA"
+                ))
+            }
+        }
         let sectionTable = optional + optionalSize
         guard sectionCount <= 4096,
               sectionTable <= data.count,
@@ -944,6 +987,7 @@ enum PEInspector {
             fileAlignment: fileAlignment,
             sectionNames: sectionNames,
             sectionDetails: sectionDetails,
+            dataDirectories: dataDirectories,
             importLibraries: importLibraries,
             hasCLRHeader: clrPresent,
             hasResourceDirectory: resourcePresent,
