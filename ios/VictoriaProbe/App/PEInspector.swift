@@ -1141,10 +1141,14 @@ struct PEExecutableCodeWindow: Sendable {
     let entryOffset: Int
     let cachedPageCount: Int
 
-    static func make(report: PEInspectionReport) throws -> PEExecutableCodeWindow {
-        guard report.entryPointRVA != 0 else { throw PEEntryPointFetch.FetchError.missingEntryPoint }
+    static func make(
+        report: PEInspectionReport,
+        entryPointRVA requestedEntryPointRVA: UInt32? = nil
+    ) throws -> PEExecutableCodeWindow {
+        let targetEntryPointRVA = requestedEntryPointRVA ?? report.entryPointRVA
+        guard targetEntryPointRVA != 0 else { throw PEEntryPointFetch.FetchError.missingEntryPoint }
         let pageSize = UInt64(PEImagePageCache.pageSize)
-        let entryRVA = UInt64(report.entryPointRVA)
+        let entryRVA = UInt64(targetEntryPointRVA)
         let entryPageRVA = entryRVA & ~(pageSize - 1)
         guard let segment = report.imageMappingPlan.first(where: { candidate in
             let lower = UInt64(candidate.virtualAddress)
