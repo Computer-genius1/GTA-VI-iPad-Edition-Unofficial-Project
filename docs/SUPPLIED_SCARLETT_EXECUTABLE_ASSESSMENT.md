@@ -106,22 +106,17 @@ The initial startup stub is short, but the helper it reaches already exercises m
 ## Engineering implications
 
 1. **Relocation and page protections are mandatory loader concerns.** The PE advertises `DYNAMIC_BASE`, `HIGH_ENTROPY_VA`, and `NX_COMPAT`; a loader must correctly rebase the image and preserve section protections. The current project validates relocation target ranges and applies DIR64 only to synthetic fixtures; it does not rebase this executable.
-2. **The current x86-64 interpreter is not close to executing this image.** It supports a bounded subset of scalar instructions and synthetic memory only; it lacks a complete x86-64 ISA, Windows/Xbox ABI, exception/unwind machinery, TLS initialization, thread/process model, and system-call/runtime services.
-2. **Graphics is a major platform gap.** The explicit Xbox D3D12 device and Xbox BVH/ray-tracing imports are not implemented by the Metal diagnostic probe. A D3D12-to-Metal translation/runtime layer would be a separate major project.
-3. **Xbox platform services are a major gap.** XMem, GameInput, GDK HTTP, DirectStorage, APU/audio, and video imports have no tested adapters in this repository. The compatibility ledger must keep them unreviewed until each adapter has real implementation and tests.
-4. **The binary's scale matters.** Its virtual image is about 176 MiB and it contains roughly 61.8 MiB of zero-fill data plus almost 600,000 relocation entries. A sparse/page-backed memory design is more appropriate than the current small interpreter memory region.
-5. **No playable status is established.** This inspection does not demonstrate successful image mapping, import resolution, relocation application, entry-point execution, rendering, audio, input, or physical iPad operation.
+2. **The current x86-64 interpreter is not close to executing this image.** It supports a bounded subset of scalar instructions and synthetic memory only; it lacks a complete x86-64 ISA, Windows/Xbox ABI, exception/unwind execution, TLS callback lifecycle, thread/process model, and system-call/runtime services.
+3. **Graphics is a major platform gap.** The explicit Xbox D3D12 device and Xbox BVH/ray-tracing imports are not implemented by the Metal diagnostic probe. A D3D12-to-Metal translation/runtime layer would be a separate major project.
+4. **Xbox platform services are a major gap.** XMem, GameInput, GDK HTTP, DirectStorage, APU/audio, and video imports have no tested adapters in this repository. The compatibility ledger must keep them unreviewed until each adapter has real implementation and tests.
+5. **The binary's scale matters.** Its virtual image is about 176 MiB and it contains roughly 61.8 MiB of zero-fill data plus almost 600,000 relocation entries. A sparse/page-backed memory design is more appropriate than the current small interpreter memory region.
+6. **No playable status is established.** This inspection does not demonstrate successful image mapping, import resolution, relocation application, entry-point execution, rendering, audio, input, or physical iPad operation.
 
 ## Next technical sequence
 
-1. Extend synthetic PE fixtures to exercise sparse segment layout and zero-fill accounting (now implemented).
-2. Add a bounds-checked synthetic image backing store with read-only/read-write/executable metadata; keep it separate from the small instruction sandbox.
-3. Implement and test DIR64 relocation application against synthetic images only (now implemented as a bounded transactional helper; not used on the supplied executable).
-4. Build an import-resolution table that records module, symbol/ordinal, resolution status, and adapter evidence. Keep unknown imports unreviewed.
-5. Add a bounded patch overlay with separate runtime and loader write permissions (now implemented as an in-memory overlay; it never mutates the source file). 6. Only after those layers are independently tested should a loader prototype be considered. Do not use this report as authorization to bypass platform security, DRM, or licensing restrictions.
-
-
-The current test-only relocation applier accepts DIR64 entries and ABSOLUTE padding in synthetic images up to 16 MiB. It rejects unsupported relocation types, malformed blocks, duplicate/out-of-range targets, and arithmetic overflow. It validates and calculates the complete patch set before mutating the synthetic image, so a rejected directory cannot leave partial rebasing behind. The actual supplied executable's 599,676 relocation records remain inventory-only.
-
-
-The bounded patch overlay is separate from the source file and the read-only file-backed view. Runtime writes require a writable section; loader-only writes may target non-header sections even when they are not runtime-writable. The overlay is capped and has tests for permissions, no partial mutation on denial, and source-file integrity. It is not connected to the actual executable's relocation directory.
+1. Parse AMD64 unwind records/opcodes, load-config structures, and delay-load imports; the current inspector counts exception entries and validates TLS pointers but does not implement their runtime behavior.
+2. Build a tested import resolver and ABI call gate for Windows CRT/API-set and Xbox GDK dependencies. The current compatibility ledger is evidence scaffolding; all 587 imported symbols remain unreviewed.
+3. Connect the sparse file-backed view, loader patch overlay, IAT slots, and relocation records into a page-backed synthetic image model. Test section protection transitions and rebasing on synthetic images before considering any authorized executable integration.
+4. Expand CPU coverage based on static code analysis, including SIMD/FPU, atomics, memory ordering, exception handling, and the broader x86-64 instruction set.
+5. Develop and validate the Xbox D3D12/BVH, memory, input, storage, audio, and video compatibility layers. These are independent major subsystems, not small API shims.
+6. Only after all layers are independently tested should a licensed, authorized runtime prototype and physical iPad test be considered. Do not use this report as authorization to bypass platform security, DRM, or licensing restrictions.
