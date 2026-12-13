@@ -266,7 +266,7 @@ enum X64SandboxTests {
         try! incDecMemory.writeUInt64(4, at: 0x12000)
         let incDecMemoryResult = try! X64Sandbox.execute([
             0x48,0xB8,0,0,0,0,0,0,0,0,
-            0x48,0xBB,1,0,0,0,0,0,0,0,
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
             0x48,0x39,0xD8, // CMP RAX,RBX sets CF
             0x48,0xFF,0x03, // INC qword [RBX]
             0x48,0xFF,0x0B, // DEC qword [RBX]
