@@ -521,6 +521,78 @@ struct X64Sandbox {
                 continue
             }
 
+            // Group-3 TEST/NOT/NEG for 32-bit and 64-bit register or mapped-memory operands.
+            if opcode == 0xF7 {
+                guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
+                let modRM = try readByte(bytes, at: &ip)
+                let operation = (modRM >> 3) & 7
+                guard operation == 0 || operation == 2 || operation == 3 else {
+                    throw SandboxError.unsupportedInstruction("group-3 operation \(operation)")
+                }
+                let mode = modRM >> 6
+                let rmLow = Int(modRM & 7)
+                let destination = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                let width64 = (rex & 0x08) != 0
+                var mapped = memoryState
+                let address: UInt64?
+                let original: UInt64
+                if mode == 0b11 {
+                    address = nil
+                    original = registers[destination]
+                } else {
+                    guard mapped != nil else { throw SandboxError.memoryNotMapped }
+                    address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                    rmLow: rmLow, rex: rex, registers: registers,
+                                                    programBaseAddress: programBaseAddress)
+                    original = width64
+                        ? try mapped!.readUInt64(at: address!)
+                        : UInt64(try mapped!.readUInt32(at: address!))
+                }
+
+                let result: UInt64
+                switch operation {
+                case 0: // TEST r/m, imm32
+                    let raw = try readUInt32(bytes, at: &ip)
+                    let immediate = width64
+                        ? UInt64(bitPattern: Int64(Int32(bitPattern: raw)))
+                        : UInt64(raw)
+                    result = original & immediate
+                    flags.carry = false
+                    flags.overflow = false
+                    flags.zero = result == 0
+                    flags.sign = width64 ? (result >> 63) != 0 : (result >> 31) != 0
+                case 2: // NOT r/m: flags are unchanged.
+                    result = width64 ? ~original : UInt64(~UInt32(truncatingIfNeeded: original))
+                default: // NEG r/m
+                    if width64 {
+                        result = 0 &- original
+                        flags.carry = original != 0
+                        flags.overflow = original == 0x8000_0000_0000_0000
+                        flags.sign = (result >> 63) != 0
+                    } else {
+                        let operand = UInt32(truncatingIfNeeded: original)
+                        let value = UInt32.zero &- operand
+                        result = UInt64(value)
+                        flags.carry = operand != 0
+                        flags.overflow = operand == 0x8000_0000
+                        flags.sign = (value >> 31) != 0
+                    }
+                    flags.zero = result == 0
+                }
+
+                if operation != 0 {
+                    if let address {
+                        if width64 { try mapped!.writeUInt64(result, at: address) }
+                        else { try mapped!.writeUInt32(UInt32(truncatingIfNeeded: result), at: address) }
+                    } else {
+                        registers[destination] = width64 ? result : UInt64(UInt32(truncatingIfNeeded: result))
+                    }
+                }
+                memoryState = mapped
+                executed += 1
+                continue
+            }
+
             // Group-1 immediate arithmetic on register or mapped-memory operands.
             if opcode == 0x81 || opcode == 0x83 {
                 guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
