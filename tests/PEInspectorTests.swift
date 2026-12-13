@@ -533,13 +533,35 @@ enum PEInspectorTests {
         require(processImageData == Array(guestEntryBytes),
                 "Guest process memory did not route image reads to the sparse PE address space")
         let commandLineProcess = try X64ProcessMemory(
-            url: url, report: report, commandLine: "--safe-mode"
+            url: url, report: report, commandLine: "--safe-mode", executableName: "scarlett.exe"
         )
         let commandLineBytes = try commandLineProcess.read(
-            at: X64ProcessMemory.environmentBaseAddress, count: 12
+            at: X64ProcessMemory.commandLineAddress, count: 12
         )
         require(commandLineBytes == Array("--safe-mode".utf8) + [0],
                 "Guest process memory did not expose its bounded NUL-terminated command line")
+        let argvPointerBytes = try commandLineProcess.read(
+            at: X64ProcessMemory.argvPointerVariableAddress, count: 8
+        )
+        let argvArrayPointer = argvPointerBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        let argcBytes = try commandLineProcess.read(
+            at: X64ProcessMemory.argcVariableAddress, count: 4
+        )
+        let argcValue = argcBytes.enumerated().reduce(UInt32.zero) {
+            $0 | (UInt32($1.element) << ($1.offset * 8))
+        }
+        require(argvArrayPointer == X64ProcessMemory.argvArrayAddress && argcValue == 1,
+                "Guest process environment did not initialize argv and argc variables")
+        let argv0PointerBytes = try commandLineProcess.read(at: X64ProcessMemory.argvArrayAddress, count: 8)
+        let argv0Pointer = argv0PointerBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        let argv0Bytes = try commandLineProcess.read(at: argv0Pointer, count: 12)
+        require(argv0Pointer == X64ProcessMemory.argv0Address &&
+                argv0Bytes == Array("scarlett.exe".utf8) + [0],
+                "Guest process environment did not initialize argv[0]")
         require((try? X64ProcessMemory(
             url: url, report: report, commandLine: String(repeating: "A", count: 4_096)
         )) == nil, "Guest process memory accepted an oversized command line")
