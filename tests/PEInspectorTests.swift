@@ -533,7 +533,8 @@ enum PEInspectorTests {
         let tebTLSVector = try guestProcessMemory.readUInt64(at: X64ProcessMemory.tebBaseAddress + 0x58)
         require(tebSelf == X64ProcessMemory.tebBaseAddress &&
                 tebPEB == X64ProcessMemory.pebBaseAddress &&
-                tebProcessID == 0x2001 && tebThreadID == 0x1001 &&
+                tebProcessID == UInt64(guestProcessMemory.guestEnvironment.processID) &&
+                tebThreadID == UInt64(guestProcessMemory.guestEnvironment.threadID) &&
                 tebTLSVector == X64ProcessMemory.tlsVectorBaseAddress,
                 "Minimal guest TEB fields were not initialized correctly")
         let pebImageBase = try guestProcessMemory.readUInt64(at: X64ProcessMemory.pebBaseAddress + 0x10)
@@ -542,24 +543,7 @@ enum PEInspectorTests {
                 tlsVectorEntry == X64ProcessMemory.tlsBaseAddress,
                 "Guest PEB image base or TLS vector entry was not initialized")
 
-        let gsPEBProgram: [UInt8] = [
-            0x65, 0x48, 0x8B, 0x04, 0x25, 0x60, 0, 0, 0, 0xC3
-        ] // MOV RAX, GS:[0x60]; RET
-        let gsPEBRead = try X64Sandbox.execute(
-            gsPEBProgram, memory: guestProcessMemory,
-            initialStackPointer: guestProcessMemory.initialStackPointer
-        )
-        require(gsPEBRead.stoppedByReturn && gsPEBRead[.rax] == X64ProcessMemory.pebBaseAddress,
-                "x86-64 GS-relative access did not read TEB.ProcessEnvironmentBlock")
-        let gsTLSProgram: [UInt8] = [
-            0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0, 0, 0, 0xC3
-        ] // MOV RAX, GS:[0x58]; RET
-        let gsTLSRead = try X64Sandbox.execute(
-            gsTLSProgram, memory: guestProcessMemory,
-            initialStackPointer: guestProcessMemory.initialStackPointer
-        )
-        require(gsTLSRead.stoppedByReturn && gsTLSRead[.rax] == X64ProcessMemory.tlsVectorBaseAddress,
-                "x86-64 GS-relative access did not read TEB.ThreadLocalStoragePointer")
+
         require((try? guestProcessMemory.initializeTLS(report: report)) == nil,
                 "Guest TLS initializer allowed duplicate initialization")
         let stackProgram: [UInt8] = [
@@ -593,23 +577,15 @@ enum PEInspectorTests {
         )
         require(gsPEBResult[.rax] == report.imageBase,
                 "GS:[0x60] PEB access did not expose the guest image base")
-        try guestProcessMemory.initializeTLS(report: report)
-        let tebTLSVectorBytes = try guestProcessMemory.read(
-            at: X64ProcessMemory.tebBaseAddress + 0x58, count: 8
+        let gsTLSResult = try X64Sandbox.execute(
+            [0x65,0x48,0x8B,0x04,0x25,0x58,0,0,0,0xC3],
+            memory: guestProcessMemory,
+            programBaseAddress: 0x40000,
+            initialStackPointer: guestProcessMemory.initialStackPointer
         )
-        let tebTLSVector = tebTLSVectorBytes.enumerated().reduce(UInt64.zero) {
-            $0 | (UInt64($1.element) << ($1.offset * 8))
-        }
-        require(tebTLSVector == X64ProcessMemory.tlsVectorBaseAddress,
-                "Guest TEB did not point GS:[0x58] at the TLS vector")
-        let tlsVectorSlot = try guestProcessMemory.read(
-            at: X64ProcessMemory.tlsVectorBaseAddress, count: 8
-        )
-        let tlsBlockPointer = tlsVectorSlot.enumerated().reduce(UInt64.zero) {
-            $0 | (UInt64($1.element) << ($1.offset * 8))
-        }
-        require(tlsBlockPointer == (guestProcessMemory.tlsBlock == nil ? 0 : X64ProcessMemory.tlsBaseAddress),
-                "Guest TLS vector did not contain the initialized TLS block pointer")
+        require(gsTLSResult[.rax] == X64ProcessMemory.tlsVectorBaseAddress,
+                "GS:[0x58] did not resolve to the guest TLS vector")
+
         let commandLineProcess = try X64ProcessMemory(
             url: url, report: report, commandLine: "--safe-mode", executableName: "scarlett.exe"
         )
