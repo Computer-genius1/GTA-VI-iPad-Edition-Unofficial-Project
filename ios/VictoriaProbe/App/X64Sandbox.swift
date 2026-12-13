@@ -703,6 +703,7 @@ struct X64Sandbox {
                           try dispatcher.invoke(
                             target: targetAddress,
                             isCall: true,
+                            returnAddress: nextAddress,
                             registers: &registers,
                             memory: &memoryState
                           ) else {
@@ -1098,7 +1099,21 @@ struct X64Sandbox {
                             }
                             ip = Int(targetOffset)
                         } else if operation == 2, var dispatcher = importDispatcherState {
-                            if try dispatcher.invoke(target: operand, isCall: operation == 2, registers: &registers, memory: &memoryState) {
+                            let returnAddress: UInt64?
+                            if operation == 2 {
+                                let (address, overflow) = programBaseAddress.addingReportingOverflow(UInt64(ip))
+                                guard !overflow else { throw SandboxError.invalidBranchTarget }
+                                returnAddress = address
+                            } else {
+                                returnAddress = nil
+                            }
+                            if try dispatcher.invoke(
+                                target: operand,
+                                isCall: operation == 2,
+                                returnAddress: returnAddress,
+                                registers: &registers,
+                                memory: &memoryState
+                            ) {
                                 importDispatcherState = dispatcher
                             } else {
                                 throw SandboxError.invalidBranchTarget
