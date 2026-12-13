@@ -1204,6 +1204,7 @@ enum PEEntryPointExecutionProbe {
         let codeBaseAddress: UInt64
         var importDispatcher: (any X64ImportDispatch)?
         var guestDispatcherToConfigure: X64GuestImportDispatcher?
+        var codeWindowProvider: X64CodeWindowProvider?
         if let memory {
             var cache = PEImagePageCache(
                 base: PEImageReadOnlyView(url: url, report: report),
@@ -1227,6 +1228,27 @@ enum PEEntryPointExecutionProbe {
             var dispatcher = X64GuestImportDispatcher(environment: processMemory.guestEnvironment)
             _ = try PEGuestImportBinder.bind(libraries: report.importLibraries, image: &processMemory.image, dispatcher: &dispatcher)
             guestDispatcherToConfigure = dispatcher
+            codeWindowProvider = { targetAddress, memory in
+                guard var guestProcessMemory = memory as? X64ProcessMemory else {
+                    throw X64ProcessMemoryError.invalidTLSTemplate
+                }
+                let (targetRVA, underflow) = targetAddress.subtractingReportingOverflow(guestProcessMemory.image.imageBase)
+                guard !underflow, targetRVA <= UInt64(UInt32.max) else {
+                    throw PEImageReadError.unmappedRange
+                }
+                let targetWindow = try PEExecutableCodeWindow.make(
+                    report: report,
+                    entryPointRVA: UInt32(targetRVA)
+                )
+                let (windowBaseAddress, addressOverflow) = guestProcessMemory.image.imageBase.addingReportingOverflow(UInt64(targetWindow.startRVA))
+                guard !addressOverflow else { throw PEImageReadError.unmappedRange }
+                let windowBytes = try guestProcessMemory.image.fetchInstructions(
+                    at: windowBaseAddress,
+                    count: targetWindow.byteCount
+                )
+                memory = guestProcessMemory
+                return (Array(windowBytes), windowBaseAddress)
+            }
             let (guestCodeAddress, guestCodeOverflow) = processMemory.image.imageBase.addingReportingOverflow(UInt64(windowRVA))
             guard !guestCodeOverflow else { throw PEImageReadError.unmappedRange }
             page = try processMemory.image.fetchInstructions(
@@ -1239,7 +1261,11 @@ enum PEEntryPointExecutionProbe {
         }
         let codeBytes = Array(page)
         if var dispatcher = guestDispatcherToConfigure {
-            dispatcher.configure(codeWindow: codeBytes, codeBaseAddress: codeBaseAddress)
+            dispatcher.configure(
+                codeWindow: codeBytes,
+                codeBaseAddress: codeBaseAddress,
+                codeWindowProvider: codeWindowProvider
+            )
             importDispatcher = dispatcher
         }
         return try X64Sandbox.execute(
