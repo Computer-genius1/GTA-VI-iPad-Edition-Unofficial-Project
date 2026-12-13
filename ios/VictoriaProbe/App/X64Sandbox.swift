@@ -168,7 +168,7 @@ struct X64Sandbox {
                 continue
             }
             // 0F-prefixed instructions: MOVZX from mapped memory or near Jcc rel32.
-            if opcode == 0x0F && rex == 0 {
+            if opcode == 0x0F {
                 let second = try readByte(bytes, at: &ip)
                 if second == 0xB6 || second == 0xB7 {
                     let modRM = try readByte(bytes, at: &ip)
