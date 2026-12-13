@@ -79,3 +79,5 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 The repository contains a native Metal diagnostic app and a static executable inspector. The app is a platform probe, not a game engine or compatibility runtime. No GTA VI gameplay is running on iPad. The existing Godot city prototype is not the Xbox executable runtime and must not be represented as one. It is retained as historical prototype material until a deliberate archival or removal decision is made.
 
 - [x] Extend MOVZX/MOVSX to register sources, including legacy AH/BH/CH/DH handling when no REX prefix is present; memory forms remain bounds-checked.
+
+- [x] Add bounds-checked 32-/64-bit mapped-memory arithmetic and logical forms for ADD, OR, AND, SUB, XOR, CMP and TEST, with non-mutating compare/test coverage.
