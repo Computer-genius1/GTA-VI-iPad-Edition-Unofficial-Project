@@ -532,6 +532,17 @@ enum PEInspectorTests {
                 let processImageData = try guestProcessMemory.read(at: guestEntryAddress, count: 6)
         require(processImageData == Array(guestEntryBytes),
                 "Guest process memory did not route image reads to the sparse PE address space")
+        let commandLineProcess = try X64ProcessMemory(
+            url: url, report: report, commandLine: "--safe-mode"
+        )
+        let commandLineBytes = try commandLineProcess.read(
+            at: X64ProcessMemory.environmentBaseAddress, count: 12
+        )
+        require(commandLineBytes == Array("--safe-mode".utf8) + [0],
+                "Guest process memory did not expose its bounded NUL-terminated command line")
+        require((try? X64ProcessMemory(
+            url: url, report: report, commandLine: String(repeating: "A", count: 4_096)
+        )) == nil, "Guest process memory accepted an oversized command line")
         require((try? guestProcessMemory.readUInt64(at: 4_090)) == nil,
                 "Guest process memory accepted a stack read outside its bounded stack")
 
