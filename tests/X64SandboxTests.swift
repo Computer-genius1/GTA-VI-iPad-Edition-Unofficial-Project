@@ -12,6 +12,11 @@ enum X64SandboxTests {
             0xCC, 0xB8, 0x2A, 0, 0, 0, 0xC3
         ], entryOffset: 1)
         require(offsetEntry[.rax] == 42, "Interpreter did not start at the requested code-window offset")
+        var initialRegisterFile = Array(repeating: UInt64.zero, count: 16)
+        initialRegisterFile[X64Sandbox.Register.rcx.rawValue] = 0x1234
+        let seededRegisters = try! X64Sandbox.execute([0xC3], initialRegisters: initialRegisterFile)
+        require(seededRegisters[.rcx] == 0x1234,
+                "Interpreter did not preserve a supplied initial guest register file")
         expectFailure("entry offset outside code window", bytes: [0xC3], programBaseAddress: 0x40000, entryOffset: 1) { error in
             if case X64Sandbox.SandboxError.invalidEntryOffset = error { return true }
             return false
