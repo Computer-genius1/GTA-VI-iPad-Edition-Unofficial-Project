@@ -70,14 +70,14 @@ The optional header also advertises these non-empty directories:
 |---|---:|---:|---|
 | Export | `0x06791A50` | `0x63` | Export metadata is present. |
 | Import | `0x06791AB4` | `0x564` | Import descriptor table used for the 68-module inventory. |
-| Exception | `0x0ABCF000` | `0x36CBAC` | Located at the start of `.pdata`; x64 exception/unwind metadata needs dedicated handling. |
+| Exception | `0x0ABCF000` | `0x36CBAC` | Contains 299,257 AMD64 runtime-function entries (12 bytes each); unwind-info records/opcodes still need parsing. |
 | Base relocation | `0x0AF41000` | `0x12A350` | Detailed below. |
 | Debug | `0x0678F5AC` | `0x1C` | Debug directory metadata is present. |
-| TLS | `0x06771DD0` | `0x28` | TLS metadata is present; a loader would need to handle the TLS directory and any callbacks correctly. |
+| TLS | `0x06771DD0` | `0x28` | TLS template size 0x1480, zero-fill size 0, and 2 callback pointers. The index address lies in the virtual-only tail of writable `.data`. |
 | Load configuration | `0x06158D20` | `0x138` | Load-config metadata is present and requires format-aware review. |
 | Import address table | `0x06793490` | `0x1478` | IAT directory is present. |
 
-The resource directory (index 2), security/certificate directory (index 4), and CLR directory (index 14) are not advertised as non-empty in the inspected optional header. Directory presence alone does not establish that the data is semantically valid or fully supported.
+The TLS directory points to two callback functions inside executable code; the inspector now validates the callback array terminator and that each callback lands in an executable section, but does not execute callbacks. The TLS index location is in writable virtual memory that is zero-filled at load time, not backed by raw file bytes. The resource directory (index 2), security/certificate directory (index 4), and CLR directory (index 14) are not advertised as non-empty in the inspected optional header. Directory presence alone does not establish that the data is semantically valid or fully supported.
 
 ## Base relocations
 
