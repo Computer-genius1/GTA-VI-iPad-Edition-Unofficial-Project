@@ -221,7 +221,7 @@ struct ContentView: View {
             let outcome = await Task.detached(priority: .userInitiated) {
                 do {
                     let result = try PEEntryPointExecutionProbe.run(url: url, report: report)
-                    return "Interpreter returned after \(result.instructionsExecuted) instructions. RAX=0x\(String(result[.rax], radix: 16, uppercase: true))."
+                    return "Guest interpreter returned after \(result.instructionsExecuted) instructions. RAX=0x\(String(result[.rax], radix: 16, uppercase: true)). This is not yet proof of a playable game."
                 } catch {
                     return "Interpreter stopped safely: \(error.localizedDescription)"
                 }
@@ -251,7 +251,7 @@ struct ContentView: View {
             diagnosticRow("Entry point RVA", value: String(format: "0x%08X", result.entryPointRVA))
             if let entryPointBytePreview {
                 diagnosticRow("Entry-point bytes", value: entryPointBytePreview)
-                Text("Static byte preview from the executable-only page cache. The separate bounded probe below executes the image's TLS callbacks before attempting entry-point interpretation.")
+                Text("Static byte preview from the executable-only page cache. The experimental startup attempt applies guest relocations, initializes TLS, executes TLS callbacks, binds currently supported imports, and then interprets the entry point with a 65,536-instruction limit.")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
@@ -266,7 +266,7 @@ struct ContentView: View {
                     } else {
                         Image(systemName: "cpu")
                     }
-                    Text(isRunningEntryPointProbe ? "Running bounded interpreter…" : "Run bounded entry-point probe")
+                    Text(isRunningEntryPointProbe ? "Attempting guest startup…" : "Attempt guest startup (experimental)")
                 }
                 .frame(maxWidth: .infinity)
             }
