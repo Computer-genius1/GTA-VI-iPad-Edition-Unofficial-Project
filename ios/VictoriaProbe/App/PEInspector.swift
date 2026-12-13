@@ -393,9 +393,8 @@ struct PEImageReadOnlyView: Sendable {
         let (end, overflow) = start.addingReportingOverflow(length)
         guard !overflow,
               let segment = segments.first(where: { candidate in
-                  let span = max(candidate.virtualSize, candidate.fileBackedSize)
                   let segmentStart = UInt64(candidate.virtualAddress)
-                  return start >= segmentStart && end <= segmentStart + span
+                  return start >= segmentStart && end <= segmentStart + candidate.mappedSize
               }) else {
             throw PEImageReadError.unmappedRange
         }
@@ -535,9 +534,8 @@ struct PEImagePatchOverlay: Sendable {
         let (end, overflow) = start.addingReportingOverflow(length)
         guard !overflow,
               let segment = base.segments.first(where: { candidate in
-                  let span = max(candidate.virtualSize, candidate.fileBackedSize)
                   let segmentStart = UInt64(candidate.virtualAddress)
-                  return start >= segmentStart && end <= segmentStart + span
+                  return start >= segmentStart && end <= segmentStart + candidate.mappedSize
               }) else {
             throw PEImageOverlayError.unmappedRange
         }
