@@ -272,6 +272,18 @@ enum X64SandboxTests {
         require(try! sibResult.memory!.readUInt64(at: 0x12010) == 0xDEADBEEF,
                 "SIB displacement wrote to the wrong address")
 
+        // MOVZX loads unsigned byte and word values from mapped memory.
+        var movzxMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
+        try! movzxMemory.write([0xFE,0x34,0x12], at: 0x12000)
+        let movzxProgram = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0x0F,0xB6,0x03,       // MOVZX RAX, byte [RBX]
+            0x48,0x0F,0xB7,0x4B,0x01, // MOVZX RCX, word [RBX+1]
+            0xC3
+        ], memory: movzxMemory)
+        require(movzxProgram[.rax] == 0xFE && movzxProgram[.rcx] == 0x1234,
+                "MOVZX byte/word memory loads failed")
+
         // MOVSXD sign-extends a register and a mapped 32-bit memory value.
         let movsxdRegister = try! X64Sandbox.execute([
             0x48,0xC7,0xC3,0xFE,0xFF,0xFF,0xFF,
