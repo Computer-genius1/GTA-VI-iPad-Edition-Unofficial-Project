@@ -969,7 +969,7 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     }
 
     var initialStackPointer: UInt64 {
-        stack.baseAddress + UInt64(stack.size) - 8
+        stack.baseAddress + UInt64(stack.size) - 0x28
     }
 
     var gsBaseAddress: UInt64? { Self.tebBaseAddress }
