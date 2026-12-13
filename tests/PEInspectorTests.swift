@@ -139,6 +139,15 @@ enum PEInspectorTests {
                 "Sparse mapping byte accounting was incorrect")
 
         let sparseView = PEImageReadOnlyView(url: url, report: report)
+        var executablePages = PEImagePageCache(base: sparseView, maximumCachedPages: 2)
+        let entryPageBytes = try executablePages.readExecutable(rva: 0x1000, count: 16)
+        require(Array(entryPageBytes) == Array(bytes[0x200..<0x210]),
+                "Executable page cache did not fetch the correct file-backed bytes")
+        require(executablePages.cachedPageCount == 1,
+                "Executable page cache did not retain exactly one fetched page")
+        let executableZeroFill = try executablePages.readExecutable(rva: 0x1200, count: 16)
+        require(executableZeroFill == Data(repeating: 0, count: 16),
+                "Executable page cache did not synthesize zero-fill bytes")
         let fileBackedRead = try sparseView.read(rva: 0x1000, count: 12)
         require(Array(fileBackedRead) == Array(bytes[0x200..<0x20C]),
                 "Sparse view did not return the correct file-backed bytes")
