@@ -505,7 +505,7 @@ enum PERelocationApplyError: LocalizedError {
         case .invalidDirectory: return "The synthetic relocation directory is invalid or outside the image."
         case .invalidBlock: return "A synthetic base-relocation block is malformed."
         case .entryLimitExceeded: return "The synthetic relocation entry limit was exceeded."
-        case .unsupportedRelocationType(let type): return "Relocation type \\(type) is not supported by the synthetic DIR64 applier."
+        case .unsupportedRelocationType(let type): return "Relocation type \(type) is not supported by the synthetic DIR64 applier."
         case .invalidTarget: return "A synthetic DIR64 relocation target is invalid or duplicated."
         case .relocationOverflow: return "A synthetic DIR64 relocation arithmetic operation overflowed."
         }
