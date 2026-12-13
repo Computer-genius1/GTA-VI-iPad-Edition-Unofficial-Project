@@ -879,7 +879,11 @@ enum X64ProcessMemoryError: LocalizedError {
 
 struct X64ProcessMemory: Sendable, X64MemoryAccess {
     static let tlsBaseAddress: UInt64 = 0x0000_7FFE_0000_0000
+    static let tlsVectorBaseAddress: UInt64 = 0x0000_7FFE_0000_2000
+    static let tlsVectorSize = 4_096
     static let environmentBaseAddress: UInt64 = 0x0000_7FFE_1000_0000
+    static let tebBaseAddress: UInt64 = 0x0000_7FFE_2000_0000
+    static let pebBaseAddress: UInt64 = 0x0000_7FFE_3000_0000
     static let environmentBufferSize = 4_096
     static let argvPointerVariableAddress: UInt64 = environmentBaseAddress + 0x20
     static let argcVariableAddress: UInt64 = environmentBaseAddress + 0x30
@@ -891,6 +895,9 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     var image: PEGuestAddressSpace
     var stack: X64VirtualMemory
     var environment: X64VirtualMemory
+    var teb: X64VirtualMemory
+    var peb: X64VirtualMemory
+    private(set) var tlsVector: X64VirtualMemory?
     private(set) var tlsBlock: X64VirtualMemory?
     private(set) var tlsIndexAddress: UInt64?
     private(set) var tlsIndexValue: UInt32?
@@ -929,6 +936,27 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         try environmentMemory.write(executableNameBytes + [0], at: Self.argv0Address)
         try environmentMemory.write(commandLineBytes + [0], at: Self.commandLineAddress)
         environment = environmentMemory
+
+        var pebMemory = try X64VirtualMemory(
+            baseAddress: Self.pebBaseAddress, size: 4_096, access: .readWrite
+        )
+        try pebMemory.writeUInt64(image.imageBase, at: Self.pebBaseAddress + 0x10)
+        peb = pebMemory
+
+        var tebMemory = try X64VirtualMemory(
+            baseAddress: Self.tebBaseAddress, size: 4_096, access: .readWrite
+        )
+        try tebMemory.writeUInt64(UInt64(stack.baseAddress + UInt64(stack.size)), at: Self.tebBaseAddress + 0x08)
+        try tebMemory.writeUInt64(stack.baseAddress, at: Self.tebBaseAddress + 0x10)
+        try tebMemory.writeUInt64(Self.tebBaseAddress, at: Self.tebBaseAddress + 0x30)
+        try tebMemory.writeUInt64(0x2001, at: Self.tebBaseAddress + 0x40)
+        try tebMemory.writeUInt64(0x1001, at: Self.tebBaseAddress + 0x48)
+        try tebMemory.writeUInt64(0, at: Self.tebBaseAddress + 0x58)
+        try tebMemory.writeUInt64(Self.pebBaseAddress, at: Self.tebBaseAddress + 0x60)
+        try tebMemory.writeUInt32(0, at: Self.tebBaseAddress + 0x68)
+        teb = tebMemory
+
+        tlsVector = nil
         tlsBlock = nil
         tlsIndexAddress = nil
         tlsIndexValue = nil
@@ -946,6 +974,12 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     mutating func initializeTLS(report: PEInspectionReport) throws {
         guard !tlsInitialized else { throw X64ProcessMemoryError.tlsAlreadyInitialized }
         guard let info = report.tlsInfo else {
+            var vector = try X64VirtualMemory(
+                baseAddress: Self.tlsVectorBaseAddress, size: Self.tlsVectorSize, access: .readWrite
+            )
+            try vector.writeUInt64(0, at: Self.tlsVectorBaseAddress)
+            try teb.writeUInt64(Self.tlsVectorBaseAddress, at: Self.tebBaseAddress + 0x58)
+            tlsVector = vector
             tlsInitialized = true
             return
         }
@@ -996,6 +1030,12 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         tlsIndexAddress = preparedIndexAddress
         tlsIndexValue = preparedIndexAddress == nil ? nil : 0
         tlsCallbackAddresses = rebasedCallbacks
+        var vector = try X64VirtualMemory(
+            baseAddress: Self.tlsVectorBaseAddress, size: Self.tlsVectorSize, access: .readWrite
+        )
+        try vector.writeUInt64(preparedTLSBlock == nil ? 0 : Self.tlsBaseAddress, at: Self.tlsVectorBaseAddress)
+        try teb.writeUInt64(Self.tlsVectorBaseAddress, at: Self.tebBaseAddress + 0x58)
+        tlsVector = vector
         tlsInitialized = true
     }
 
@@ -1013,8 +1053,18 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
            containsRange(base: tlsBlock.baseAddress, size: tlsBlock.size, address: address, count: count) {
             return try tlsBlock.read(at: address, count: count)
         }
+        if let tlsVector,
+           containsRange(base: tlsVector.baseAddress, size: tlsVector.size, address: address, count: count) {
+            return try tlsVector.read(at: address, count: count)
+        }
         if containsRange(base: environment.baseAddress, size: environment.size, address: address, count: count) {
             return try environment.read(at: address, count: count)
+        }
+        if containsRange(base: teb.baseAddress, size: teb.size, address: address, count: count) {
+            return try teb.read(at: address, count: count)
+        }
+        if containsRange(base: peb.baseAddress, size: peb.size, address: address, count: count) {
+            return try peb.read(at: address, count: count)
         }
         return Array(try image.read(at: address, count: count))
     }
@@ -1030,8 +1080,22 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
             tlsBlock = tls
             return
         }
+        if var vector = tlsVector,
+           containsRange(base: vector.baseAddress, size: vector.size, address: address, count: bytes.count) {
+            try vector.write(bytes, at: address)
+            tlsVector = vector
+            return
+        }
         if containsRange(base: environment.baseAddress, size: environment.size, address: address, count: bytes.count) {
             try environment.write(bytes, at: address)
+            return
+        }
+        if containsRange(base: teb.baseAddress, size: teb.size, address: address, count: bytes.count) {
+            try teb.write(bytes, at: address)
+            return
+        }
+        if containsRange(base: peb.baseAddress, size: peb.size, address: address, count: bytes.count) {
+            try peb.write(bytes, at: address)
             return
         }
         try image.write(Data(bytes), at: address)
