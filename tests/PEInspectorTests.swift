@@ -85,7 +85,7 @@ enum PEInspectorTests {
         put32(40, at: optional + 112 + 9 * 8 + 4)
         put64(0x140001180, at: 0x340)
         put64(0x140001184, at: 0x348)
-        put64(0x140001188, at: 0x350)
+        put64(0x140001250, at: 0x350) // Index lives in the section zero-fill tail.
         put64(0x140001170, at: 0x358)
         put32(8, at: 0x360)
         put32(0, at: 0x364)
