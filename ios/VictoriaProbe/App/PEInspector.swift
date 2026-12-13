@@ -979,7 +979,7 @@ struct PEExecutableCodeWindow: Sendable {
             throw PEImageReadError.executeAccessDenied
         }
 
-        let maximumBytes = UInt64(X64Sandbox.maximumProgramBytes)
+        let maximumBytes = UInt64(PEImageReadOnlyView.maximumReadSize)
         // Keep a focused lookback around the entry point while leaving most of the
         // bounded window available for forward calls into nearby startup helpers.
         let lookback = min(UInt64(1_048_576), maximumBytes - pageSize)
