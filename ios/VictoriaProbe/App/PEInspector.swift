@@ -31,7 +31,7 @@ struct PEImageMappingSegment: Sendable, Identifiable {
     let mappedSize: UInt64
     let permissions: String
 
-    var id: String { "\\(name.lowercased())!\\(virtualAddress)" }
+    var id: String { "\(name.lowercased())!\(virtualAddress)" }
 }
 
 struct PEImportGroup: Sendable, Identifiable {
