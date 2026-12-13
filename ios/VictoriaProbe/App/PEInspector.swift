@@ -575,9 +575,16 @@ enum PEEntryPointExecutionProbe {
             maximumCachedPages: 2
         )
         let page = try cache.readExecutable(rva: pageRVA, count: PEImagePageCache.pageSize)
+        // When no custom synthetic memory is supplied, give the interpreter a sparse,
+        // permission-checked view of this PE image so RIP-relative data references work.
+        let guestMemory: any X64MemoryAccess = memory ?? PEGuestAddressSpace(
+            url: url,
+            report: report,
+            maximumCachedPages: 2
+        )
         return try X64Sandbox.execute(
             Array(page),
-            memory: memory,
+            memory: guestMemory,
             programBaseAddress: programBaseAddress,
             entryOffset: entryOffset
         )
