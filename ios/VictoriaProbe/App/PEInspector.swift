@@ -1528,18 +1528,37 @@ enum PEEntryPointExecutionProbe {
                     var callbackBase = codeBaseAddress
                     var (callbackOffset, underflow) = callbackAddress.subtractingReportingOverflow(callbackBase)
                     if underflow || callbackOffset >= UInt64(callbackCode.count) {
-                        guard let codeWindowProvider else { throw X64Sandbox.SandboxError.invalidBranchTarget }
+                        guard let codeWindowProvider else {
+                            throw PEEntryPointExecutionProbeError.tlsCallbackFailed(
+                                index: callbackIndex, address: callbackAddress,
+                                reason: "No executable code-window provider was available for this callback."
+                            )
+                        }
                         var memoryForFetch: (any X64MemoryAccess)? = processMemory
-                        let fetched = try codeWindowProvider(callbackAddress, &memoryForFetch)
+                        let fetched: (bytes: [UInt8], baseAddress: UInt64)
+                        do {
+                            fetched = try codeWindowProvider(callbackAddress, &memoryForFetch)
+                        } catch {
+                            throw PEEntryPointExecutionProbeError.tlsCallbackFailed(
+                                index: callbackIndex, address: callbackAddress,
+                                reason: "Could not fetch callback code: \(error.localizedDescription)"
+                            )
+                        }
                         guard let updatedProcessMemory = memoryForFetch as? X64ProcessMemory else {
-                            throw X64Sandbox.SandboxError.memoryNotMapped
+                            throw PEEntryPointExecutionProbeError.tlsCallbackFailed(
+                                index: callbackIndex, address: callbackAddress,
+                                reason: "Callback code fetch did not return guest process memory."
+                            )
                         }
                         processMemory = updatedProcessMemory
                         callbackCode = fetched.bytes
                         callbackBase = fetched.baseAddress
                         (callbackOffset, underflow) = callbackAddress.subtractingReportingOverflow(callbackBase)
                         guard !underflow, callbackOffset < UInt64(callbackCode.count) else {
-                            throw X64Sandbox.SandboxError.invalidBranchTarget
+                            throw PEEntryPointExecutionProbeError.tlsCallbackFailed(
+                                index: callbackIndex, address: callbackAddress,
+                                reason: "Fetched code window did not contain the callback address."
+                            )
                         }
                     }
 
@@ -1586,7 +1605,10 @@ enum PEEntryPointExecutionProbe {
                     processMemory = updatedProcessMemory
                     tlsCallbackInstructions += callbackResult.instructionsExecuted
                     guard tlsCallbackInstructions <= 16_384 else {
-                        throw X64Sandbox.SandboxError.instructionLimit
+                        throw PEEntryPointExecutionProbeError.tlsCallbackFailed(
+                            index: callbackIndex, address: callbackAddress,
+                            reason: "Aggregate TLS callback instruction budget exceeded (16,384 instructions)."
+                        )
                     }
                 }
                 guestMemory = processMemory
