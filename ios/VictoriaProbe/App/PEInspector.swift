@@ -1367,6 +1367,32 @@ struct PEExecutableCodeWindow: Sendable {
 
 /// Runs a bounded contiguous executable window from the PE entry point through the interpreter.
 /// The window spans at most 256 PE pages, centered around the entry-point page where possible.
+enum PEEntryPointExecutionProbeError: LocalizedError {
+    case relocationFailed(String)
+    case tlsInitializationFailed(String)
+    case tlsCallbackFailed(index: Int, address: UInt64, reason: String)
+    case tlsCallbackDidNotReturn(index: Int, address: UInt64)
+    case tlsCallbackStackMismatch(index: Int, address: UInt64, expected: UInt64, actual: UInt64)
+    case entryPointFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .relocationFailed(let reason):
+            return "PE relocation stage failed: \\(reason)"
+        case .tlsInitializationFailed(let reason):
+            return "PE TLS/TEB initialization failed: \\(reason)"
+        case .tlsCallbackFailed(let index, let address, let reason):
+            return "TLS callback \\(index + 1) at 0x\\(String(address, radix: 16, uppercase: true)) failed: \\(reason)"
+        case .tlsCallbackDidNotReturn(let index, let address):
+            return "TLS callback \\(index + 1) at 0x\\(String(address, radix: 16, uppercase: true)) did not return."
+        case .tlsCallbackStackMismatch(let index, let address, let expected, let actual):
+            return "TLS callback \\(index + 1) at 0x\\(String(address, radix: 16, uppercase: true)) corrupted RSP (expected 0x\\(String(expected, radix: 16)), got 0x\\(String(actual, radix: 16)))."
+        case .entryPointFailed(let reason):
+            return "PE entry-point execution stopped: \\(reason)"
+        }
+    }
+}
+
 enum PEEntryPointExecutionProbe {
     static func run(
         url: URL,
@@ -1405,8 +1431,16 @@ enum PEEntryPointExecutionProbe {
                 maximumCachedPages: codeWindow.cachedPageCount,
                 executableName: url.lastPathComponent
             )
-            _ = try PEGuestRelocationLoader.apply(report: report, to: &processMemory.image)
-            try processMemory.initializeTLS(report: report)
+            do {
+                _ = try PEGuestRelocationLoader.apply(report: report, to: &processMemory.image)
+            } catch {
+                throw PEEntryPointExecutionProbeError.relocationFailed(error.localizedDescription)
+            }
+            do {
+                try processMemory.initializeTLS(report: report)
+            } catch {
+                throw PEEntryPointExecutionProbeError.tlsInitializationFailed(error.localizedDescription)
+            }
             var dispatcher = X64GuestImportDispatcher(environment: processMemory.guestEnvironment)
             _ = try PEGuestImportBinder.bind(libraries: report.importLibraries, image: &processMemory.image, dispatcher: &dispatcher)
             guestDispatcherToConfigure = dispatcher
@@ -1450,7 +1484,7 @@ enum PEEntryPointExecutionProbe {
             )
             if var processMemory = guestMemory as? X64ProcessMemory {
                 var totalTLSCallbackInstructions = 0
-                for callbackAddress in processMemory.tlsCallbackAddresses {
+                for (callbackIndex, callbackAddress) in processMemory.tlsCallbackAddresses.enumerated() {
                     var callbackCode = codeBytes
                     var callbackBase = codeBaseAddress
                     var (callbackOffset, underflow) = callbackAddress.subtractingReportingOverflow(callbackBase)
@@ -1480,21 +1514,35 @@ enum PEEntryPointExecutionProbe {
                     callbackRegisters[X64Sandbox.Register.rdx.rawValue] = 1 // DLL_PROCESS_ATTACH
                     callbackRegisters[X64Sandbox.Register.r8.rawValue] = 0
                     callbackRegisters[X64Sandbox.Register.r9.rawValue] = 0
-                    let callbackResult = try X64Sandbox.execute(
-                        callbackCode,
-                        memory: processMemory,
-                        programBaseAddress: callbackBase,
-                        entryOffset: Int(callbackOffset),
-                        initialStackPointer: processMemory.initialStackPointer,
-                        importDispatcher: dispatcher,
-                        initialRegisters: callbackRegisters
-                    )
+                    let callbackResult: X64Sandbox.Result
+                    do {
+                        callbackResult = try X64Sandbox.execute(
+                            callbackCode,
+                            memory: processMemory,
+                            programBaseAddress: callbackBase,
+                            entryOffset: Int(callbackOffset),
+                            initialStackPointer: processMemory.initialStackPointer,
+                            importDispatcher: dispatcher,
+                            initialRegisters: callbackRegisters
+                        )
+                    } catch {
+                        throw PEEntryPointExecutionProbeError.tlsCallbackFailed(
+                            index: callbackIndex, address: callbackAddress,
+                            reason: error.localizedDescription
+                        )
+                    }
                     guard callbackResult.stoppedByReturn,
                           let updatedProcessMemory = callbackResult.memory as? X64ProcessMemory else {
-                        throw X64Sandbox.SandboxError.missingReturn
+                        throw PEEntryPointExecutionProbeError.tlsCallbackDidNotReturn(
+                            index: callbackIndex, address: callbackAddress
+                        )
                     }
-                    guard callbackResult.registers[X64Sandbox.Register.rsp.rawValue] == processMemory.initialStackPointer else {
-                        throw X64Sandbox.SandboxError.stackOverflow
+                    let callbackStackPointer = callbackResult.registers[X64Sandbox.Register.rsp.rawValue]
+                    guard callbackStackPointer == processMemory.initialStackPointer else {
+                        throw PEEntryPointExecutionProbeError.tlsCallbackStackMismatch(
+                            index: callbackIndex, address: callbackAddress,
+                            expected: processMemory.initialStackPointer, actual: callbackStackPointer
+                        )
                     }
                     processMemory = updatedProcessMemory
                     totalTLSCallbackInstructions += callbackResult.instructionsExecuted
@@ -1511,14 +1559,18 @@ enum PEEntryPointExecutionProbe {
             )
             importDispatcher = dispatcher
         }
-        return try X64Sandbox.execute(
-            codeBytes,
-            memory: guestMemory,
-            programBaseAddress: codeBaseAddress,
-            entryOffset: entryOffset,
-            initialStackPointer: initialStackPointer,
-            importDispatcher: importDispatcher
-        )
+        do {
+            return try X64Sandbox.execute(
+                codeBytes,
+                memory: guestMemory,
+                programBaseAddress: codeBaseAddress,
+                entryOffset: entryOffset,
+                initialStackPointer: initialStackPointer,
+                importDispatcher: importDispatcher
+            )
+        } catch {
+            throw PEEntryPointExecutionProbeError.entryPointFailed(error.localizedDescription)
+        }
     }
 }
 
