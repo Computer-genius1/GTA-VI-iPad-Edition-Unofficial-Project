@@ -2,6 +2,17 @@ import Foundation
 
 enum PEInspectorTests {
     static func runAll() throws {
+        let callbackFailure = PEEntryPointExecutionProbeError.tlsCallbackFailed(
+            index: 1, address: 0x1455E2EBC, reason: "Unsupported x86-64 instruction: 0x0F at byte 12"
+        )
+        require(callbackFailure.localizedDescription.contains("TLS callback 2") &&
+                callbackFailure.localizedDescription.contains("1455E2EBC") &&
+                callbackFailure.localizedDescription.contains("0x0F at byte 12"),
+                "TLS callback failures did not preserve the callback index, guest address and underlying instruction error")
+        let entryFailure = PEEntryPointExecutionProbeError.entryPointFailed("Unsupported x86-64 instruction: 0xC4")
+        require(entryFailure.localizedDescription.contains("PE entry-point execution stopped") &&
+                entryFailure.localizedDescription.contains("0xC4"),
+                "PE entry-point failures did not identify the failing startup stage")
         var bytes = Array(repeating: UInt8.zero, count: 0x600)
         func put16(_ value: UInt16, at offset: Int) {
             bytes[offset] = UInt8(truncatingIfNeeded: value)
