@@ -117,6 +117,37 @@ enum PEInspectorTests {
         require((try? sparseView.read(rva: 0x1000, count: 1_048_577)) == nil,
                 "Sparse view exceeded its bounded read limit")
 
+        var runtimeOverlay = PEImagePatchOverlay(base: sparseView)
+        try runtimeOverlay.write(rva: 0x1010, bytes: Data([0xAA, 0xBB, 0xCC, 0xDD]), mode: .runtime)
+        require(try runtimeOverlay.read(rva: 0x1010, count: 4) == Data([0xAA, 0xBB, 0xCC, 0xDD]),
+                "Runtime patch overlay did not return patched bytes")
+        require(runtimeOverlay.patchByteCount == 4 && Data(contentsOf: url) == Data(bytes),
+                "Patch overlay changed the source file or miscounted patch bytes")
+        require((try? runtimeOverlay.write(rva: 0x3000, bytes: Data([1]), mode: .runtime)) == nil,
+                "Patch overlay accepted an unmapped write")
+
+        var readOnlySection = bytes
+        readOnlySection[section + 36] = 0x20
+        readOnlySection[section + 37] = 0
+        readOnlySection[section + 38] = 0
+        readOnlySection[section + 39] = 0x60 // R-X, no runtime write permission.
+        try Data(readOnlySection).write(to: url)
+        let readOnlyReport = try PEInspector.inspect(url: url)
+        let readOnlyView = PEImageReadOnlyView(url: url, report: readOnlyReport)
+        var readOnlyOverlay = PEImagePatchOverlay(base: readOnlyView)
+        require((try? readOnlyOverlay.write(rva: 0x1010, bytes: Data([0x44]), mode: .runtime)) == nil,
+                "Runtime write was allowed on a read-only executable section")
+        require(readOnlyOverlay.patchByteCount == 0,
+                "Denied runtime write changed the patch overlay")
+        try readOnlyOverlay.write(rva: 0x1010, bytes: Data([0x44]), mode: .loader)
+        require(try readOnlyOverlay.read(rva: 0x1010, count: 1) == Data([0x44]),
+                "Loader-only patch did not overlay a read-only section")
+        require((try? readOnlyOverlay.write(rva: 0, bytes: Data([1]), mode: .loader)) == nil,
+                "Loader overlay allowed writes to PE headers")
+        var tinyOverlay = PEImagePatchOverlay(base: readOnlyView, maximumPatchBytes: 2)
+        require((try? tinyOverlay.write(rva: 0x1010, bytes: Data([1, 2, 3]), mode: .loader)) == nil,
+                "Patch overlay exceeded its configured byte limit")
+
         var unreadableSection = bytes
         unreadableSection[section + 36] = 0x20 // Keep IMAGE_SCN_MEM_EXECUTE for the entry point.
         unreadableSection[section + 37] = 0
