@@ -312,6 +312,20 @@ enum X64SandboxTests {
                 adapterDispatcher.state.registeredAppConstrainedNotifications.isEmpty,
                 "Guest app notification unregister adapters did not remove their handles")
         adapterRegisters = try! invokeGuestStub(
+            .unregisterAppStateChangeNotification, rcx: appStateHandle,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterRegisters[0] == 0x8007_0057 &&
+                adapterDispatcher.state.registeredAppStateNotifications.isEmpty,
+                "Guest app-state notification unregister did not reject an unknown handle")
+        adapterRegisters = try! invokeGuestStub(
+            .unregisterAppConstrainedChangeNotification, rcx: constrainedHandle,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(adapterRegisters[0] == 0x8007_0057 &&
+                adapterDispatcher.state.registeredAppConstrainedNotifications.isEmpty,
+                "Guest constrained-state notification unregister did not reject an unknown handle")
+        adapterRegisters = try! invokeGuestStub(
             .registerAppStateChangeNotification,
             rcx: 0x70000, rdx: 0x71000, r8: 0,
             dispatcher: &adapterDispatcher, memory: &adapterMemory
