@@ -53,10 +53,10 @@ enum PEInspectorTests {
         put32(0x200, at: section + 20)
         put32(0xE0000020, at: section + 36)
 
-        // One relocation block: DIR64 at RVA 0x1010 plus ABSOLUTE padding.
+        // One relocation block: DIR64 at RVA 0x10F0 plus ABSOLUTE padding.
         put32(0x1000, at: 0x200)
         put32(12, at: 0x204)
-        put16(0xA010, at: 0x208)
+        put16(0xA0F0, at: 0x208)
         put16(0x0000, at: 0x20A)
 
         // Synthetic entry-point code lives at RVA 0x1010 (raw file offset 0x210).
@@ -142,6 +142,25 @@ enum PEInspectorTests {
         require(automaticGuestMemoryRun.stoppedByReturn &&
                 automaticGuestMemoryRun[.rax] == 0x1122334455667788,
                 "PE entry-point probe did not automatically map sparse guest image memory")
+        let rebasedImageBase = report.imageBase + 0x10_0000
+        var rebasedGuestImage = PEGuestAddressSpace(
+            url: url, report: report, guestImageBase: rebasedImageBase, maximumCachedPages: 2
+        )
+        let guestRelocations = try PEGuestRelocationLoader.apply(report: report, to: &rebasedGuestImage)
+        let relocatedPointerBytes = try rebasedGuestImage.read(
+            at: rebasedImageBase + 0x10F0, count: 8
+        )
+        let relocatedPointer = relocatedPointerBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(guestRelocations.blockCount == 1 && guestRelocations.entryCount == 2 &&
+                guestRelocations.dir64Applied == 1 && guestRelocations.absolutePaddingEntries == 1,
+                "Guest relocation loader accounting was incorrect")
+        require(relocatedPointer == 0x1122334455767788,
+                "Guest relocation loader did not apply the DIR64 image-base delta in its overlay")
+        let originalPreferredImage = try Data(contentsOf: url)
+        require(originalPreferredImage == Data(bytes),
+                "Guest relocation loader modified the source executable")
 
         // Independent two-section PE fixture for PE32+ load-configuration pointers.
         var loadConfigBytes = Array(repeating: UInt8.zero, count: 0x600)
@@ -490,7 +509,7 @@ enum PEInspectorTests {
                 "Relocation target validation count was incorrect")
         require(report.relocationSummary.typeCounts["DIR64"] == 1, "DIR64 relocation count was incorrect")
         require(report.relocationSummary.typeCounts["ABSOLUTE"] == 1, "ABSOLUTE relocation count was incorrect")
-        require(report.relocationSummary.sampleTargetRVAs == ["0x00001010"], "Relocation target RVA was incorrect")
+        require(report.relocationSummary.sampleTargetRVAs == ["0x000010F0"], "Relocation target RVA was incorrect")
 
         let unknown = PEImportCompatibilityCatalog.assessment(module: "example.dll", symbol: "ExampleCall")
         require(unknown.status == .unreviewed, "Unknown imports must remain unreviewed")
