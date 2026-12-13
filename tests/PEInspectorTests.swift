@@ -291,7 +291,11 @@ enum PEInspectorTests {
             0x48, 0x8B, 0x44, 0x24, 0xF8,
             0xC3
         ]
-        let stackExecution = try X64Sandbox.execute(stackProgram, memory: guestProcessMemory)
+        let stackExecution = try X64Sandbox.execute(
+            stackProgram,
+            memory: guestProcessMemory,
+            initialStackPointer: guestProcessMemory.initialStackPointer
+        )
         require(stackExecution.stoppedByReturn && stackExecution[.rax] == 0x12345678,
                 "x86-64 interpreter could not write and read its guest stack through process memory")
                 let processImageData = try guestProcessMemory.read(at: guestEntryAddress, count: 6)
