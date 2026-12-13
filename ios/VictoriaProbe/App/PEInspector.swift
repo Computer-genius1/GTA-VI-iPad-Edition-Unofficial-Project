@@ -104,6 +104,31 @@ struct PEInspectionReport: Sendable {
     let importLibraries: [PEImportLibrary]
     let hasCLRHeader: Bool
 
+    /// A metadata-only sparse mapping plan. It intentionally does not allocate SizeOfImage.
+    var imageMappingPlan: [PEImageMappingSegment] {
+        let alignment = UInt64(max(1, sectionAlignment))
+        var segments = [PEImageMappingSegment(
+            name: "headers", virtualAddress: 0, virtualSize: UInt64(sizeOfHeaders),
+            fileOffset: 0, fileBackedSize: UInt64(sizeOfHeaders), zeroFillSize: 0,
+            alignmentPadding: 0, mappedSize: UInt64(sizeOfHeaders), permissions: "R--"
+        )]
+        for section in sectionDetails {
+            let span = max(UInt64(section.virtualSize), UInt64(section.rawSize))
+            let remainder = span % alignment
+            let mapped = remainder == 0 ? span : span + (alignment - remainder)
+            segments.append(PEImageMappingSegment(
+                name: section.name, virtualAddress: section.virtualAddress,
+                virtualSize: UInt64(section.virtualSize), fileOffset: section.rawOffset,
+                fileBackedSize: UInt64(section.rawSize),
+                zeroFillSize: UInt64(section.virtualSize > section.rawSize ? section.virtualSize - section.rawSize : 0),
+                alignmentPadding: mapped - span, mappedSize: mapped,
+                permissions: section.permissions
+            ))
+        }
+        return segments
+    }
+    var sparseMappedByteCount: UInt64 { imageMappingPlan.reduce(0) { $0 + $1.mappedSize } }
+
     var importedModules: [String] { importLibraries.map(\.module) }
     var importedSymbolCount: Int { importLibraries.reduce(0) { $0 + $1.symbols.count } }
     var importAssessments: [PEImportAssessment] {
