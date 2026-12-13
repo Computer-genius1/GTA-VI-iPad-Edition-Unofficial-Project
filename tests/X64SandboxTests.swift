@@ -275,6 +275,15 @@ enum X64SandboxTests {
             if case X64Sandbox.SandboxError.unsupportedInstruction = error { return true }
             return false
         }
+
+        expectFailure("unsupported 16-bit arithmetic override", bytes: [0x66,0x01,0xC0,0xC3]) { error in
+            if case X64Sandbox.SandboxError.unsupportedInstruction = error { return true }
+            return false
+        }
+        expectFailure("unsupported 16-bit IMUL override", bytes: [0x66,0x0F,0xAF,0xC0,0xC3]) { error in
+            if case X64Sandbox.SandboxError.unsupportedInstruction = error { return true }
+            return false
+        }
         expectFailure("missing RET", bytes: [0x90]) { error in
             if case X64Sandbox.SandboxError.missingReturn = error { return true }
             return false
