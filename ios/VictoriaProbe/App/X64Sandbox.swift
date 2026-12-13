@@ -242,6 +242,7 @@ final class X64GuestImportState {
     var nextAppNotificationHandle: UInt64 = 0x0000_7FFF_FF00_8000
     var nextEventHandle: UInt64 = 0x0000_7FFF_FF00_A000
     let synchronizationModuleHandle: UInt64 = 0x0000_7FFF_FF10_0000
+    let mainModuleHandle: UInt64 = 0x0000_7FFF_FF10_1000
     var events: [UInt64: X64GuestEvent] = [:]
     var conditionVariableWakeGenerations: [UInt64: UInt64] = [:]
     var lastError: UInt32 = 0
@@ -377,6 +378,105 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             try guestMemory.writeUInt64(environment.performanceCounter, at: registers[1])
             memory = guestMemory
             registers[0] = 1
+        case .initializeCriticalSectionAndSpinCount:
+            let address = registers[1]
+            guard address != 0 else {
+                state.lastError = 87 // ERROR_INVALID_PARAMETER
+                registers[0] = 0
+                break
+            }
+            guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            func field(_ offset: UInt64) throws -> UInt64 {
+                let (value, overflow) = address.addingReportingOverflow(offset)
+                guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+                return value
+            }
+            // x64 CRITICAL_SECTION: DebugInfo, LockCount, RecursionCount,
+            // OwningThread, LockSemaphore, SpinCount (40 bytes total).
+            try guestMemory.writeUInt64(0, at: field(0))
+            try guestMemory.writeUInt32(UInt32.max, at: field(8))
+            try guestMemory.writeUInt32(0, at: field(12))
+            try guestMemory.writeUInt64(0, at: field(16))
+            try guestMemory.writeUInt64(0, at: field(24))
+            try guestMemory.writeUInt64(UInt64(UInt32(truncatingIfNeeded: registers[2])), at: field(32))
+            memory = guestMemory
+            state.lastError = 0
+            registers[0] = 1
+        case .getModuleHandleW:
+            guard let guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            if registers[1] == 0 {
+                registers[0] = state.mainModuleHandle
+                state.lastError = 0
+            } else {
+                let moduleName = try readGuestUTF16String(at: registers[1], memory: guestMemory)
+                if moduleName.lowercased() == "api-ms-win-core-synch-l1-2-0.dll" {
+                    registers[0] = state.synchronizationModuleHandle
+                    state.lastError = 0
+                } else {
+                    registers[0] = 0
+                    state.lastError = 126 // ERROR_MOD_NOT_FOUND
+                }
+            }
+        case .getProcAddress:
+            guard let guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            let module = registers[1]
+            let nameAddress = registers[2]
+            if module != state.synchronizationModuleHandle || nameAddress == 0 || (nameAddress >> 16) == 0 {
+                registers[0] = 0
+                state.lastError = 127 // ERROR_PROC_NOT_FOUND
+            } else {
+                let symbol = try readGuestCString(at: nameAddress, memory: guestMemory)
+                switch symbol {
+                case "SleepConditionVariableCS":
+                    registers[0] = X64GuestImportStub.sleepConditionVariableCS.guestAddress
+                    state.lastError = 0
+                case "WakeAllConditionVariable":
+                    registers[0] = X64GuestImportStub.wakeAllConditionVariable.guestAddress
+                    state.lastError = 0
+                default:
+                    registers[0] = 0
+                    state.lastError = 127 // ERROR_PROC_NOT_FOUND
+                }
+            }
+        case .createEventW:
+            if registers[4] != 0 {
+                // Named events require a cross-process namespace that this single-process
+                // guest model does not implement. Do not fabricate a successful handle.
+                registers[0] = 0
+                state.lastError = 50 // ERROR_NOT_SUPPORTED
+            } else {
+                let handle = state.nextEventHandle
+                let (nextHandle, overflow) = handle.addingReportingOverflow(0x10)
+                guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+                state.events[handle] = X64GuestEvent(
+                    handle: handle, manualReset: registers[2] != 0, signaled: registers[8] != 0
+                )
+                state.nextEventHandle = nextHandle
+                state.lastError = 0
+                registers[0] = handle
+            }
+        case .sleepConditionVariableCS:
+            guard registers[1] != 0, registers[2] != 0 else {
+                registers[0] = 0
+                state.lastError = 87 // ERROR_INVALID_PARAMETER
+                break
+            }
+            // The interpreter currently has no guest thread scheduler. It cannot block
+            // one guest thread and resume it after a wake, so report a deterministic timeout.
+            registers[0] = 0
+            state.lastError = UInt32(truncatingIfNeeded: registers[8]) == UInt32.max ? 50 : 1460
+        case .wakeAllConditionVariable:
+            let conditionVariable = registers[1]
+            if conditionVariable == 0 {
+                state.lastError = 87 // ERROR_INVALID_PARAMETER
+            } else {
+                let generation = state.conditionVariableWakeGenerations[conditionVariable, default: 0]
+                let (nextGeneration, overflow) = generation.addingReportingOverflow(1)
+                guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+                state.conditionVariableWakeGenerations[conditionVariable] = nextGeneration
+                state.lastError = 0
+            }
+            registers[0] = 0
         case .initterm:
             try invokeInitializers(stopOnError: false, returnAddress: returnAddress, registers: &registers, memory: &memory)
         case .inittermE:
@@ -511,6 +611,45 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             }
         }
         return true
+    }
+
+    private func readGuestUTF16String(
+        at address: UInt64,
+        memory: any X64MemoryAccess,
+        maximumCodeUnits: Int = 260
+    ) throws -> String {
+        guard address != 0 else { throw X64Sandbox.SandboxError.invalidInitializerRange }
+        var units: [UInt16] = []
+        units.reserveCapacity(min(maximumCodeUnits, 64))
+        for index in 0..<maximumCodeUnits {
+            let (offset, multiplyOverflow) = UInt64(index).multipliedReportingOverflow(by: 2)
+            let (location, addOverflow) = address.addingReportingOverflow(offset)
+            guard !multiplyOverflow, !addOverflow else {
+                throw X64Sandbox.SandboxError.effectiveAddressOverflow
+            }
+            let unit = try memory.readUInt16(at: location)
+            if unit == 0 { return String(decoding: units, as: UTF16.self) }
+            units.append(unit)
+        }
+        throw X64Sandbox.SandboxError.invalidInitializerRange
+    }
+
+    private func readGuestCString(
+        at address: UInt64,
+        memory: any X64MemoryAccess,
+        maximumBytes: Int = 512
+    ) throws -> String {
+        guard address != 0 else { throw X64Sandbox.SandboxError.invalidInitializerRange }
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(min(maximumBytes, 64))
+        for index in 0..<maximumBytes {
+            let (location, overflow) = address.addingReportingOverflow(UInt64(index))
+            guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+            let byte = try memory.readUInt8(at: location)
+            if byte == 0 { return String(decoding: bytes, as: UTF8.self) }
+            bytes.append(byte)
+        }
+        throw X64Sandbox.SandboxError.invalidInitializerRange
     }
 
     private mutating func invokeInitializers(
