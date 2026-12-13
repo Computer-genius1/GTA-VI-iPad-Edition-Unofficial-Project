@@ -131,7 +131,11 @@ enum PEImportCompatibilityCatalog {
         "api-ms-win-crt-runtime-l1-1-0.dll!_register_thread_local_exe_atexit_callback":
             (.implemented, "Records the guest thread-local atexit callback in the bounded guest import state."),
         "api-ms-win-crt-runtime-l1-1-0.dll!_get_narrow_winmain_command_line":
-            (.implemented, "Returns a deterministic guest command-line buffer initialized in process environment memory.")
+            (.implemented, "Returns a deterministic guest command-line buffer initialized in process environment memory."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!__p___argv":
+            (.implemented, "Returns the guest argv pointer-variable address from the initialized process environment."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!__p___argc":
+            (.implemented, "Returns the guest argc variable address from the initialized process environment.")
     ]
 
     static func assessment(module: String, symbol: String) -> PEImportAssessment {
