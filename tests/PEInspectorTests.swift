@@ -123,6 +123,28 @@ enum PEInspectorTests {
                 entryCodeWindow.entryOffset == 0x10 && entryCodeWindow.cachedPageCount == 1,
                 "PE entry-point code-window planner did not respect executable-section bounds")
 
+        // A larger virtual executable section should produce a centered, 64 KiB window
+        // spanning sixteen 4 KiB pages while preserving the original entry-point offset.
+        var largeWindowBytes = bytes
+        func setLargeWindow32(_ value: UInt32, at offset: Int) {
+            for index in 0..<4 {
+                largeWindowBytes[offset + index] = UInt8(truncatingIfNeeded: value >> (index * 8))
+            }
+        }
+        setLargeWindow32(0x20000, at: section + 8)
+        setLargeWindow32(0x21000, at: optional + 56)
+        let largeWindowURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("exe")
+        defer { try? FileManager.default.removeItem(at: largeWindowURL) }
+        try Data(largeWindowBytes).write(to: largeWindowURL)
+        let largeWindowReport = try PEInspector.inspect(url: largeWindowURL)
+        let largeCodeWindow = try PEExecutableCodeWindow.make(report: largeWindowReport)
+        require(largeCodeWindow.byteCount == 65_536 &&
+                largeCodeWindow.cachedPageCount == 16 &&
+                largeCodeWindow.entryOffset == 0x10,
+                "PE entry-point code-window planner did not enforce the centered 64 KiB / 16-page cap")
+
         let bootstrapLibraries = [
             PEImportLibrary(module: "api-ms-win-core-sysinfo-l1-1-0.dll",
                             symbols: ["GetSystemTimeAsFileTime"], iatSlotRVAs: [0x10C0]),
