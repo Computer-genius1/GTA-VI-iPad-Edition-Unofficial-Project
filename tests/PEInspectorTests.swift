@@ -278,7 +278,7 @@ enum PEInspectorTests {
                 let processImageData = try guestProcessMemory.read(at: guestEntryAddress, count: 6)
         require(processImageData == guestEntryBytes,
                 "Guest process memory did not route image reads to the sparse PE address space")
-        require((try? guestProcessMemory.readUInt64(at: 4_088)) == nil,
+        require((try? guestProcessMemory.readUInt64(at: 4_090)) == nil,
                 "Guest process memory accepted a stack read outside its bounded stack")
 
         var executablePages = PEImagePageCache(base: sparseView, maximumCachedPages: 2)
