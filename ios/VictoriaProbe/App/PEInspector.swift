@@ -123,7 +123,11 @@ enum PEImportCompatibilityCatalog {
         "api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentProcessId":
             (.implemented, "Single-guest-process identity adapter; returns a stable guest process ID."),
         "api-ms-win-core-profile-l1-1-0.dll!QueryPerformanceCounter":
-            (.implemented, "Bounded guest performance-counter write adapter; exercised through the x64 import-call dispatcher.")
+            (.implemented, "Bounded guest performance-counter write adapter; exercised through the x64 import-call dispatcher."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_initterm":
+            (.implemented, "Bounded guest CRT initializer-table dispatcher; invokes each non-null function pointer within the executable window and instruction budget."),
+        "api-ms-win-crt-runtime-l1-1-0.dll!_initterm_e":
+            (.implemented, "Bounded guest CRT error-returning initializer-table dispatcher; stops on the first non-zero initializer result.")
     ]
 
     static func assessment(module: String, symbol: String) -> PEImportAssessment {
