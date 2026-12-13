@@ -74,6 +74,7 @@ struct PEGuestBootstrapEnvironment: Sendable {
 protocol X64ImportDispatch {
     mutating func invoke(
         target: UInt64,
+        isCall: Bool,
         registers: inout [UInt64],
         memory: inout (any X64MemoryAccess)?
     ) throws -> Bool
@@ -210,6 +211,9 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
     static let maximumInitializerEntries = 4_096
     static let maximumInitializerInstructions = 65_536
     static let maximumNestedExecutionDepth = 8
+    static let maximumNestedGuestCallDepth = 16
+    static let maximumNestedGuestCallCount = 4_096
+    static let maximumNestedGuestInstructions = 262_144
 
     init(
         environment: PEGuestBootstrapEnvironment = .testEnvironment,
@@ -235,10 +239,55 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
 
     mutating func invoke(
         target: UInt64,
+        isCall: Bool,
         registers: inout [UInt64],
         memory: inout (any X64MemoryAccess)?
     ) throws -> Bool {
-        guard let stub = registered[target] else { return false }
+        guard let stub = registered[target] else {
+            guard isCall, let codeWindowProvider else { return false }
+            guard state.nestedGuestCallDepth < Self.maximumNestedGuestCallDepth,
+                  state.nestedGuestCallCount < Self.maximumNestedGuestCallCount else {
+                throw X64Sandbox.SandboxError.importDispatchDepthExceeded
+            }
+            let originalStackPointer = registers[X64Sandbox.Register.rsp.rawValue]
+            let (nestedStackPointer, stackUnderflow) = originalStackPointer.subtractingReportingOverflow(8)
+            guard !stackUnderflow else { throw X64Sandbox.SandboxError.stackOverflow }
+            let fetched = try codeWindowProvider(target, &memory)
+            guard let guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            let (entryOffset, underflow) = target.subtractingReportingOverflow(fetched.baseAddress)
+            guard !underflow, entryOffset < UInt64(fetched.bytes.count) else {
+                throw X64Sandbox.SandboxError.invalidBranchTarget
+            }
+
+            state.nestedGuestCallDepth += 1
+            state.nestedGuestCallCount += 1
+            defer { state.nestedGuestCallDepth -= 1 }
+            var nestedDispatcher = self
+            nestedDispatcher.codeWindow = fetched.bytes
+            nestedDispatcher.codeBaseAddress = fetched.baseAddress
+            let result = try X64Sandbox.execute(
+                fetched.bytes,
+                memory: guestMemory,
+                programBaseAddress: fetched.baseAddress,
+                entryOffset: Int(entryOffset),
+                initialStackPointer: nestedStackPointer,
+                importDispatcher: nestedDispatcher,
+                initialRegisters: registers
+            )
+            guard result.stoppedByReturn, let updatedMemory = result.memory else {
+                throw X64Sandbox.SandboxError.missingReturn
+            }
+            memory = updatedMemory
+            for index in registers.indices where index != X64Sandbox.Register.rsp.rawValue {
+                registers[index] = result.registers[index]
+            }
+            registers[X64Sandbox.Register.rsp.rawValue] = originalStackPointer
+            state.nestedGuestInstructions += result.instructionsExecuted
+            guard state.nestedGuestInstructions <= Self.maximumNestedGuestInstructions else {
+                throw X64Sandbox.SandboxError.instructionLimit
+            }
+            return true
+        }
         switch stub {
         case .getCurrentThreadId:
             registers[0] = UInt64(environment.threadID)
