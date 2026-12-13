@@ -173,13 +173,9 @@ enum PEInspectorTests {
         require(imageUInt64(relocationImage, at: 0x1010) == 0x140001234 && reverseResult.dir64Applied == 1,
                 "Negative synthetic DIR64 rebasing failed")
 
-        var unsupportedRelocation = Data(repeating: 0, count: 0x3000)
-        putImage64(0x140001234, at: 0x1010)
-        putImage32(0x1000, at: 0x2000)
-        putImage32(12, at: 0x2004)
-        putImage16(0xA010, at: 0x2008)
-        putImage16(0x2020, at: 0x200A) // Unsupported HIGH relocation after a valid DIR64.
-        unsupportedRelocation = relocationImage
+        // Start from the valid fixture, then place an unsupported HIGH relocation
+        // after the valid DIR64 entry to verify transactional failure behavior.
+        var unsupportedRelocation = relocationImage
         unsupportedRelocation[0x200A] = 0x20
         unsupportedRelocation[0x200B] = 0x20
         let unsupportedBefore = unsupportedRelocation
@@ -210,8 +206,6 @@ enum PEInspectorTests {
                 "PE section permission decoding failed")
         require(report.importLibraries.count == 1 && report.importedSymbolCount == 2,
                 "PE import descriptor/symbol parsing failed")
-        print("Synthetic import module: " + (report.importLibraries.first?.module ?? "nil"))
-        print("Synthetic import symbols: " + String(describing: report.importLibraries.first?.symbols))
         require(report.importLibraries.first?.module == "test.dll" &&
                 report.importLibraries.first?.symbols == ["TestFunction", "Ordinal 7"],
                 "Named and ordinal import decoding failed")
