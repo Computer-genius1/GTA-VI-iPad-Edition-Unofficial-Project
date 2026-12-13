@@ -247,6 +247,14 @@ struct ContentView: View {
                                   value: "\(directory.addressKind) \(String(format: "0x%08X", directory.address)) · \(directory.size) bytes")
                 }
             }
+            if let exceptionCount = result.exceptionFunctionEntryCount {
+                diagnosticRow("Exception entries", value: "\(exceptionCount)")
+            }
+            if let tls = result.tlsInfo {
+                diagnosticRow("TLS template bytes", value: "\(tls.templateSize)")
+                diagnosticRow("TLS zero-fill bytes", value: "\(tls.zeroFillSize)")
+                diagnosticRow("TLS callbacks", value: "\(tls.callbackCount)")
+            }
             diagnosticRow("CLR/.NET header", value: result.hasCLRHeader ? "Present" : "Not present")
             diagnosticRow("Resource directory", value: result.hasResourceDirectory ? "Present" : "Not present")
             diagnosticRow("Base relocations", value: result.relocationSummary.directoryPresent ? "Present" : "Not present")
