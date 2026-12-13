@@ -861,6 +861,8 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
 /// The guest image is never mapped into host process memory; imported calls still require
 /// explicit guest-side memory and tested adapters and will fail closed when unavailable.
 enum PEEntryPointExecutionProbe {
+    static let maximumCodeWindowBytes = 65_536
+
     static func run(
         url: URL,
         report: PEInspectionReport,
@@ -868,9 +870,21 @@ enum PEEntryPointExecutionProbe {
         guestImageBase: UInt64? = nil
     ) throws -> X64Sandbox.Result {
         guard report.entryPointRVA != 0 else { throw PEEntryPointFetch.FetchError.missingEntryPoint }
-        let pageRVA = report.entryPointRVA & ~UInt32(PEImagePageCache.pageSize - 1)
-        let entryOffset = Int(report.entryPointRVA - pageRVA)
-        let (programBaseAddress, overflow) = report.imageBase.addingReportingOverflow(UInt64(pageRVA))
+        guard let executableSegment = report.imageMappingPlan.first(where: { segment in
+            let start = UInt64(segment.virtualAddress)
+            let end = start + segment.mappedSize
+            return segment.permissions.contains("X") &&
+                UInt64(report.entryPointRVA) >= start && UInt64(report.entryPointRVA) < end
+        }) else {
+            throw PEImageReadError.executeAccessDenied
+        }
+        let alignedWindowRVA = report.entryPointRVA & ~UInt32(Self.maximumCodeWindowBytes - 1)
+        let windowRVA = max(alignedWindowRVA, executableSegment.virtualAddress)
+        let segmentEnd = UInt64(executableSegment.virtualAddress) + executableSegment.mappedSize
+        let windowCount = Int(min(UInt64(Self.maximumCodeWindowBytes), segmentEnd - UInt64(windowRVA)))
+        let entryOffset = Int(report.entryPointRVA - windowRVA)
+        guard windowCount > entryOffset else { throw PEImageReadError.unmappedRange }
+        let (preferredCodeBase, overflow) = report.imageBase.addingReportingOverflow(UInt64(windowRVA))
         guard !overflow else { throw PEImageReadError.unmappedRange }
 
         let guestMemory: any X64MemoryAccess
@@ -883,10 +897,10 @@ enum PEEntryPointExecutionProbe {
                 base: PEImageReadOnlyView(url: url, report: report),
                 maximumCachedPages: 2
             )
-            page = try cache.readExecutable(rva: pageRVA, count: PEImagePageCache.pageSize)
+            page = try cache.readExecutable(rva: windowRVA, count: windowCount)
             guestMemory = memory
             initialStackPointer = nil
-            codeBaseAddress = programBaseAddress
+            codeBaseAddress = preferredCodeBase
         } else {
             var processMemory = try X64ProcessMemory(
                 url: url,
@@ -901,11 +915,11 @@ enum PEEntryPointExecutionProbe {
             var dispatcher = X64GuestImportDispatcher()
             _ = try PEGuestImportBinder.bind(libraries: report.importLibraries, image: &processMemory.image, dispatcher: &dispatcher)
             importDispatcher = dispatcher
-            let (guestCodeAddress, guestCodeOverflow) = processMemory.image.imageBase.addingReportingOverflow(UInt64(pageRVA))
+            let (guestCodeAddress, guestCodeOverflow) = processMemory.image.imageBase.addingReportingOverflow(UInt64(windowRVA))
             guard !guestCodeOverflow else { throw PEImageReadError.unmappedRange }
             page = try processMemory.image.fetchInstructions(
                 at: guestCodeAddress,
-                count: PEImagePageCache.pageSize
+                count: windowCount
             )
             guestMemory = processMemory
             initialStackPointer = processMemory.initialStackPointer
