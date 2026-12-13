@@ -239,7 +239,7 @@ struct ContentView: View {
             diagnosticRow("Entry point RVA", value: String(format: "0x%08X", result.entryPointRVA))
             if let entryPointBytePreview {
                 diagnosticRow("Entry-point bytes", value: entryPointBytePreview)
-                Text("Static byte preview from the executable-only page cache. The separate bounded probe below attempts interpretation of the entry-point page.")
+                Text("Static byte preview from the executable-only page cache. The separate bounded probe below attempts interpretation of a larger entry-point code window.")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
@@ -416,7 +416,7 @@ struct ContentView: View {
                 if result.importBindingPlan.missingSlotCount > 0 {
                     diagnosticRow("Missing IAT slot mappings", value: "\(result.importBindingPlan.missingSlotCount)")
                 }
-                Text("This is an ordered import-to-IAT inventory only. It contains no host function pointers and does not resolve or invoke Windows/Xbox APIs.")
+                Text("This is an ordered import-to-IAT inventory. Four exact module/symbol pairs can be redirected to deterministic guest-only stubs; no host function pointers or real Windows/Xbox APIs are invoked.")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
