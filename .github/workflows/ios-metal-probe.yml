@@ -11,6 +11,7 @@ on:
     paths:
       - 'ios/VictoriaProbe/**'
       - 'tests/X64SandboxTests.swift'
+      - 'tests/PEInspectorTests.swift'
       - '.github/workflows/ios-metal-probe.yml'
   workflow_dispatch:
 
