@@ -117,6 +117,47 @@ enum PEInspectorTests {
         defer { try? FileManager.default.removeItem(at: url) }
         try Data(bytes).write(to: url)
 
+        // Deterministic guest bootstrap imports used by the statically inspected startup stub.
+        var bootstrapMemory: any X64MemoryAccess = try X64VirtualMemory(
+            baseAddress: 0x7000, size: 256, access: .readWrite
+        )
+        let bootstrapEnvironment = PEGuestBootstrapEnvironment.testEnvironment
+        let fileTimeDispatch = try PEGuestImportDispatcher.dispatch(
+            symbol: "GetSystemTimeAsFileTime", arguments: [0x7010],
+            memory: &bootstrapMemory, environment: bootstrapEnvironment
+        )
+        require(fileTimeDispatch == .handled(returnValue: 0),
+                "GetSystemTimeAsFileTime guest adapter was not dispatched")
+        let writtenFileTime = try bootstrapMemory.readUInt64(at: 0x7010)
+        require(writtenFileTime == bootstrapEnvironment.fileTime,
+                "GetSystemTimeAsFileTime guest adapter wrote an unexpected value")
+        let threadDispatch = try PEGuestImportDispatcher.dispatch(
+            symbol: "GetCurrentThreadId", arguments: [],
+            memory: &bootstrapMemory, environment: bootstrapEnvironment
+        )
+        require(threadDispatch == .handled(returnValue: UInt64(bootstrapEnvironment.threadID)),
+                "GetCurrentThreadId guest adapter returned an unexpected ID")
+        let processDispatch = try PEGuestImportDispatcher.dispatch(
+            symbol: "GetCurrentProcessId", arguments: [],
+            memory: &bootstrapMemory, environment: bootstrapEnvironment
+        )
+        require(processDispatch == .handled(returnValue: UInt64(bootstrapEnvironment.processID)),
+                "GetCurrentProcessId guest adapter returned an unexpected ID")
+        let counterDispatch = try PEGuestImportDispatcher.dispatch(
+            symbol: "QueryPerformanceCounter", arguments: [0x7018],
+            memory: &bootstrapMemory, environment: bootstrapEnvironment
+        )
+        require(counterDispatch == .handled(returnValue: 1),
+                "QueryPerformanceCounter guest adapter did not return TRUE")
+        let writtenCounter = try bootstrapMemory.readUInt64(at: 0x7018)
+        require(writtenCounter == bootstrapEnvironment.performanceCounter,
+                "QueryPerformanceCounter guest adapter wrote an unexpected value")
+        let unsupportedDispatch = try PEGuestImportDispatcher.dispatch(
+            symbol: "CreateFileW", arguments: [], memory: &bootstrapMemory
+        )
+        require(unsupportedDispatch == .unsupported,
+                "Unimplemented guest import was incorrectly marked handled")
+
         let report = try PEInspector.inspect(url: url)
         var entryPointMemory = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
         let interpretedEntryPoint: X64Sandbox.Result
