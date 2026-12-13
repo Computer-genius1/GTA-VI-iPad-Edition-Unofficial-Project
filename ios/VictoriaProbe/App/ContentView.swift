@@ -208,6 +208,11 @@ struct ContentView: View {
             diagnosticRow("Architecture", value: result.architecture)
             diagnosticRow("Machine", value: result.machine)
             diagnosticRow("Subsystem", value: result.subsystem)
+            diagnosticRow("DLL flags", value: String(format: "0x%04X", result.dllCharacteristics))
+            Text(result.dllCharacteristicFlags.joined(separator: " · "))
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.58))
+                .fixedSize(horizontal: false, vertical: true)
             diagnosticRow("Image base", value: String(format: "0x%016llX", result.imageBase))
             diagnosticRow("Entry point RVA", value: String(format: "0x%08X", result.entryPointRVA))
             if let entryPointBytePreview {
