@@ -62,6 +62,23 @@ Notable Xbox / Scarlett-specific dependencies include:
 
 The file also imports Windows API-set modules, Win32 windowing, synchronization, memory, filesystem, networking, Media Foundation, WinHTTP, COM, Winsock, and Microsoft C/C++ runtime functions. Several imports use ordinals rather than names. A compatibility layer would need to account for all imports actually reached at runtime, dynamic `LoadLibrary`/`GetProcAddress` behavior, and the relevant calling conventions and data structures. Static import discovery alone is not enough to determine runtime reachability. The complete 68-module inventory and per-module symbol counts are in [SUPPLIED_SCARLETT_IMPORT_MODULES.md](SUPPLIED_SCARLETT_IMPORT_MODULES.md).
 
+## Additional PE directories
+
+The optional header also advertises these non-empty directories:
+
+| Directory | RVA | Size | Notes |
+|---|---:|---:|---|
+| Export | `0x06791A50` | `0x63` | Export metadata is present. |
+| Import | `0x06791AB4` | `0x564` | Import descriptor table used for the 68-module inventory. |
+| Exception | `0x0ABCF000` | `0x36CBAC` | Located at the start of `.pdata`; x64 exception/unwind metadata needs dedicated handling. |
+| Base relocation | `0x0AF41000` | `0x12A350` | Detailed below. |
+| Debug | `0x0678F5AC` | `0x1C` | Debug directory metadata is present. |
+| TLS | `0x06771DD0` | `0x28` | TLS metadata is present; a loader would need to handle the TLS directory and any callbacks correctly. |
+| Load configuration | `0x06158D20` | `0x138` | Load-config metadata is present and requires format-aware review. |
+| Import address table | `0x06793490` | `0x1478` | IAT directory is present. |
+
+The resource directory (index 2), security/certificate directory (index 4), and CLR directory (index 14) are not advertised as non-empty in the inspected optional header. Directory presence alone does not establish that the data is semantically valid or fully supported.
+
 ## Base relocations
 
 The base-relocation directory is present at RVA `0x0AF41000`, size `0x0012A350`.
