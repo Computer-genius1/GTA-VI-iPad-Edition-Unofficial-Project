@@ -122,7 +122,8 @@ enum PEInspectorTests {
         let runtimeOverlayRead = try runtimeOverlay.read(rva: 0x1010, count: 4)
         require(runtimeOverlayRead == Data([0xAA, 0xBB, 0xCC, 0xDD]),
                 "Runtime patch overlay did not return patched bytes")
-        require(runtimeOverlay.patchByteCount == 4 && Data(contentsOf: url) == Data(bytes),
+        let sourceFileAfterOverlay = try Data(contentsOf: url)
+        require(runtimeOverlay.patchByteCount == 4 && sourceFileAfterOverlay == Data(bytes),
                 "Patch overlay changed the source file or miscounted patch bytes")
         require((try? runtimeOverlay.write(rva: 0x3000, bytes: Data([1]), mode: .runtime)) == nil,
                 "Patch overlay accepted an unmapped write")
