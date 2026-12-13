@@ -54,6 +54,22 @@ enum X64SandboxTests {
         require(guestStackPushPop[.rax] == 42 && guestStackPushPop[.rsp] == guestStackTop,
                 "Guest-memory PUSH/POP did not preserve register and stack state")
 
+        // A bounded 64 KiB code window can branch across the first 4 KiB page boundary.
+        var crossPageCall = Array(repeating: UInt8(0x90), count: 5_000)
+        let crossPageTarget = 4_500
+        let crossPageDisplacement = Int32(crossPageTarget - 5)
+        crossPageCall[0] = 0xE8
+        for index in 0..<4 {
+            crossPageCall[1 + index] = UInt8(truncatingIfNeeded: UInt32(bitPattern: crossPageDisplacement) >> (index * 8))
+        }
+        crossPageCall[5] = 0xC3
+        crossPageCall[crossPageTarget] = 0xB8
+        crossPageCall[crossPageTarget + 1] = 42
+        crossPageCall[crossPageTarget + 5] = 0xC3
+        let crossPageResult = try! X64Sandbox.execute(crossPageCall)
+        require(crossPageResult.stoppedByReturn && crossPageResult[.rax] == 42,
+                "Interpreter did not follow a CALL/RET path across a 4 KiB code-page boundary")
+
         // SUB RAX, imm8 sets ZF when the result is zero.
         let immediateSub = try! X64Sandbox.execute([
             0x48,0xB8,5,0,0,0,0,0,0,0,
