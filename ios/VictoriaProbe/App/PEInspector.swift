@@ -857,6 +857,7 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
             throw X64ProcessMemoryError.tlsRegionTooLarge
         }
 
+        var preparedTLSBlock: X64VirtualMemory?
         if totalBytes > 0 {
             var block = try X64VirtualMemory(
                 baseAddress: Self.tlsBaseAddress,
@@ -872,15 +873,14 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
                 let template = try image.read(at: templateAddress, count: Int(info.templateSize))
                 try block.write(Array(template), at: Self.tlsBaseAddress)
             }
-            tlsBlock = block
+            preparedTLSBlock = block
         }
 
+        var preparedIndexAddress: UInt64?
         if let indexRVA = info.indexRVA {
             let (indexAddress, addressOverflow) = image.imageBase.addingReportingOverflow(UInt64(indexRVA))
             guard !addressOverflow else { throw X64ProcessMemoryError.invalidTLSTemplate }
-            try image.writeUInt32(0, at: indexAddress)
-            tlsIndexAddress = indexAddress
-            tlsIndexValue = 0
+            preparedIndexAddress = indexAddress
         }
         var rebasedCallbacks: [UInt64] = []
         for callbackRVA in info.callbackRVAs {
@@ -888,6 +888,15 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
             guard !addressOverflow else { throw X64ProcessMemoryError.invalidTLSTemplate }
             rebasedCallbacks.append(callbackAddress)
         }
+
+        // Commit the image index and process fields only after all addresses and template
+        // bytes have been validated and prepared successfully.
+        if let preparedIndexAddress {
+            try image.writeUInt32(0, at: preparedIndexAddress)
+        }
+        tlsBlock = preparedTLSBlock
+        tlsIndexAddress = preparedIndexAddress
+        tlsIndexValue = preparedIndexAddress == nil ? nil : 0
         tlsCallbackAddresses = rebasedCallbacks
         tlsInitialized = true
     }
