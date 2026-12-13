@@ -823,13 +823,14 @@ struct X64Sandbox {
 
             let isMove = opcode == 0x89 || opcode == 0x8B
             let isByteMove = opcode == 0x88 || opcode == 0x8A
+            let isByteLogic = opcode == 0x32 || opcode == 0x84
             let isXCHG = opcode == 0x86 || opcode == 0x87
             let isLEA = opcode == 0x8D
             let isMOVSXD = opcode == 0x63 && (rex & 0x08) != 0
             let isArithmetic = opcode == 0x01 || opcode == 0x09 || opcode == 0x21 ||
                                opcode == 0x29 || opcode == 0x31 || opcode == 0x39 ||
                                opcode == 0x3B || opcode == 0x85
-            guard isMove || isByteMove || isXCHG || isLEA || isMOVSXD || isArithmetic else {
+            guard isMove || isByteMove || isByteLogic || isXCHG || isLEA || isMOVSXD || isArithmetic else {
                 throw SandboxError.unsupportedInstruction(String(format: "0x%02X at byte %d", opcode, start))
             }
 
@@ -838,6 +839,39 @@ struct X64Sandbox {
             let reg = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
             let rmLow = Int(modRM & 7)
             let rm = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+
+            // Byte XOR r8,r/m8 and TEST r/m8,r8, used by the real image's startup stub.
+            if isByteLogic {
+                let source = byteRegisterValue(index: reg, hasREX: rex != 0, registers: registers)
+                let destination: UInt8
+                var memoryAddress: UInt64?
+                if mode == 0b11 {
+                    destination = byteRegisterValue(index: rm, hasREX: rex != 0, registers: registers)
+                } else {
+                    guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                    let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                       rmLow: rmLow, rex: rex, registers: registers,
+                                                       programBaseAddress: programBaseAddress)
+                    destination = try mapped.readUInt8(at: address)
+                    memoryAddress = address
+                }
+                let value = opcode == 0x32 ? (source ^ destination) : (destination & source)
+                flags.carry = false
+                flags.overflow = false
+                flags.zero = value == 0
+                flags.sign = (value & 0x80) != 0
+                if opcode == 0x32 {
+                    if mode == 0b11 {
+                        setByteRegisterValue(value, index: reg, hasREX: rex != 0, registers: &registers)
+                    } else if let address = memoryAddress {
+                        guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                        try mapped.writeUInt8(value, at: address)
+                        memoryState = mapped
+                    }
+                }
+                executed += 1
+                continue
+            }
 
             // XCHG r/m8,r8 and XCHG r/m16/32/64,r16/32/64.
             if opcode == 0x86 || opcode == 0x87 {
@@ -1058,6 +1092,7 @@ struct X64Sandbox {
             ("MOV immediate + ADD", [0x48,0xB8,5,0,0,0,0,0,0,0, 0x48,0xBB,7,0,0,0,0,0,0,0, 0x48,0x01,0xD8,0xC3], .rax, 12),
             ("MOV immediate + SUB", [0x48,0xB8,12,0,0,0,0,0,0,0, 0x48,0xBB,7,0,0,0,0,0,0,0, 0x48,0x29,0xD8,0xC3], .rax, 5),
             ("MOV immediate + XOR", [0x48,0xB8,15,0,0,0,0,0,0,0, 0x48,0xBB,10,0,0,0,0,0,0,0, 0x48,0x31,0xD8,0xC3], .rax, 5),
+            ("Startup byte XOR + TEST + SETE", [0x48,0xBF,0x7F,0,0,0,0,0,0,0, 0x40,0x32,0xFF, 0x40,0x84,0xFF, 0x0F,0x94,0xC0, 0xC3], .rax, 1),
             ("Signed IMUL", [0x48,0xB8,0xFE,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF, 0x48,0xBB,3,0,0,0,0,0,0,0, 0x48,0x0F,0xAF,0xC3,0xC3], .rax, UInt64.max - 5),
             ("IMUL immediate", [0x48,0xC7,0xC0,0xFE,0xFF,0xFF,0xFF,0x48,0x6B,0xC0,0x03,0xC3], .rax, UInt64.max - 5),
             ("MOVZX register source", [0x48,0xB8,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11, 0x0F,0xB6,0xCC,0xC3], .rcx, 0x77),
