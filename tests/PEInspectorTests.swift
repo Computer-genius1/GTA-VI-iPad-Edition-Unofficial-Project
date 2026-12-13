@@ -148,6 +148,22 @@ enum PEInspectorTests {
         let executableZeroFill = try executablePages.readExecutable(rva: 0x1200, count: 16)
         require(executableZeroFill == Data(repeating: 0, count: 16),
                 "Executable page cache did not synthesize zero-fill bytes")
+        require((try? executablePages.readExecutable(rva: 0x1000, count: 1_048_577)) == nil,
+                "Executable page cache exceeded its bounded read size")
+
+        var nonExecutableBytes = bytes
+        nonExecutableBytes[section + 36] = 0x40
+        nonExecutableBytes[section + 37] = 0
+        nonExecutableBytes[section + 38] = 0
+        nonExecutableBytes[section + 39] = 0x40 // R--, no execute permission.
+        try Data(nonExecutableBytes).write(to: url)
+        let nonExecutableReport = try PEInspector.inspect(url: url)
+        var nonExecutablePages = PEImagePageCache(
+            base: PEImageReadOnlyView(url: url, report: nonExecutableReport)
+        )
+        require((try? nonExecutablePages.readExecutable(rva: 0x1000, count: 1)) == nil,
+                "Executable page cache allowed instruction fetch from a non-executable section")
+        try Data(bytes).write(to: url)
         let fileBackedRead = try sparseView.read(rva: 0x1000, count: 12)
         require(Array(fileBackedRead) == Array(bytes[0x200..<0x20C]),
                 "Sparse view did not return the correct file-backed bytes")
