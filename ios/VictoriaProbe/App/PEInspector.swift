@@ -1230,7 +1230,7 @@ enum PEEntryPointExecutionProbe {
             guestDispatcherToConfigure = dispatcher
             codeWindowProvider = { targetAddress, memory in
                 guard var guestProcessMemory = memory as? X64ProcessMemory else {
-                    throw X64ProcessMemoryError.invalidTLSTemplate
+                    throw X64Sandbox.SandboxError.memoryNotMapped
                 }
                 let (targetRVA, underflow) = targetAddress.subtractingReportingOverflow(guestProcessMemory.image.imageBase)
                 guard !underflow, targetRVA <= UInt64(UInt32.max) else {
