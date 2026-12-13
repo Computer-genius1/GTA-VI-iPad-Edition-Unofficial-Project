@@ -23,7 +23,7 @@ This report records a read-only static inspection of the user-supplied `game_sca
 | File alignment | `0x200` |
 | Section count | 10 |
 
-The entry-point RVA falls inside the executable `.text` section. The file is not a managed .NET executable based on the CLR directory check.
+The entry-point RVA falls inside the executable `.text` section. Its corresponding file offset is `0x056A12C8`; the first 16 bytes are `48 83 EC 28 E8 0B 00 00 00 48 83 C4 28 E9 7A FE`. This is a static hexadecimal preview only, not a disassembly or execution trace. The file is not a managed .NET executable based on the CLR directory check.
 
 ## Section layout
 
