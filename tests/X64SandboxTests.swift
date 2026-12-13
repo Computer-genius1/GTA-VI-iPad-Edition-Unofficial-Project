@@ -313,6 +313,27 @@ enum X64SandboxTests {
         require(try! negMemoryResult.memory!.readUInt64(at: 0x12000) == UInt64.max,
                 "NEG mapped-memory writeback failed")
 
+        // FE byte INC/DEC wrap at 8 bits, set OF/SF, and preserve CF.
+        let incDecByte = try! X64Sandbox.execute([
+            0xB8,0x7F,0,0,0,
+            0xFE,0xC0, // INC AL -> 0x80
+            0xFE,0xC8, // DEC AL -> 0x7F
+            0xC3
+        ])
+        require(incDecByte[.rax] == 0x7F && incDecByte.flags.overflow && !incDecByte.flags.sign,
+                "Byte INC/DEC overflow or width semantics failed")
+
+        var incDecByteMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! incDecByteMemory.writeUInt8(0x7F, at: 0x12000)
+        let incDecByteMemoryResult = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0xFE,0x03,
+            0xFE,0x0B,
+            0xC3
+        ], memory: incDecByteMemory)
+        require(try! incDecByteMemoryResult.memory!.readUInt8(at: 0x12000) == 0x7F,
+                "Byte INC/DEC mapped-memory writeback failed")
+
         // Byte-width F6 TEST/NOT/NEG supports register and mapped-memory operands.
         let byteTest = try! X64Sandbox.execute([
             0xB8,0xF0,0,0,0,
