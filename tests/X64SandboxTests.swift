@@ -134,6 +134,41 @@ enum X64SandboxTests {
         )
         require(commandLineResult[.rax] == 0x50080,
                 "Guest CRT command-line adapter did not return the guest command-line buffer")
+        var argvMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
+        try! argvMemory.writeUInt64(X64GuestImportStub.getPArgv.guestAddress, at: 0x40100)
+        let argvEnvironment = PEGuestBootstrapEnvironment(
+            fileTime: PEGuestBootstrapEnvironment.testEnvironment.fileTime,
+            threadID: PEGuestBootstrapEnvironment.testEnvironment.threadID,
+            processID: PEGuestBootstrapEnvironment.testEnvironment.processID,
+            performanceCounter: PEGuestBootstrapEnvironment.testEnvironment.performanceCounter,
+            argvPointerVariableAddress: 0x50020,
+            argcVariableAddress: 0x50030
+        )
+        var argvDispatcher = X64GuestImportDispatcher(environment: argvEnvironment)
+        argvDispatcher.register(.getPArgv)
+        let argvResult = try! X64Sandbox.execute(
+            [0xFF,0x15,0xFA,0,0,0,0xC3],
+            memory: argvMemory,
+            programBaseAddress: 0x40000,
+            initialStackPointer: 0x5FFF8,
+            importDispatcher: argvDispatcher
+        )
+        require(argvResult[.rax] == 0x50020,
+                "Guest CRT __p___argv adapter returned the wrong pointer variable")
+
+        var argcMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
+        try! argcMemory.writeUInt64(X64GuestImportStub.getPArgc.guestAddress, at: 0x40100)
+        var argcDispatcher = X64GuestImportDispatcher(environment: argvEnvironment)
+        argcDispatcher.register(.getPArgc)
+        let argcResult = try! X64Sandbox.execute(
+            [0xFF,0x15,0xFA,0,0,0,0xC3],
+            memory: argcMemory,
+            programBaseAddress: 0x40000,
+            initialStackPointer: 0x5FFF8,
+            importDispatcher: argcDispatcher
+        )
+        require(argcResult[.rax] == 0x50030,
+                "Guest CRT __p___argc adapter returned the wrong integer variable")
 
 
 
