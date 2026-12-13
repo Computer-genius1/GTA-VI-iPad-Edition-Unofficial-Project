@@ -139,6 +139,32 @@ enum X64SandboxTests {
         let pagedInitializerResultMemory = pagedInitializerResult.memory as! X64VirtualMemory
         require((try! pagedInitializerResultMemory.readUInt32(at: 0x60020)) == 1,
                 "CRT initializer dispatcher did not fetch and execute a callback from a second code window")
+        let crossWindowMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x40000)
+        let crossWindowMain: [UInt8] = [0xE8,0xFB,0xFF,0,0,0xC3] // CALL 0x50000; RET
+        let crossWindowMiddle: [UInt8] = [0xE8,0xFB,0xFF,0,0,0xC3] // CALL 0x60000; RET
+        let crossWindowLeaf: [UInt8] = [0xB8,0x2A,0,0,0,0xC3] // MOV EAX,42; RET
+        let crossWindowProvider: X64CodeWindowProvider = { targetAddress, _ in
+            switch targetAddress {
+            case 0x50000: return (crossWindowMiddle, 0x50000)
+            case 0x60000: return (crossWindowLeaf, 0x60000)
+            default: throw X64Sandbox.SandboxError.invalidBranchTarget
+            }
+        }
+        var crossWindowDispatcher = X64GuestImportDispatcher()
+        crossWindowDispatcher.configure(
+            codeWindow: crossWindowMain,
+            codeBaseAddress: 0x40000,
+            codeWindowProvider: crossWindowProvider
+        )
+        let crossWindowResult = try! X64Sandbox.execute(
+            crossWindowMain,
+            memory: crossWindowMemory,
+            programBaseAddress: 0x40000,
+            initialStackPointer: 0x7FFF8,
+            importDispatcher: crossWindowDispatcher
+        )
+        require(crossWindowResult.stoppedByReturn && crossWindowResult[.rax] == 42,
+                "Nested direct CALLs did not fetch and execute guest functions from successive PE code windows")
         var atexitMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
         try! atexitMemory.writeUInt64(
             X64GuestImportStub.registerThreadLocalAtexitCallback.guestAddress,
