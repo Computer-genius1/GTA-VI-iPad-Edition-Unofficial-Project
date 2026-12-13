@@ -128,6 +128,23 @@ enum X64SandboxTests {
         require(try! mov32MemoryResult.memory!.readUInt32(at: 0x12000) == 0xABCDEF01,
                 "32-bit memory MOV wrote incorrect width")
 
+        // B8+rd immediate MOV supports 16-bit, 32-bit, 64-bit and REX.B register forms.
+        let mov32ImmediateB8 = try! X64Sandbox.execute([0xB8,0x78,0x56,0x34,0x12,0xC3])
+        require(mov32ImmediateB8[.rax] == 0x12345678, "B8 imm32 did not zero-extend")
+
+        let mov16ImmediateB8 = try! X64Sandbox.execute([
+            0x48,0xB8,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,
+            0x66,0xB8,0x34,0x12,
+            0xC3
+        ])
+        require(mov16ImmediateB8[.rax] == 0x1122334455661234,
+                "66 B8 imm16 did not preserve upper register bits")
+
+        let movR11Immediate = try! X64Sandbox.execute([
+            0x41,0xBB,0x78,0x56,0x34,0x12,0xC3
+        ])
+        require(movR11Immediate[.r11] == 0x12345678, "REX.B B8 immediate register selection failed")
+
         // C7 /0 MOV r64, imm32 sign-extends; 32-bit form zero-extends.
         let movSignExtended = try! X64Sandbox.execute([
             0x48,0xC7,0xC0,0xFF,0xFF,0xFF,0xFF,0xC3
