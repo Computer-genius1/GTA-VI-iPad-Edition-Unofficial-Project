@@ -36,6 +36,27 @@ enum X64SandboxTests {
         require(bootstrapCall[.rax] == UInt64(PEGuestBootstrapEnvironment.testEnvironment.processID),
                 "Guest import dispatcher did not handle an external indirect CALL")
 
+        let cpuidVendor = try! X64Sandbox.execute([0x31,0xC0,0x31,0xC9,0x0F,0xA2,0xC3])
+        require(cpuidVendor[.rbx] == 0x68747541 &&
+                cpuidVendor[.rdx] == 0x69746E65 &&
+                cpuidVendor[.rcx] == 0x444D4163 &&
+                cpuidVendor[.rax] == 7,
+                "CPUID leaf zero did not return the deterministic AMD guest identity")
+        let cpuidLeafOne = try! X64Sandbox.execute([0xB8,1,0,0,0,0x31,0xC9,0x0F,0xA2,0xC3])
+        require(cpuidLeafOne[.rax] == 0x00800F12 && (cpuidLeafOne[.rdx] & (1 << 15)) != 0,
+                "CPUID leaf one did not return the conservative guest feature profile")
+
+        let bitTestRegister = try! X64Sandbox.execute([
+            0x48,0xB8,8,0,0,0,0,0,0,0,
+            0x48,0xB9,3,0,0,0,0,0,0,0,
+            0x48,0x0F,0xA3,0xC8,0xC3
+        ])
+        require(bitTestRegister.carryFlag,
+                "BT register form did not set CF from the selected bit")
+        let bitTestImmediate = try! X64Sandbox.execute([0xBB,0,2,0,0,0x0F,0xBA,0xE3,9,0xC3])
+        require(bitTestImmediate.carryFlag,
+                "BT immediate form did not set CF from the selected bit")
+
         let guestStackMemory = try! X64VirtualMemory(baseAddress: 0x7000, size: 256)
         let guestStackTop: UInt64 = 0x70F8
         let guestStackCall = try! X64Sandbox.execute([
