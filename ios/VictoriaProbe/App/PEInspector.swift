@@ -438,6 +438,73 @@ struct PEImageReadOnlyView: Sendable {
     }
 }
 
+/// Small LRU cache of PE-backed executable pages. This is an instruction-fetch
+/// foundation only; it is not a CPU, ABI, import resolver, or runnable process.
+struct PEImagePageCache: Sendable {
+    static let pageSize = 4096
+    let base: PEImageReadOnlyView
+    let maximumCachedPages: Int
+    private(set) var pages: [UInt32: Data] = [:]
+    private var accessOrder: [UInt32] = []
+
+    init(base: PEImageReadOnlyView, maximumCachedPages: Int = 64) {
+        self.base = base
+        self.maximumCachedPages = max(1, maximumCachedPages)
+    }
+
+    var cachedPageCount: Int { pages.count }
+
+    mutating func readExecutable(rva: UInt32, count: Int) throws -> Data {
+        guard count >= 0, count <= base.maximumReadSize else {
+            throw PEImageReadError.pageCacheReadLimit
+        }
+        if count == 0 { return Data() }
+
+        let start = UInt64(rva)
+        let (end, overflow) = start.addingReportingOverflow(UInt64(count))
+        guard !overflow, end <= UInt64(UInt32.max) + 1 else {
+            throw PEImageReadError.unmappedRange
+        }
+
+        var output = Data()
+        output.reserveCapacity(count)
+        var cursor = start
+        while cursor < end {
+            let pageRVA = UInt32(cursor & ~UInt64(Self.pageSize - 1))
+            let pageOffset = Int(cursor - UInt64(pageRVA))
+            let chunkCount = min(Int(end - cursor), Self.pageSize - pageOffset)
+            let segment = base.segments.first { candidate in
+                let lower = UInt64(candidate.virtualAddress)
+                let upper = lower + candidate.mappedSize
+                return cursor >= lower && cursor + UInt64(chunkCount) <= upper
+            }
+            guard let segment, segment.permissions.contains("X") else {
+                throw PEImageReadError.executeAccessDenied
+            }
+            let page = try cachedPage(at: pageRVA)
+            output.append(page.subdata(in: pageOffset..<(pageOffset + chunkCount)))
+            cursor += UInt64(chunkCount)
+        }
+        return output
+    }
+
+    private mutating func cachedPage(at rva: UInt32) throws -> Data {
+        if let existing = pages[rva] {
+            accessOrder.removeAll { $0 == rva }
+            accessOrder.append(rva)
+            return existing
+        }
+        let page = try base.read(rva: rva, count: Self.pageSize)
+        pages[rva] = page
+        accessOrder.append(rva)
+        while pages.count > maximumCachedPages, let oldest = accessOrder.first {
+            accessOrder.removeFirst()
+            pages.removeValue(forKey: oldest)
+        }
+        return page
+    }
+}
+
 enum PEImageWriteMode: Sendable {
     case runtime
     case loader
@@ -529,6 +596,8 @@ enum PEImageOverlayError: LocalizedError {
 }
 
 enum PEImageReadError: LocalizedError {
+    case executeAccessDenied
+    case pageCacheReadLimit
     case readLimitExceeded
     case unmappedRange
     case accessDenied
@@ -537,6 +606,8 @@ enum PEImageReadError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .executeAccessDenied: return "The requested PE page is not executable."
+        case .pageCacheReadLimit: return "The requested executable read exceeds the page-cache limit."
         case .readLimitExceeded: return "The requested image read exceeds the bounded read limit."
         case .unmappedRange: return "The requested RVA range is outside a mapped PE segment."
         case .accessDenied: return "The requested PE segment is not readable."
