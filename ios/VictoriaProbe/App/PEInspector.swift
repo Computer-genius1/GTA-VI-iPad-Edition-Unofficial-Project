@@ -917,7 +917,13 @@ enum PEInspector {
 
                 if indexVA != 0 {
                     let indexRVA = try rvaFromImageVA(indexVA)
-                    _ = try fileOffset(for: indexRVA, length: 4)
+                    let indexIsWritable = sections.contains { section in
+                        let span = max(section.virtualSize, section.rawSize)
+                        return section.characteristics & 0x8000_0000 != 0 &&
+                            indexRVA >= section.virtualAddress &&
+                            UInt64(indexRVA) + 4 <= UInt64(section.virtualAddress) + UInt64(span)
+                    }
+                    guard indexIsWritable else { throw InspectionError.invalidTLSDirectory }
                 }
 
                 var callbackCount = 0
