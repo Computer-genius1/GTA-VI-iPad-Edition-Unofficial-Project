@@ -18,9 +18,10 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [x] Add an on-device, read-only PE32+ inspector that imports a user-selected executable, reports its headers/imported modules, and computes SHA-256 locally.
 - [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (limited subset; not a general emulator).
 - [x] Add a sparse PE image map plan, bounded file-backed RVA reader, zero-fill handling, and capped in-memory patch overlay.
-- [x] Add a bounded LRU cache for executable PE pages, with section execute-permission checks and zero-fill support; it is not yet connected to the CPU interpreter.
+- [x] Connect the executable-only PE page cache to a bounded x86-64 interpreter probe that starts at the PE entry-point offset; the probe reads one 4 KiB page and enforces a 256-instruction budget.
 - [x] Validate all 598,282 non-ABSOLUTE relocation targets against mapped image ranges; apply DIR64 only to small synthetic test images.
 - [x] Inventory PE data directories, AMD64 exception/unwind metadata, TLS template/index/callback metadata, load-configuration security/CFG pointers, DLL characteristics, and IAT slot RVAs.
+- [x] Add an ordered import-to-IAT binding plan that preserves each symbol's evidence status; no host API adapters are registered.
 - [x] Add bounded indirect CALL/JMP/PUSH support for synthetic code; external function pointers remain rejected.
 - [ ] Prove a viable x86-64 execution strategy for real workloads under iPadOS.
 - [ ] Research Xbox runtime, graphics, memory, storage and audio interfaces.
@@ -34,7 +35,7 @@ A standard-library-only, read-only PE32+ metadata inspector is available at [`to
 
 ## Native iPad probe and executable inspection
 
-A SwiftUI/MetalKit iPad app lives in [`ios/VictoriaProbe`](ios/VictoriaProbe). It discovers the Metal device, reports supported GPU families and memory limits, compiles a small Metal shader at runtime, and draws a live full-screen triangle. It also lets the user select an authorized executable through the iPad document picker and inspect PE32+ headers, sections, DLL flags, data directories, import symbols and their IAT slots, relocation targets, AMD64 exception-table count, TLS metadata, and SHA-256 locally. A bounded sparse reader can preview entry-point bytes without executing them. The selected file is not uploaded, launched, modified, or decrypted. The app does not load or execute Xbox code. An additional interpreter-only sandbox runs original synthetic x86-64 instruction sequences, including bounded indirect control flow; it is not a PE loader or general-purpose emulator. See [the probe guide](ios/VictoriaProbe/README.md).
+A SwiftUI/MetalKit iPad app lives in [`ios/VictoriaProbe`](ios/VictoriaProbe). It discovers the Metal device, reports supported GPU families and memory limits, compiles a small Metal shader at runtime, and draws a live full-screen triangle. It also lets the user select an authorized executable through the iPad document picker and inspect PE32+ headers, sections, DLL flags, data directories, import symbols and their IAT slots, relocation targets, AMD64 exception-table count, TLS metadata, and SHA-256 locally. A bounded executable-page cache now feeds one 4 KiB page containing the PE entry point to the interpreter, which begins at the correct offset and is limited to 256 instructions. The UI exposes this as a bounded entry-point probe. It interprets only supported x86-64 instructions; missing guest memory, unsupported instructions, and calls outside the supplied page fail closed. The selected file is not uploaded, launched natively, modified, or decrypted. This is not a full PE loader or Windows/Xbox process environment, and no game startup or gameplay has been demonstrated. See [the probe guide](ios/VictoriaProbe/README.md).
 
 ## Architecture and research notes
 
