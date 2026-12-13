@@ -178,9 +178,13 @@ struct ContentView: View {
                     if result.entryPointRVA == 0 {
                         preview = nil
                     } else {
-                        let bytes = try PEImageReadOnlyView(url: url, report: result)
-                            .read(rva: result.entryPointRVA, count: 16)
-                        preview = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+                        do {
+                            let bytes = try PEImageReadOnlyView(url: url, report: result)
+                                .read(rva: result.entryPointRVA, count: 16)
+                            preview = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+                        } catch {
+                            preview = "Unavailable: \(error.localizedDescription)"
+                        }
                     }
                     return (result, preview)
                 }.value
