@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var isImportingExecutable = false
     @State private var isInspectingExecutable = false
     @State private var executableReport: PEInspectionReport?
+    @State private var entryPointBytePreview: String?
     @State private var inspectionError: String?
 
     var body: some View {
@@ -167,13 +168,24 @@ struct ContentView: View {
         isInspectingExecutable = true
         inspectionError = nil
         executableReport = nil
+        entryPointBytePreview = nil
 
         Task {
             do {
-                let result = try await Task.detached(priority: .userInitiated) {
-                    try PEInspector.inspect(url: url)
+                let inspection = try await Task.detached(priority: .userInitiated) {
+                    let result = try PEInspector.inspect(url: url)
+                    let preview: String?
+                    if result.entryPointRVA == 0 {
+                        preview = nil
+                    } else {
+                        let bytes = try PEImageReadOnlyView(url: url, report: result)
+                            .read(rva: result.entryPointRVA, count: 16)
+                        preview = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+                    }
+                    return (result, preview)
                 }.value
-                executableReport = result
+                executableReport = inspection.0
+                entryPointBytePreview = inspection.1
             } catch {
                 inspectionError = error.localizedDescription
             }
@@ -194,6 +206,13 @@ struct ContentView: View {
             diagnosticRow("Subsystem", value: result.subsystem)
             diagnosticRow("Image base", value: String(format: "0x%016llX", result.imageBase))
             diagnosticRow("Entry point RVA", value: String(format: "0x%08X", result.entryPointRVA))
+            if let entryPointBytePreview {
+                diagnosticRow("Entry-point bytes", value: entryPointBytePreview)
+                Text("Read-only hexadecimal preview from the file-backed image view; these bytes are not decoded or executed.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             diagnosticRow("Image size", value: "\(result.sizeOfImage) bytes")
             diagnosticRow("Section alignment", value: "\(result.sectionAlignment)")
             diagnosticRow("Sparse map segments", value: "\(result.imageMappingPlan.count)")
