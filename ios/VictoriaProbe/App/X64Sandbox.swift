@@ -41,6 +41,8 @@ enum X64GuestImportStub: CaseIterable, Sendable {
     case getCurrentThreadId
     case getCurrentProcessId
     case queryPerformanceCounter
+    case initterm
+    case inittermE
 
     var guestAddress: UInt64 {
         switch self {
@@ -48,6 +50,8 @@ enum X64GuestImportStub: CaseIterable, Sendable {
         case .getCurrentThreadId: return 0x0000_7FFF_FF00_0200
         case .getCurrentProcessId: return 0x0000_7FFF_FF00_0300
         case .queryPerformanceCounter: return 0x0000_7FFF_FF00_0400
+        case .initterm: return 0x0000_7FFF_FF00_0500
+        case .inittermE: return 0x0000_7FFF_FF00_0600
         }
     }
 
@@ -61,6 +65,10 @@ enum X64GuestImportStub: CaseIterable, Sendable {
             return .getCurrentProcessId
         case "api-ms-win-core-profile-l1-1-0.dll!QueryPerformanceCounter":
             return .queryPerformanceCounter
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_initterm":
+            return .initterm
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_initterm_e":
+            return .inittermE
         default:
             return nil
         }
@@ -70,6 +78,12 @@ enum X64GuestImportStub: CaseIterable, Sendable {
 struct X64GuestImportDispatcher: X64ImportDispatch {
     private(set) var registered: [UInt64: X64GuestImportStub] = [:]
     let environment: PEGuestBootstrapEnvironment
+    private var codeWindow: [UInt8]?
+    private var codeBaseAddress: UInt64?
+    private var nestedExecutionDepth = 0
+    static let maximumInitializerEntries = 4_096
+    static let maximumInitializerInstructions = 65_536
+    static let maximumNestedExecutionDepth = 8
 
     init(environment: PEGuestBootstrapEnvironment = .testEnvironment) {
         self.environment = environment
@@ -77,6 +91,11 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
 
     mutating func register(_ stub: X64GuestImportStub) {
         registered[stub.guestAddress] = stub
+    }
+
+    mutating func configure(codeWindow: [UInt8], codeBaseAddress: UInt64) {
+        self.codeWindow = codeWindow
+        self.codeBaseAddress = codeBaseAddress
     }
 
     mutating func invoke(
@@ -100,8 +119,78 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             try guestMemory.writeUInt64(environment.performanceCounter, at: registers[1])
             memory = guestMemory
             registers[0] = 1
+        case .initterm:
+            try invokeInitializers(stopOnError: false, registers: &registers, memory: &memory)
+        case .inittermE:
+            try invokeInitializers(stopOnError: true, registers: &registers, memory: &memory)
         }
         return true
+    }
+
+    private mutating func invokeInitializers(
+        stopOnError: Bool,
+        registers: inout [UInt64],
+        memory: inout (any X64MemoryAccess)?
+    ) throws {
+        guard nestedExecutionDepth < Self.maximumNestedExecutionDepth,
+              let codeWindow,
+              let codeBaseAddress,
+              var guestMemory = memory else {
+            throw X64Sandbox.SandboxError.importDispatchDepthExceeded
+        }
+        let begin = registers[1]
+        let end = registers[2]
+        guard end >= begin, (begin & 7) == 0, (end & 7) == 0,
+              (end - begin) % 8 == 0 else {
+            throw X64Sandbox.SandboxError.invalidInitializerRange
+        }
+        let entryCount = (end - begin) / 8
+        guard entryCount <= UInt64(Self.maximumInitializerEntries) else {
+            throw X64Sandbox.SandboxError.initializerTableLimitExceeded
+        }
+
+        var cursor = begin
+        var executedInitializers = 0
+        var totalInstructions = 0
+        while cursor < end {
+            let functionAddress = try guestMemory.readUInt64(at: cursor)
+            cursor += 8
+            if functionAddress == 0 { continue }
+            let (entryOffset, underflow) = functionAddress.subtractingReportingOverflow(codeBaseAddress)
+            guard !underflow, entryOffset < UInt64(codeWindow.count) else {
+                throw X64Sandbox.SandboxError.invalidBranchTarget
+            }
+            let (callbackStackPointer, stackUnderflow) = registers[4].subtractingReportingOverflow(8)
+            guard !stackUnderflow else { throw X64Sandbox.SandboxError.stackOverflow }
+
+            var nestedDispatcher = self
+            nestedDispatcher.nestedExecutionDepth += 1
+            let result = try X64Sandbox.execute(
+                codeWindow,
+                memory: guestMemory,
+                programBaseAddress: codeBaseAddress,
+                entryOffset: Int(entryOffset),
+                initialStackPointer: callbackStackPointer,
+                importDispatcher: nestedDispatcher
+            )
+            guard result.stoppedByReturn, let updatedMemory = result.memory else {
+                throw X64Sandbox.SandboxError.missingReturn
+            }
+            guestMemory = updatedMemory
+            executedInitializers += 1
+            totalInstructions += result.instructionsExecuted
+            guard executedInitializers <= Self.maximumInitializerEntries,
+                  totalInstructions <= Self.maximumInitializerInstructions else {
+                throw X64Sandbox.SandboxError.initializerTableLimitExceeded
+            }
+            if stopOnError && result[.rax] != 0 {
+                registers[0] = result[.rax]
+                memory = guestMemory
+                return
+            }
+        }
+        registers[0] = 0
+        memory = guestMemory
     }
 }
 
@@ -137,6 +226,7 @@ struct X64Sandbox {
         case emptyProgram, programTooLarge, instructionLimit, truncatedInstruction
         case unsupportedInstruction(String), unsupportedAddressingMode, missingReturn, callStackOverflow
         case invalidBranchTarget, invalidEntryOffset, stackUnderflow, stackOverflow, memoryNotMapped, effectiveAddressOverflow
+        case invalidInitializerRange, initializerTableLimitExceeded, importDispatchDepthExceeded
 
         var errorDescription: String? {
             switch self {
@@ -154,6 +244,9 @@ struct X64Sandbox {
             case .stackOverflow: return "The synthetic stack reached its safety limit."
             case .memoryNotMapped: return "This instruction requires a mapped synthetic memory region."
             case .effectiveAddressOverflow: return "The calculated synthetic memory address overflowed."
+            case .invalidInitializerRange: return "The CRT initializer table range is malformed."
+            case .initializerTableLimitExceeded: return "The CRT initializer table exceeded the bounded execution budget."
+            case .importDispatchDepthExceeded: return "Nested guest import dispatch exceeded its safety depth."
             }
         }
     }
