@@ -882,7 +882,13 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
             tlsIndexAddress = indexAddress
             tlsIndexValue = 0
         }
-        tlsCallbackAddresses = info.callbackRVAs.map { image.imageBase + UInt64($0) }
+        var rebasedCallbacks: [UInt64] = []
+        for callbackRVA in info.callbackRVAs {
+            let (callbackAddress, addressOverflow) = image.imageBase.addingReportingOverflow(UInt64(callbackRVA))
+            guard !addressOverflow else { throw X64ProcessMemoryError.invalidTLSTemplate }
+            rebasedCallbacks.append(callbackAddress)
+        }
+        tlsCallbackAddresses = rebasedCallbacks
         tlsInitialized = true
     }
 
@@ -965,7 +971,7 @@ struct PEExecutableCodeWindow: Sendable {
         }
 
         let maximumBytes = UInt64(X64Sandbox.maximumProgramBytes)
-        let lookback = maximumBytes - pageSize
+        let lookback = maximumBytes / 2
         let candidateStart = entryPageRVA > lookback ? entryPageRVA - lookback : 0
         let segmentStart = UInt64(segment.virtualAddress)
         let start = max(segmentStart, candidateStart) & ~(pageSize - 1)
@@ -988,7 +994,7 @@ struct PEExecutableCodeWindow: Sendable {
 }
 
 /// Runs a bounded contiguous executable window from the PE entry point through the interpreter.
-/// The window can span up to 256 PE pages so early cross-page calls can be explored safely.
+/// The window spans at most 16 PE pages, centered around the entry-point page where possible.
 enum PEEntryPointExecutionProbe {
     static func run(
         url: URL,
