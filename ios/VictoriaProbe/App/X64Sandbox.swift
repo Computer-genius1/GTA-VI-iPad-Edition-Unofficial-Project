@@ -318,7 +318,7 @@ struct X64Sandbox {
         case emptyProgram, programTooLarge, instructionLimit, truncatedInstruction
         case unsupportedInstruction(String), unsupportedAddressingMode, missingReturn, callStackOverflow
         case invalidBranchTarget, invalidEntryOffset, stackUnderflow, stackOverflow, memoryNotMapped, effectiveAddressOverflow
-        case invalidInitializerRange, initializerTableLimitExceeded, importDispatchDepthExceeded
+        case invalidInitializerRange, initializerTableLimitExceeded, importDispatchDepthExceeded, invalidInitialRegisterCount
 
         var errorDescription: String? {
             switch self {
@@ -339,6 +339,7 @@ struct X64Sandbox {
             case .invalidInitializerRange: return "The CRT initializer table range is malformed."
             case .initializerTableLimitExceeded: return "The CRT initializer table exceeded the bounded execution budget."
             case .importDispatchDepthExceeded: return "Nested guest import dispatch exceeded its safety depth."
+            case .invalidInitialRegisterCount: return "The initial guest register file must contain exactly sixteen values."
             }
         }
     }
@@ -355,12 +356,23 @@ struct X64Sandbox {
     /// Memory operations use a caller-supplied bounded region with base/SIB,
     /// displacement, and RIP-relative addressing. Unsupported encodings fail closed.
     /// This is not a PE loader, JIT, ABI, operating-system, or Xbox runtime.
-    static func execute(_ bytes: [UInt8], memory: (any X64MemoryAccess)? = nil, programBaseAddress: UInt64 = 0x4_0000, entryOffset: Int = 0, initialStackPointer: UInt64? = nil, importDispatcher: (any X64ImportDispatch)? = nil) throws -> Result {
+    static func execute(
+        _ bytes: [UInt8],
+        memory: (any X64MemoryAccess)? = nil,
+        programBaseAddress: UInt64 = 0x4_0000,
+        entryOffset: Int = 0,
+        initialStackPointer: UInt64? = nil,
+        importDispatcher: (any X64ImportDispatch)? = nil,
+        initialRegisters: [UInt64]? = nil
+    ) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
         guard bytes.count <= maximumProgramBytes else { throw SandboxError.programTooLarge }
         guard entryOffset >= 0 && entryOffset < bytes.count else { throw SandboxError.invalidEntryOffset }
+        if let initialRegisters, initialRegisters.count != 16 {
+            throw SandboxError.invalidInitialRegisterCount
+        }
 
-        var registers = Array(repeating: UInt64.zero, count: 16)
+        var registers = initialRegisters ?? Array(repeating: UInt64.zero, count: 16)
         var stack: [UInt64] = []
         var callStack: [Int] = []
         var ip = entryOffset
