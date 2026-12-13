@@ -666,7 +666,8 @@ struct X64Sandbox {
                 if let returnAddress = callStack.popLast() {
                     if usesGuestStack {
                         let storedReturn = try popStackValue()
-                        guard storedReturn == UInt64(returnAddress) else { throw SandboxError.invalidBranchTarget }
+                        let (expectedReturn, overflow) = programBaseAddress.addingReportingOverflow(UInt64(returnAddress))
+                        guard !overflow, storedReturn == expectedReturn else { throw SandboxError.invalidBranchTarget }
                     }
                     ip = returnAddress
                     continue
@@ -683,7 +684,9 @@ struct X64Sandbox {
                 let targetOffset = Int64(ip) + displacement
                 if targetOffset >= 0 && targetOffset < Int64(bytes.count) {
                     guard callStack.count < maximumCallDepth else { throw SandboxError.callStackOverflow }
-                    if usesGuestStack { try pushStackValue(UInt64(ip)) }
+                    let (returnAddress, overflow) = programBaseAddress.addingReportingOverflow(UInt64(ip))
+                    guard !overflow else { throw SandboxError.invalidBranchTarget }
+                    if usesGuestStack { try pushStackValue(returnAddress) }
                     callStack.append(ip)
                     ip = Int(targetOffset)
                 } else {
@@ -1094,7 +1097,9 @@ struct X64Sandbox {
                                 guard callStack.count < maximumCallDepth else {
                                     throw SandboxError.callStackOverflow
                                 }
-                                if usesGuestStack { try pushStackValue(UInt64(ip)) }
+                                let (returnAddress, overflow) = programBaseAddress.addingReportingOverflow(UInt64(ip))
+                                guard !overflow else { throw SandboxError.invalidBranchTarget }
+                                if usesGuestStack { try pushStackValue(returnAddress) }
                                 callStack.append(ip)
                             }
                             ip = Int(targetOffset)
