@@ -122,6 +122,10 @@ enum PEInspectorTests {
         let interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report, memory: entryPointMemory)
         require(interpretedEntryPoint.stoppedByReturn && interpretedEntryPoint[.rax] == 0x1122334455667788,
                 "PE-backed entry-point code could not read data through the sparse guest address space")
+        let automaticGuestMemoryRun = try PEEntryPointExecutionProbe.run(url: url, report: report)
+        require(automaticGuestMemoryRun.stoppedByReturn &&
+                automaticGuestMemoryRun[.rax] == 0x1122334455667788,
+                "PE entry-point probe did not automatically map sparse guest image memory")
 
         // Independent two-section PE fixture for PE32+ load-configuration pointers.
         var loadConfigBytes = Array(repeating: UInt8.zero, count: 0x600)
