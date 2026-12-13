@@ -141,7 +141,7 @@ struct ContentView: View {
                     .padding(18)
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18))
 
-                    Text("This prototype tests native Metal rendering and performs static PE metadata inspection only. It does not execute Xbox code or provide a playable GTA VI port.")
+                    Text("This prototype tests native Metal rendering and bounded interpretation of a single PE entry-point page. It does not launch native Xbox code or provide a playable GTA VI port.")
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.55))
                         .fixedSize(horizontal: false, vertical: true)
