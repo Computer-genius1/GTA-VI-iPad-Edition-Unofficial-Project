@@ -19,7 +19,7 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (limited subset; not a general emulator).
 - [x] Add a sparse PE image map plan, bounded file-backed RVA reader, zero-fill handling, and capped in-memory patch overlay.
 - [x] Validate all 598,282 non-ABSOLUTE relocation targets against mapped image ranges; apply DIR64 only to small synthetic test images.
-- [x] Inventory PE data directories, AMD64 exception/unwind metadata, TLS template/index/callback metadata, DLL characteristics, and IAT slot RVAs.
+- [x] Inventory PE data directories, AMD64 exception/unwind metadata, TLS template/index/callback metadata, load-configuration security/CFG pointers, DLL characteristics, and IAT slot RVAs.
 - [x] Add bounded indirect CALL/JMP/PUSH support for synthetic code; external function pointers remain rejected.
 - [ ] Prove a viable x86-64 execution strategy for real workloads under iPadOS.
 - [ ] Research Xbox runtime, graphics, memory, storage and audio interfaces.
@@ -38,6 +38,7 @@ A SwiftUI/MetalKit iPad app lives in [`ios/VictoriaProbe`](ios/VictoriaProbe). I
 ## Architecture and research notes
 
 - [Supplied Scarlett executable assessment](docs/SUPPLIED_SCARLETT_EXECUTABLE_ASSESSMENT.md)
+- [Supplied executable runtime dependency assessment](docs/SUPPLIED_SCARLETT_RUNTIME_DEPENDENCIES.md)
 - [Complete imported-module inventory](docs/SUPPLIED_SCARLETT_IMPORT_MODULES.md)
 - [Earlier Scarlett executable notes](docs/SCARLETT_EXECUTABLE_ASSESSMENT.md)
 - [iPad compatibility architecture and milestones](docs/IPAD_COMPATIBILITY_ARCHITECTURE.md)
