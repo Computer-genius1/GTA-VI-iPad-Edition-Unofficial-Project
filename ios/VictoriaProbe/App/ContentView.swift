@@ -268,7 +268,7 @@ struct ContentView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("This probe interprets at most one 4 KiB executable page with a 256-instruction budget and a bounded guest image/stack memory model. It does not run native code, resolve imports, call host APIs, or emulate the Windows/Xbox process environment.")
+            Text("This probe interprets a bounded 64 KiB executable window with a 256-instruction budget, a guest image/stack model, and four exact-match bootstrap import stubs. Unknown imports and unsupported instructions fail closed; it does not run native code or provide a full Windows/Xbox process environment.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
