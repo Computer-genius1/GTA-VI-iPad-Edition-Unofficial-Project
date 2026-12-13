@@ -398,6 +398,12 @@ enum PEInspectorTests {
             // The declared image-size cap must be enforced before mapping.
         }
 
+        var missingUnwindPointer = bytes
+        for index in 0..<4 { missingUnwindPointer[0x3A8 + index] = 0 }
+        try Data(missingUnwindPointer).write(to: url)
+        require((try? PEInspector.inspect(url: url)) == nil,
+                "PE inspector accepted a null unwind-info pointer")
+
         var malformedUnwind = bytes
         malformedUnwind[0x3B0] = 3 // Unsupported UNWIND_INFO version.
         try Data(malformedUnwind).write(to: url)
