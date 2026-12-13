@@ -173,7 +173,20 @@ enum PEInspectorTests {
                 "Guest relocation loader accounting was incorrect")
         require(relocatedPointer == 0x1122334455767788,
                 "Guest relocation loader did not apply the DIR64 image-base delta in its overlay")
-        let originalPreferredImage = try Data(contentsOf: url)
+        let rebasedEntryPointRun = try PEEntryPointExecutionProbe.run(
+            url: url, report: report, guestImageBase: rebasedImageBase
+        )
+        require(rebasedEntryPointRun.stoppedByReturn &&
+                rebasedEntryPointRun[.rax] == 0x1122334455767788,
+                "Rebased PE entry point did not fetch relocated code and read relocated guest data")
+        var executableOverlayImage = PEGuestAddressSpace(url: url, report: report)
+        try executableOverlayImage.loaderWrite(Data([0x90]), at: report.imageBase + 0x1010)
+        let patchedInstruction = try executableOverlayImage.fetchInstructions(
+            at: report.imageBase + 0x1010, count: 1
+        )
+        require(patchedInstruction == Data([0x90]),
+                "Executable instruction fetch did not apply guest loader overlay bytes")
+                let originalPreferredImage = try Data(contentsOf: url)
         require(originalPreferredImage == Data(bytes),
                 "Guest relocation loader modified the source executable")
 
