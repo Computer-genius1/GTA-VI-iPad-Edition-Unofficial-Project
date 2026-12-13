@@ -36,6 +36,13 @@ enum X64SandboxTests {
         require(bootstrapCall[.rax] == 1,
                 "Guest import dispatcher did not handle an external indirect CALL")
 
+        var crossPageProgram = Array(repeating: UInt8(0x90), count: 8_192)
+        crossPageProgram.replaceSubrange(0x100..<0x106, with: [0xB8,0x2A,0,0,0,0xC3])
+        crossPageProgram.replaceSubrange(0x1000..<0x1006, with: [0xE8,0xFB,0xF0,0xFF,0xFF,0xC3])
+        let crossPageCall = try! X64Sandbox.execute(crossPageProgram, entryOffset: 0x1000)
+        require(crossPageCall.stoppedByReturn && crossPageCall[.rax] == 42,
+                "Interpreter did not follow a bounded direct CALL across code-window pages")
+
         let guestStackMemory = try! X64VirtualMemory(baseAddress: 0x7000, size: 256)
         let guestStackTop: UInt64 = 0x70F8
         let guestStackCall = try! X64Sandbox.execute([
