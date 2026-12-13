@@ -386,6 +386,23 @@ enum X64SandboxTests {
                 movsxProgram[.rcx] == UInt64.max - 1,
                 "MOVSX byte/word sign extension failed")
 
+        // MOVZX/MOVSX also accept register sources, including legacy AH and R8B.
+        let extendHighByte = try! X64Sandbox.execute([
+            0x48,0xB8,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,
+            0x0F,0xB6,0xCC, // MOVZX ECX, AH
+            0x0F,0xBE,0xD4, // MOVSX EDX, AH (AH = 0x77)
+            0xC3
+        ])
+        require(extendHighByte[.rcx] == 0x77 && extendHighByte[.rdx] == 0x77,
+                "MOVZX/MOVSX legacy high-byte register source failed")
+
+        let extendR8Byte = try! X64Sandbox.execute([
+            0x49,0xB8,0xFE,0,0,0,0,0,0,0, // R8 = 0xFE
+            0x49,0x0F,0xB6,0xC0,           // MOVZX RAX, R8B
+            0xC3
+        ])
+        require(extendR8Byte[.rax] == 0xFE, "MOVZX R8B register source failed")
+
         // MOVSXD sign-extends a register and a mapped 32-bit memory value.
         let movsxdRegister = try! X64Sandbox.execute([
             0x48,0xC7,0xC3,0xFE,0xFF,0xFF,0xFF,
