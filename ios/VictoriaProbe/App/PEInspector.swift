@@ -877,6 +877,11 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     static let tlsBaseAddress: UInt64 = 0x0000_7FFE_0000_0000
     static let environmentBaseAddress: UInt64 = 0x0000_7FFE_1000_0000
     static let environmentBufferSize = 4_096
+    static let argvPointerVariableAddress: UInt64 = environmentBaseAddress + 0x20
+    static let argcVariableAddress: UInt64 = environmentBaseAddress + 0x30
+    static let argvArrayAddress: UInt64 = environmentBaseAddress + 0x40
+    static let argv0Address: UInt64 = environmentBaseAddress + 0x100
+    static let commandLineAddress: UInt64 = environmentBaseAddress + 0x200
     static let maximumTLSBytes = 1_048_576
 
     var image: PEGuestAddressSpace
@@ -894,7 +899,8 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         guestImageBase: UInt64? = nil,
         stackSize: Int = 65_536,
         maximumCachedPages: Int = 2,
-        commandLine: String = ""
+        commandLine: String = "",
+        executableName: String = "game.exe"
     ) throws {
         image = PEGuestAddressSpace(
             url: url, report: report, guestImageBase: guestImageBase,
@@ -902,7 +908,9 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         )
         stack = try X64VirtualMemory(baseAddress: 0, size: stackSize, access: .readWrite)
         let commandLineBytes = Array(commandLine.utf8)
-        guard commandLineBytes.count < Self.environmentBufferSize else {
+        let executableNameBytes = Array(executableName.utf8)
+        guard commandLineBytes.count < Self.environmentBufferSize - 0x200,
+              executableNameBytes.count < Self.environmentBufferSize - 0x100 else {
             throw X64ProcessMemoryError.commandLineTooLarge
         }
         var environmentMemory = try X64VirtualMemory(
@@ -910,7 +918,12 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
             size: Self.environmentBufferSize,
             access: .readWrite
         )
-        try environmentMemory.write(commandLineBytes + [0], at: Self.environmentBaseAddress)
+        try environmentMemory.writeUInt64(Self.argvArrayAddress, at: Self.argvPointerVariableAddress)
+        try environmentMemory.writeUInt32(1, at: Self.argcVariableAddress)
+        try environmentMemory.writeUInt64(Self.argv0Address, at: Self.argvArrayAddress)
+        try environmentMemory.writeUInt64(0, at: Self.argvArrayAddress + 8)
+        try environmentMemory.write(executableNameBytes + [0], at: Self.argv0Address)
+        try environmentMemory.write(commandLineBytes + [0], at: Self.commandLineAddress)
         environment = environmentMemory
         tlsBlock = nil
         tlsIndexAddress = nil
@@ -1128,7 +1141,8 @@ enum PEEntryPointExecutionProbe {
                 report: report,
                 guestImageBase: guestImageBase,
                 stackSize: 65_536,
-                maximumCachedPages: codeWindow.cachedPageCount
+                maximumCachedPages: codeWindow.cachedPageCount,
+                executableName: url.lastPathComponent
             )
             _ = try PEGuestRelocationLoader.apply(report: report, to: &processMemory.image)
             try processMemory.initializeTLS(report: report)
