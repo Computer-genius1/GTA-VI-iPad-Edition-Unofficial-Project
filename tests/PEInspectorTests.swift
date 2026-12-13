@@ -119,6 +119,56 @@ enum PEInspectorTests {
 
         let report = try PEInspector.inspect(url: url)
 
+        let bootstrapLibraries = [
+            PEImportLibrary(module: "api-ms-win-core-sysinfo-l1-1-0.dll",
+                            symbols: ["GetSystemTimeAsFileTime"], iatSlotRVAs: [0x10C0]),
+            PEImportLibrary(module: "api-ms-win-core-processthreads-l1-1-0.dll",
+                            symbols: ["GetCurrentThreadId", "GetCurrentProcessId"], iatSlotRVAs: [0x10C8, 0x10D0]),
+            PEImportLibrary(module: "api-ms-win-core-profile-l1-1-0.dll",
+                            symbols: ["QueryPerformanceCounter"], iatSlotRVAs: [0x10D8]),
+            PEImportLibrary(module: "unknown.dll", symbols: ["UnknownBootstrap"], iatSlotRVAs: [0x10E0])
+        ]
+        var importBindingImage = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
+        var importDispatcher = X64GuestImportDispatcher()
+        let importBinding = try PEGuestImportBinder.bind(
+            libraries: bootstrapLibraries,
+            image: &importBindingImage,
+            dispatcher: &importDispatcher
+        )
+        require(importBinding.boundCount == 4 && importBinding.unresolvedCount == 1 &&
+                importBinding.missingIATSlotCount == 0,
+                "Guest import binder did not bind only the four exact bootstrap APIs")
+        let boundIATBytes = try importBindingImage.read(at: report.imageBase + 0x10D8, count: 8)
+        let boundIATAddress = boundIATBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(boundIATAddress == X64GuestImportStub.queryPerformanceCounter.guestAddress,
+                "Guest import binder did not write the registered stub address to the IAT")
+
+        // CALL [RIP+disp32] resolves the patched IAT entry and dispatches the guest API.
+        let qpcTarget = report.imageBase + 0x10E8
+        let qpcCallProgram: [UInt8] = [
+            0x48,0xB9,
+            UInt8(truncatingIfNeeded: qpcTarget),
+            UInt8(truncatingIfNeeded: qpcTarget >> 8),
+            UInt8(truncatingIfNeeded: qpcTarget >> 16),
+            UInt8(truncatingIfNeeded: qpcTarget >> 24),
+            UInt8(truncatingIfNeeded: qpcTarget >> 32),
+            UInt8(truncatingIfNeeded: qpcTarget >> 40),
+            UInt8(truncatingIfNeeded: qpcTarget >> 48),
+            UInt8(truncatingIfNeeded: qpcTarget >> 56),
+            0xFF,0x15,0xC8,0,0,0,0xC3
+        ]
+        let qpcResult = try X64Sandbox.execute(
+            qpcCallProgram,
+            memory: importBindingImage,
+            programBaseAddress: report.imageBase + 0x1000,
+            importDispatcher: importDispatcher
+        )
+        let qpcValue = try qpcResult.memory?.readUInt64(at: qpcTarget)
+        require(qpcResult[.rax] == 1 && (qpcValue ?? 0) > 0,
+                "IAT-dispatched QueryPerformanceCounter did not write guest memory and return TRUE")
+
         // Install exact-match guest import stubs into synthetic IAT slots.
         let bootstrapLibraries = [
             PEImportLibrary(module: "api-ms-win-core-sysinfo-l1-1-0.dll",
