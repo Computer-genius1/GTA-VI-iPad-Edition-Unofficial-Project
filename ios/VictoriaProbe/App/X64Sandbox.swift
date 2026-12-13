@@ -54,6 +54,11 @@ enum X64GuestImportStub: CaseIterable, Sendable {
 
 struct X64GuestImportDispatcher: X64ImportDispatch {
     private(set) var registered: [UInt64: X64GuestImportStub] = [:]
+    let environment: PEGuestBootstrapEnvironment
+
+    init(environment: PEGuestBootstrapEnvironment = .testEnvironment) {
+        self.environment = environment
+    }
 
     mutating func register(_ stub: X64GuestImportStub) {
         registered[stub.guestAddress] = stub
@@ -66,18 +71,18 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
     ) throws -> Bool {
         guard let stub = registered[target] else { return false }
         switch stub {
-        case .getCurrentThreadId, .getCurrentProcessId:
-            registers[0] = 1
+        case .getCurrentThreadId:
+            registers[0] = UInt64(environment.threadID)
+        case .getCurrentProcessId:
+            registers[0] = UInt64(environment.processID)
         case .getSystemTimeAsFileTime:
             guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
-            let fileTime = UInt64(max(0, (Date().timeIntervalSince1970 + 11_644_473_600) * 10_000_000))
-            try guestMemory.writeUInt64(fileTime, at: registers[1])
+            try guestMemory.writeUInt64(environment.fileTime, at: registers[1])
             memory = guestMemory
             registers[0] = 0
         case .queryPerformanceCounter:
             guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
-            let counter = UInt64(max(0, ProcessInfo.processInfo.systemUptime * 10_000_000))
-            try guestMemory.writeUInt64(counter, at: registers[1])
+            try guestMemory.writeUInt64(environment.performanceCounter, at: registers[1])
             memory = guestMemory
             registers[0] = 1
         }
