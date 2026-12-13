@@ -52,6 +52,7 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [x] Confirm successful simulator and unsigned iOS device-target builds in CI (Xcode 16.4).
 - [x] Add in-app document-picker import and local SHA-256 / PE32+ header / section / import-module inspection for an authorized executable.
 - [x] Parse named and ordinal symbols from PE32+ import lookup tables to build a first-pass API dependency inventory.
+- [x] Pair each imported symbol with its IAT slot RVA in the inventory and JSON export.
 - [x] Add synthetic PE fixtures for the Swift parser, including malformed relocation blocks and sparse oversized files.
 - [x]- [x] Validate section/file alignment, image/header sizing, raw/virtual section bounds, overlap, and executable entry-point placement before RVA translation.
 - [ ] Add delay-load imports, export parsing, exception/unwind record parsing, and a tested import resolver.
