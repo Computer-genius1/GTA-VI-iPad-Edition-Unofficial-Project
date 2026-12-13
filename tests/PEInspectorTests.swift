@@ -122,7 +122,7 @@ enum PEInspectorTests {
         put32(0x12345678, at: 0x380)
         // TLS callback at RVA 0x1030 writes a marker into the writable zero-fill tail.
         bytes.replaceSubrange(0x230..<0x23E, with: [
-            0x48,0xB8,0x58,0x12,0x00,0x40,0x01,0x00,0x00,0x00,
+            0x48,0xB8,0x00,0x03,0x00,0x10,0xFE,0x7F,0x00,0x00,
             0xC6,0x00,0x01,0xC3
         ])
 
@@ -532,7 +532,7 @@ enum PEInspectorTests {
         guard let tlsBootMemory = tlsBootResult.memory as? X64ProcessMemory else {
             fatalError("TLS entry-point probe did not return guest process memory")
         }
-        let tlsCallbackMarker = try tlsBootMemory.readUInt8(at: report.imageBase + 0x1258)
+        let tlsCallbackMarker = try tlsBootMemory.readUInt8(at: X64ProcessMemory.environmentBaseAddress + 0x300)
         require(tlsBootResult.stoppedByReturn && tlsCallbackMarker == 1,
                 "PE entry-point probe did not execute the TLS callback before entering the image entry point")
 
