@@ -8,8 +8,10 @@ Investigate whether an authorized, unencrypted Xbox Scarlett-targeted x86-64 exe
 
 | Component | Responsibility | Initial status |
 |---|---|---|
-| Binary Inspector | Read PE headers, sections, import modules and symbols, relocations, TLS and metadata | Read-only PE32+ header/section/import-symbol/relocation inspector with Swift synthetic fixtures and malformed-layout tests |
-| Executable Runtime | Map and execute compatible x86-64 code | Experimental bounded interpreter for selected synthetic instructions, arithmetic flags, short conditional branches, relative CALL/RET with a 64-entry return stack, and isolated PUSH/POP; synthetic memory is wired to bounded MOV base/SIB/displacement addressing forms |
+| Binary Inspector | Read PE headers, sections, imports, relocations and image layout | Read-only PE32+ inspector; validated sparse mapping plan, bounded file-backed RVA reads, import inventory and relocation metadata |
+| Image Memory Model | Represent file-backed and zero-fill image ranges with bounded patching | Sparse read-only view plus capped in-memory patch overlay; no full image allocation |
+| Relocation Prototype | Apply PE32+ base relocations safely | Transactional DIR64 helper for small synthetic images only; actual executable relocations remain unapplied |
+| Executable Runtime | Map and execute compatible x86-64 code | Experimental bounded interpreter for selected synthetic instructions; separate sparse read-only image view and patch overlay are not a loader or execution engine |
 | Xbox API Compatibility | Implement only documented/observed platform interfaces | Not started |
 | Graphics Translation | Translate Xbox D3D12.X commands, resources and shaders toward Metal | Not started |
 | Memory/Streaming | Model allocation, texture layouts, storage queues and fences | Not started |
@@ -37,8 +39,8 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 
 ### Phase 0 — Input assessment
 - [x] Record the supplied executable's SHA-256 and size.
-- [x] Review reported PE32+ x86-64 metadata and imports (fresh verification of the actual file pending).
-- [x] Identify Xbox-specific imported modules.
+- [x] Inspect the attached PE32+ x86-64 file locally and verify its SHA-256 against the repository's recorded reference value (provenance remains unverified).
+- [x] Identify Xbox-specific imported modules and record the complete 68-module / 587-symbol import inventory.
 - [ ] Establish provenance and completeness of the supplied input.
 
 ### Phase 1 — Native platform and feasibility prototypes
@@ -50,7 +52,14 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [x] Confirm successful simulator and unsigned iOS device-target builds in CI (Xcode 16.4).
 - [x] Add in-app document-picker import and local SHA-256 / PE32+ header / section / import-module inspection for an authorized executable.
 - [x] Parse named and ordinal symbols from PE32+ import lookup tables to build a first-pass API dependency inventory.
-- [x] Add synthetic PE fixtures for the Swift parser, including malformed relocation blocks and sparse oversized files.\n- [x] Validate section/file alignment, image/header sizing, raw/virtual section bounds, overlap, and executable entry-point placement before RVA translation.\n- [ ] Add delay-load imports, exports, exception-directory analysis, and a tested import resolver.
+- [x] Add synthetic PE fixtures for the Swift parser, including malformed relocation blocks and sparse oversized files.
+- [x] Validate section/file alignment, image/header sizing, raw/virtual section bounds, overlap, and executable entry-point placement before RVA translation.
+- [ ] Add delay-load imports, export parsing, exception/unwind record parsing, and a tested import resolver.
+- [x] Add sparse image mapping metadata for headers and sections, including file-backed bytes, zero-fill, alignment padding and permissions.
+- [x] Add a bounded read-only RVA view that reads file-backed data and synthesizes zero-fill bytes on demand.
+- [x] Add a capped patch overlay with separate runtime and loader write permissions; source files remain unchanged.
+- [x] Add a transactional DIR64 relocation applier for small synthetic images; no relocation is applied to the supplied executable.
+- [x] Add a static entry-point hexadecimal preview; no disassembly or execution is performed.
 - [ ] Install and run the unsigned device build on physical M4 iPad Pro hardware (requires signing and device access).
 - [ ] Document iPadOS execution, signing, JIT and sandbox constraints.
 - [x] Add an interpreter-only x86-64 subset prototype (MOV immediate/register, ADD, SUB, XOR, CMP, short JMP/JZ/JNZ, PUSH/POP, NOP, relative CALL/RET) with bounded synthetic self-tests; no JIT or executable loading.
@@ -62,7 +71,9 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [ ] Determine a legally and technically viable CPU execution strategy for real workloads; the current interpreter is a limited test harness, not a production CPU backend.
 
 ### Phase 2 — Compatibility foundations
-- [x] Add Swift unit tests for PE parsing, image layout, relocation inventory, JSON export, and malformed inputs.\n- [ ] Add import symbol fixtures and a tested import resolver.
+- [x] Add Swift unit tests for PE parsing, named and ordinal imports, image layout, sparse reads, patch permissions, synthetic DIR64 relocation, JSON export, and malformed inputs.
+- [x] Add import symbol fixtures covering named and ordinal imports.
+- [ ] Build a tested import resolver and register compatibility adapters only with implementation evidence.
 - [ ] Build an import-resolution model that maps each observed module/symbol to a documented compatibility status.
 - [ ] Define Xbox API compatibility interfaces from documented behavior.
 - [ ] Prototype texture-format and shader translation with synthetic inputs.
@@ -76,7 +87,7 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 
 ## Current status
 
-The repository contains a native Metal diagnostic app and a static executable inspector. The app is a platform probe, not a game engine or compatibility runtime. No GTA VI gameplay is running on iPad. The existing Godot city prototype is not the Xbox executable runtime and must not be represented as one. It is retained as historical prototype material until a deliberate archival or removal decision is made.
+The repository contains a native Metal diagnostic app, a static inspector for the attached executable's PE32+ structure, a sparse read-only image view, a bounded patch overlay, and synthetic relocation tests. The attached file is 120,181,760 bytes, has a 0x0B06D000 image size, 10 sections, 68 import modules / 587 symbols, and 599,676 relocation entries. Xbox-specific imports include D3D12.X, Xbox BVH, XMem, GameInput, GDK HTTP, APU/audio and Scarlett video components. These dependencies remain unimplemented and unreviewed. The app is a platform probe, not a game engine or compatibility runtime. No GTA VI gameplay is running on iPad. The existing Godot city prototype is not the Xbox executable runtime and must not be represented as one. It is retained as historical prototype material until a deliberate archival or removal decision is made.
 
 - [x] Extend MOVZX/MOVSX to register sources, including legacy AH/BH/CH/DH handling when no REX prefix is present; memory forms remain bounds-checked.
 
