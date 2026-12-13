@@ -112,7 +112,16 @@ struct PEImportAssessment: Sendable, Identifiable {
 /// Entries are added only when a corresponding adapter has implementation and test evidence.
 /// An absent entry deliberately remains unreviewed; module-name heuristics are not compatibility proof.
 enum PEImportCompatibilityCatalog {
-    static let entries: [String: (PEImportCompatibilityStatus, String)] = [:]
+    static let entries: [String: (PEImportCompatibilityStatus, String)] = [
+        "api-ms-win-core-sysinfo-l1-1-0.dll!GetSystemTimeAsFileTime":
+            (.implemented, "Bounded guest FILETIME write adapter; exercised through the x64 import-call dispatcher."),
+        "api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentThreadId":
+            (.implemented, "Single-guest-thread identity adapter; returns a stable guest thread ID."),
+        "api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentProcessId":
+            (.implemented, "Single-guest-process identity adapter; returns a stable guest process ID."),
+        "api-ms-win-core-profile-l1-1-0.dll!QueryPerformanceCounter":
+            (.implemented, "Bounded guest performance-counter write adapter; exercised through the x64 import-call dispatcher.")
+    ]
 
     static func assessment(module: String, symbol: String) -> PEImportAssessment {
         let key = "\(module.lowercased())!\(symbol)"
@@ -223,6 +232,50 @@ enum PEGuestImportInstaller {
             installedThunks: installed,
             missingIATSlots: missingSlots,
             unresolvedImports: unresolved
+        )
+    }
+}
+
+struct PEGuestImportBindingReport: Sendable {
+    let boundCount: Int
+    let unresolvedCount: Int
+    let missingIATSlotCount: Int
+}
+
+/// Resolves only exact, explicitly tested module/symbol pairs. Unknown imports remain untouched
+/// and will fail closed if the guest attempts to call them.
+enum PEGuestImportBinder {
+    static func bind(
+        report: PEInspectionReport,
+        image: inout PEGuestAddressSpace,
+        dispatcher: inout X64GuestImportDispatcher
+    ) throws -> PEGuestImportBindingReport {
+        let plan = PEImportBindingPlan(libraries: report.importLibraries)
+        var bound = 0
+        var unresolved = 0
+        var missingSlots = 0
+
+        for slot in plan.slots {
+            guard let iatRVA = slot.iatSlotRVA else {
+                missingSlots += 1
+                continue
+            }
+            guard let stub = X64GuestImportStub.resolve(module: slot.module, symbol: slot.symbol) else {
+                unresolved += 1
+                continue
+            }
+            let (iatAddress, overflow) = image.imageBase.addingReportingOverflow(UInt64(iatRVA))
+            guard !overflow else { throw PEImageReadError.unmappedRange }
+            let bytes = Data((0..<8).map { UInt8(truncatingIfNeeded: stub.guestAddress >> ($0 * 8)) })
+            try image.loaderWrite(bytes, at: iatAddress)
+            dispatcher.register(stub)
+            bound += 1
+        }
+
+        return PEGuestImportBindingReport(
+            boundCount: bound,
+            unresolvedCount: unresolved,
+            missingIATSlotCount: missingSlots
         )
     }
 }
@@ -884,6 +937,7 @@ enum PEEntryPointExecutionProbe {
         let initialStackPointer: UInt64?
         let page: Data
         let codeBaseAddress: UInt64
+        var importDispatcher: (any X64ImportDispatch)?
         if let memory {
             var cache = PEImagePageCache(
                 base: PEImageReadOnlyView(url: url, report: report),
@@ -904,6 +958,9 @@ enum PEEntryPointExecutionProbe {
             // Validate and apply the image's DIR64 fixups to the guest-only overlay before
             // fetching the entry-point page; the original file is never changed.
             _ = try PEGuestRelocationLoader.apply(report: report, to: &processMemory.image)
+            var dispatcher = X64GuestImportDispatcher()
+            _ = try PEGuestImportBinder.bind(report: report, image: &processMemory.image, dispatcher: &dispatcher)
+            importDispatcher = dispatcher
             let (guestCodeAddress, guestCodeOverflow) = processMemory.image.imageBase.addingReportingOverflow(UInt64(pageRVA))
             guard !guestCodeOverflow else { throw PEImageReadError.unmappedRange }
             page = try processMemory.image.fetchInstructions(
@@ -919,7 +976,8 @@ enum PEEntryPointExecutionProbe {
             memory: guestMemory,
             programBaseAddress: codeBaseAddress,
             entryOffset: entryOffset,
-            initialStackPointer: initialStackPointer
+            initialStackPointer: initialStackPointer,
+            importDispatcher: importDispatcher
         )
     }
 }
