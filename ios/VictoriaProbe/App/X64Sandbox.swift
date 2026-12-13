@@ -371,28 +371,45 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
             let table = registers[1]
             let first = environment.onExitArrayAddress
-            let (end, overflow) = first.addingReportingOverflow(UInt64(environment.onExitArrayCapacity * 8))
-            guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+            guard environment.onExitArrayCapacity >= 0,
+                  environment.onExitArrayCapacity <= 4_096,
+                  let capacity = UInt64(exactly: environment.onExitArrayCapacity) else {
+                throw X64Sandbox.SandboxError.invalidInitializerRange
+            }
+            let (capacityBytes, capacityOverflow) = capacity.multipliedReportingOverflow(by: 8)
+            let (end, endOverflow) = first.addingReportingOverflow(capacityBytes)
+            let (lastField, lastFieldOverflow) = table.addingReportingOverflow(8)
+            let (endField, endFieldOverflow) = table.addingReportingOverflow(16)
+            guard !capacityOverflow, !endOverflow, !lastFieldOverflow, !endFieldOverflow else {
+                throw X64Sandbox.SandboxError.effectiveAddressOverflow
+            }
             try guestMemory.writeUInt64(first, at: table)
-            try guestMemory.writeUInt64(first, at: table + 8)
-            try guestMemory.writeUInt64(end, at: table + 16)
+            try guestMemory.writeUInt64(first, at: lastField)
+            try guestMemory.writeUInt64(end, at: endField)
             memory = guestMemory
             registers[0] = 0
         case .registerOnExitFunction:
             guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
             let table = registers[1]
             let function = registers[2]
+            let (lastField, lastFieldOverflow) = table.addingReportingOverflow(8)
+            let (endField, endFieldOverflow) = table.addingReportingOverflow(16)
+            guard !lastFieldOverflow, !endFieldOverflow else {
+                throw X64Sandbox.SandboxError.effectiveAddressOverflow
+            }
             let first = try guestMemory.readUInt64(at: table)
-            let last = try guestMemory.readUInt64(at: table + 8)
-            let end = try guestMemory.readUInt64(at: table + 16)
+            let last = try guestMemory.readUInt64(at: lastField)
+            let end = try guestMemory.readUInt64(at: endField)
             guard last >= first, last <= end, ((last - first) & 7) == 0 else {
                 throw X64Sandbox.SandboxError.invalidInitializerRange
             }
             if last >= end {
                 registers[0] = 1
             } else {
+                let (nextLast, nextLastOverflow) = last.addingReportingOverflow(8)
+                guard !nextLastOverflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
                 try guestMemory.writeUInt64(function, at: last)
-                try guestMemory.writeUInt64(last + 8, at: table + 8)
+                try guestMemory.writeUInt64(nextLast, at: lastField)
                 state.onExitCallbacks.append(function)
                 registers[0] = 0
             }
