@@ -470,12 +470,12 @@ struct PEInspectionReport: Sendable {
 /// Read-only, file-backed view of a validated PE image. It reads only requested
 /// ranges and synthesizes zero-fill bytes; it never allocates SizeOfImage.
 struct PEImageReadOnlyView: Sendable {
-    static let maximumReadSize = 16_777_216
+    static let defaultMaximumReadSize = 16_777_216
     let url: URL
     let segments: [PEImageMappingSegment]
     let maximumReadSize: Int
 
-    init(url: URL, report: PEInspectionReport, maximumReadSize: Int = Self.maximumReadSize) {
+    init(url: URL, report: PEInspectionReport, maximumReadSize: Int = Self.defaultMaximumReadSize) {
         self.url = url
         self.segments = report.imageMappingPlan
         self.maximumReadSize = maximumReadSize
