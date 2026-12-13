@@ -18,6 +18,11 @@ extension X64MemoryAccess {
     var gsBaseAddress: UInt64? { nil }
 }
 
+typealias X64CodeWindowProvider = (
+    _ targetAddress: UInt64,
+    _ memory: inout (any X64MemoryAccess)?
+) throws -> (bytes: [UInt8], baseAddress: UInt64)
+
 /// Deterministic guest-only values for the small Windows bootstrap API subset.
 struct PEGuestBootstrapEnvironment: Sendable {
     let fileTime: UInt64
@@ -128,6 +133,7 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
     var registeredThreadLocalAtexitCallbacks: [UInt64] { state.registeredThreadLocalAtexitCallbacks }
     private var codeWindow: [UInt8]?
     private var codeBaseAddress: UInt64?
+    private var codeWindowProvider: X64CodeWindowProvider?
     private var nestedExecutionDepth = 0
     static let maximumInitializerEntries = 4_096
     static let maximumInitializerInstructions = 65_536
@@ -145,9 +151,14 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
         registered[stub.guestAddress] = stub
     }
 
-    mutating func configure(codeWindow: [UInt8], codeBaseAddress: UInt64) {
+    mutating func configure(
+        codeWindow: [UInt8],
+        codeBaseAddress: UInt64,
+        codeWindowProvider: X64CodeWindowProvider? = nil
+    ) {
         self.codeWindow = codeWindow
         self.codeBaseAddress = codeBaseAddress
+        self.codeWindowProvider = codeWindowProvider
     }
 
     mutating func invoke(
@@ -217,19 +228,39 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             let functionAddress = try guestMemory.readUInt64(at: cursor)
             cursor += 8
             if functionAddress == 0 { continue }
-            let (entryOffset, underflow) = functionAddress.subtractingReportingOverflow(codeBaseAddress)
-            guard !underflow, entryOffset < UInt64(codeWindow.count) else {
-                throw X64Sandbox.SandboxError.invalidBranchTarget
+            var callbackCode = codeWindow
+            var callbackBase = codeBaseAddress
+            var (entryOffset, underflow) = functionAddress.subtractingReportingOverflow(callbackBase)
+            if underflow || entryOffset >= UInt64(callbackCode.count) {
+                guard let codeWindowProvider else {
+                    throw X64Sandbox.SandboxError.invalidBranchTarget
+                }
+                var guestMemoryOptional: (any X64MemoryAccess)? = guestMemory
+                let fetched = try codeWindowProvider(functionAddress, &guestMemoryOptional)
+                guard let updatedMemory = guestMemoryOptional else {
+                    throw X64Sandbox.SandboxError.memoryNotMapped
+                }
+                guestMemory = updatedMemory
+                callbackCode = fetched.bytes
+                callbackBase = fetched.baseAddress
+                (entryOffset, underflow) = functionAddress.subtractingReportingOverflow(callbackBase)
+                guard !underflow, entryOffset < UInt64(callbackCode.count) else {
+                    throw X64Sandbox.SandboxError.invalidBranchTarget
+                }
+                self.codeWindow = callbackCode
+                self.codeBaseAddress = callbackBase
             }
             let (callbackStackPointer, stackUnderflow) = registers[4].subtractingReportingOverflow(8)
             guard !stackUnderflow else { throw X64Sandbox.SandboxError.stackOverflow }
 
             var nestedDispatcher = self
             nestedDispatcher.nestedExecutionDepth += 1
+            nestedDispatcher.codeWindow = callbackCode
+            nestedDispatcher.codeBaseAddress = callbackBase
             let result = try X64Sandbox.execute(
-                codeWindow,
+                callbackCode,
                 memory: guestMemory,
-                programBaseAddress: codeBaseAddress,
+                programBaseAddress: callbackBase,
                 entryOffset: Int(entryOffset),
                 initialStackPointer: callbackStackPointer,
                 importDispatcher: nestedDispatcher
