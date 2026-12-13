@@ -13,6 +13,14 @@ struct PEImportLibrary: Sendable, Identifiable {
     var id: String { module.lowercased() }
 }
 
+struct PERelocationSummary: Sendable {
+    let directoryPresent: Bool
+    let blockCount: Int
+    let entryCount: Int
+    let typeCounts: [String: Int]
+    let sampleTargetRVAs: [String]
+}
+
 enum PEImportCompatibilityStatus: String, Codable, Sendable {
     case implemented
     case partial
@@ -68,6 +76,7 @@ struct PEInspectionReport: Sendable {
     var unsupportedImportCount: Int { importAssessments.filter { $0.status == .unsupported }.count }
     var unreviewedImportCount: Int { importAssessments.filter { $0.status == .unreviewed }.count }
     let hasResourceDirectory: Bool
+    let relocationSummary: PERelocationSummary
 
     var matchesRecordedReferenceHash: Bool {
         sha256.caseInsensitiveCompare(PEInspector.recordedReferenceSHA256) == .orderedSame
@@ -139,7 +148,14 @@ struct PEInspectionReport: Sendable {
                     "status": assessment.status.rawValue,
                     "evidence": assessment.evidence
                 ] as [String: Any]
-            }
+            },
+            "baseRelocations": [
+                "directoryPresent": relocationSummary.directoryPresent,
+                "blockCount": relocationSummary.blockCount,
+                "entryCount": relocationSummary.entryCount,
+                "typeCounts": relocationSummary.typeCounts,
+                "sampleTargetRVAs": relocationSummary.sampleTargetRVAs
+            ] as [String: Any]
         ]
         guard let data = try? JSONSerialization.data(
             withJSONObject: payload,
@@ -300,6 +316,67 @@ enum PEInspector {
             }
         }
 
+        // Inventory base-relocation blocks without applying relocations or mapping the image.
+        var relocationSummary = PERelocationSummary(
+            directoryPresent: false, blockCount: 0, entryCount: 0,
+            typeCounts: [:], sampleTargetRVAs: []
+        )
+        if directoryCount > 5 && optionalSize >= 160 {
+            let relocationRVA = try readUInt32(data, at: optional + 112 + 5 * 8)
+            let relocationSize = try readUInt32(data, at: optional + 112 + 5 * 8 + 4)
+            if relocationRVA != 0 && relocationSize != 0 {
+                var consumed: UInt32 = 0
+                var blocks = 0
+                var entries = 0
+                var typeCounts: [String: Int] = [:]
+                var sampleTargets: [String] = []
+                let typeNames: [UInt16: String] = [
+                    0: "ABSOLUTE", 1: "HIGH", 2: "LOW", 3: "HIGHLOW",
+                    4: "HIGHADJ", 10: "DIR64"
+                ]
+                while consumed < relocationSize {
+                    guard relocationSize - consumed >= 8, blocks < 65_536 else {
+                        throw InspectionError.invalidRelocationTable
+                    }
+                    let (blockRVA, overflow) = relocationRVA.addingReportingOverflow(consumed)
+                    guard !overflow else { throw InspectionError.invalidRVA }
+                    let blockOffset = try fileOffset(for: blockRVA, length: 8)
+                    let pageRVA = try readUInt32(data, at: blockOffset)
+                    let blockSize = try readUInt32(data, at: blockOffset + 4)
+                    guard blockSize >= 8, blockSize % 2 == 0,
+                          blockSize <= relocationSize - consumed else {
+                        throw InspectionError.invalidRelocationTable
+                    }
+                    let blockFileOffset = try fileOffset(for: blockRVA, length: Int(blockSize))
+                    let blockEntries = Int((blockSize - 8) / 2)
+                    guard entries <= 1_000_000 - blockEntries else {
+                        throw InspectionError.invalidRelocationTable
+                    }
+                    for index in 0..<blockEntries {
+                        let item = try readUInt16(data, at: blockFileOffset + 8 + index * 2)
+                        let type = item >> 12
+                        let pageOffset = UInt32(item & 0x0FFF)
+                        let typeName = typeNames[type] ?? "TYPE_\(type)"
+                        typeCounts[typeName, default: 0] += 1
+                        if type != 0 {
+                            let (targetRVA, targetOverflow) = pageRVA.addingReportingOverflow(pageOffset)
+                            guard !targetOverflow else { throw InspectionError.invalidRVA }
+                            if sampleTargets.count < 32 {
+                                sampleTargets.append(String(format: "0x%08X", targetRVA))
+                            }
+                        }
+                    }
+                    entries += blockEntries
+                    blocks += 1
+                    consumed += blockSize
+                }
+                relocationSummary = PERelocationSummary(
+                    directoryPresent: true, blockCount: blocks, entryCount: entries,
+                    typeCounts: typeCounts, sampleTargetRVAs: sampleTargets
+                )
+            }
+        }
+
         var resourcePresent = false
         if directoryCount > 2 && optionalSize >= 136 {
             resourcePresent = try readUInt32(data, at: optional + 128) != 0
@@ -329,7 +406,8 @@ enum PEInspector {
             sectionNames: sectionNames,
             importLibraries: importLibraries,
             hasCLRHeader: clrPresent,
-            hasResourceDirectory: resourcePresent
+            hasResourceDirectory: resourcePresent,
+            relocationSummary: relocationSummary
         )
     }
 
@@ -378,6 +456,7 @@ enum PEInspector {
         case invalidSectionTable
         case invalidRVA
         case invalidImportName
+        case invalidRelocationTable
         case truncatedFile
 
         var errorDescription: String? {
@@ -389,6 +468,7 @@ enum PEInspector {
             case .invalidSectionTable: return "The PE section table is invalid or truncated."
             case .invalidRVA: return "The PE contains an invalid relative virtual address."
             case .invalidImportName: return "The PE import table contains an invalid module name."
+            case .invalidRelocationTable: return "The PE base-relocation directory is malformed or exceeds the safety limits."
             case .truncatedFile: return "The selected file is truncated or malformed."
             }
         }
