@@ -280,7 +280,7 @@ struct ContentView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Text("This probe interprets up to a 16 MiB executable window (4,096 PE pages), clipped to the executable section, with a 256-instruction budget per function. It initializes guest TLS/TEB/PEB/stack state, runs TLS callbacks with DLL_PROCESS_ATTACH, and supports 31 exact-match Windows/CRT/synchronization guest import stubs and two dynamically resolved condition-variable adapters, plus on-demand code windows for in-image guest CALLs. Unknown imports, unsupported instructions, and out-of-image control flow fail closed. No native code is launched, and this is not a full Windows/Xbox process environment.")
+            Text("This probe interprets up to a 16 MiB executable window (4,096 PE pages), clipped to the executable section, with a 65,536-instruction limit per interpreter invocation, plus bounded nested-call depth and aggregate instruction limits. It initializes guest TLS/TEB/PEB/stack state, runs TLS callbacks with DLL_PROCESS_ATTACH, and supports 31 exact-match Windows/CRT/synchronization guest import stubs and two dynamically resolved condition-variable adapters, plus on-demand code windows for in-image guest CALLs. Unknown imports, unsupported instructions, and out-of-image control flow fail closed. No native code is launched, and this is not a full Windows/Xbox process environment.")
                 .font(.caption2)
                 .foregroundStyle(.white.opacity(0.55))
                 .fixedSize(horizontal: false, vertical: true)
