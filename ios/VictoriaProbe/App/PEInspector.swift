@@ -569,7 +569,7 @@ struct PEGuestRelocationReport: Sendable {
 /// Applies validated PE32+ DIR64 relocations to the guest-only patch overlay.
 /// The source executable remains unchanged; unsupported relocation types fail closed.
 enum PEGuestRelocationLoader {
-    static let maximumDirectoryBytes = 1_048_576
+    static let maximumDirectoryBytes = 2_097_152
     static let maximumBlocks = 65_536
     static let maximumEntries = 1_000_000
 
@@ -806,19 +806,52 @@ enum PEImageWriteMode: Sendable {
     case loader
 }
 
-/// Bounded in-memory patch overlay over the read-only file-backed view.
-/// Writes never touch the source file; loader writes are distinct from runtime permissions.
+/// One sparse 4 KiB patch page. A bit mask distinguishes untouched bytes from
+/// legitimate zero-valued patches, avoiding one dictionary entry per relocated byte.
+struct PEImagePatchPage: Sendable {
+    static let pageSize = 4_096
+    private(set) var bytes = Array(repeating: UInt8.zero, count: pageSize)
+    private var writtenMask = Array(repeating: UInt64.zero, count: pageSize / 64)
+    private(set) var patchedCount = 0
+
+    func value(at offset: Int) -> UInt8? {
+        guard offset >= 0 && offset < Self.pageSize else { return nil }
+        let word = offset >> 6
+        let bit = UInt64(1) << UInt64(offset & 63)
+        return (writtenMask[word] & bit) == 0 ? nil : bytes[offset]
+    }
+
+    mutating func set(_ value: UInt8, at offset: Int) {
+        guard offset >= 0 && offset < Self.pageSize else { return }
+        let word = offset >> 6
+        let bit = UInt64(1) << UInt64(offset & 63)
+        if (writtenMask[word] & bit) == 0 {
+            writtenMask[word] |= bit
+            patchedCount += 1
+        }
+        bytes[offset] = value
+    }
+}
+
+/// Bounded page-oriented in-memory patch overlay over the read-only file-backed view.
+/// Loader and runtime writes never touch the source file.
 struct PEImagePatchOverlay: Sendable {
     let base: PEImageReadOnlyView
     let maximumPatchBytes: Int
-    private(set) var patches: [UInt32: UInt8] = [:]
+    private(set) var pages: [UInt32: PEImagePatchPage] = [:]
 
-    init(base: PEImageReadOnlyView, maximumPatchBytes: Int = 1_048_576) {
+    init(base: PEImageReadOnlyView, maximumPatchBytes: Int = 8_388_608) {
         self.base = base
         self.maximumPatchBytes = max(0, maximumPatchBytes)
     }
 
-    var patchByteCount: Int { patches.count }
+    var patchByteCount: Int { pages.values.reduce(0) { $0 + $1.patchedCount } }
+    var cachedPatchPageCount: Int { pages.count }
+
+    func patchedByte(at rva: UInt32) -> UInt8? {
+        let pageRVA = rva & ~UInt32(PEImagePatchPage.pageSize - 1)
+        return pages[pageRVA]?.value(at: Int(rva - pageRVA))
+    }
 
     mutating func write(rva: UInt32, bytes: Data, mode: PEImageWriteMode) throws {
         if bytes.isEmpty { return }
@@ -848,17 +881,21 @@ struct PEImagePatchOverlay: Sendable {
             }
         }
 
-        let newByteCount = (0..<bytes.count).reduce(into: 0) { count, index in
+        var newByteCount = 0
+        for index in 0..<bytes.count {
             let address = UInt32(start + UInt64(index))
-            if patches[address] == nil { count += 1 }
+            if patchedByte(at: address) == nil { newByteCount += 1 }
         }
-        guard newByteCount <= maximumPatchBytes - patches.count else {
+        guard newByteCount <= maximumPatchBytes - patchByteCount else {
             throw PEImageOverlayError.patchLimitExceeded
         }
 
         for index in 0..<bytes.count {
             let address = UInt32(start + UInt64(index))
-            patches[address] = bytes[index]
+            let pageRVA = address & ~UInt32(PEImagePatchPage.pageSize - 1)
+            var page = pages[pageRVA] ?? PEImagePatchPage()
+            page.set(bytes[index], at: Int(address - pageRVA))
+            pages[pageRVA] = page
         }
     }
 
@@ -867,7 +904,7 @@ struct PEImagePatchOverlay: Sendable {
         for index in 0..<result.count {
             let address = UInt64(rva) + UInt64(index)
             guard address <= UInt64(UInt32.max),
-                  let replacement = patches[UInt32(address)] else { continue }
+                  let replacement = patchedByte(at: UInt32(address)) else { continue }
             result[index] = replacement
         }
         return result
@@ -920,7 +957,7 @@ struct PEGuestAddressSpace: Sendable, X64MemoryAccess {
     var overlay: PEImagePatchOverlay
     var pageCache: PEImagePageCache
 
-    init(url: URL, report: PEInspectionReport, guestImageBase: UInt64? = nil, maximumCachedPages: Int = 64, maximumPatchBytes: Int = 1_048_576) {
+    init(url: URL, report: PEInspectionReport, guestImageBase: UInt64? = nil, maximumCachedPages: Int = 64, maximumPatchBytes: Int = 8_388_608) {
         let view = PEImageReadOnlyView(url: url, report: report)
         imageBase = guestImageBase ?? report.imageBase
         base = view
@@ -951,7 +988,7 @@ struct PEGuestAddressSpace: Sendable, X64MemoryAccess {
         for index in 0..<result.count {
             let (currentRVA, overflow) = rva.addingReportingOverflow(UInt32(index))
             guard !overflow else { throw PEImageReadError.unmappedRange }
-            if let replacement = overlay.patches[currentRVA] {
+            if let replacement = overlay.patchedByte(at: currentRVA) {
                 result[index] = replacement
             }
         }
