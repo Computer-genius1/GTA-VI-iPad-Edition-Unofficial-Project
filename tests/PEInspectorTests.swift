@@ -240,6 +240,10 @@ enum PEInspectorTests {
                 "PE section permission decoding failed")
         require(report.importLibraries.count == 1 && report.importedSymbolCount == 2,
                 "PE import descriptor/symbol parsing failed")
+        require(report.dataDirectories.count == 2 &&
+                report.dataDirectories.contains(where: { $0.name == "Import" && $0.address == 0x1040 }) &&
+                report.dataDirectories.contains(where: { $0.name == "Base Relocation" && $0.address == 0x1000 }),
+                "PE data-directory inventory failed")
         require(report.importLibraries.first?.module == "test.dll" &&
                 report.importLibraries.first?.symbols == ["TestFunction", "Ordinal 7"],
                 "Named and ordinal import decoding failed")
@@ -257,10 +261,13 @@ enum PEInspectorTests {
         require(!unknown.evidence.isEmpty, "Unreviewed imports must include an evidence note")
 
         let json = try JSONSerialization.jsonObject(with: Data(report.manifestJSON.utf8)) as? [String: Any]
-        require(json?["schemaVersion"] as? Int == 3, "PE manifest schema version was incorrect")
+        require(json?["schemaVersion"] as? Int == 4, "PE manifest schema version was incorrect")
         let layoutJSON = json?["imageLayout"] as? [String: Any]
         require(layoutJSON?["imageBase"] as? String == "0x0000000140000000",
                 "PE image layout was missing from JSON export")
+        let directoriesJSON = json?["dataDirectories"] as? [[String: Any]]
+        require(directoriesJSON?.count == 2,
+                "PE data-directory inventory was missing from JSON export")
         let importsJSON = json?["imports"] as? [[String: Any]]
         require(importsJSON?.first?["module"] as? String == "test.dll",
                 "Import module inventory was missing from JSON export")
