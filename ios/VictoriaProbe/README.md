@@ -48,3 +48,6 @@ The inspector's JSON manifest is schema version 3 and includes a metadata-only s
 
 
 A transactional synthetic PE32+ relocation helper now applies only DIR64 fixups to test images up to 16 MiB. It validates all blocks, targets, supported types, and arithmetic before changing any bytes. This is not wired to the selected executable and does not apply relocations to the supplied file.
+
+
+A bounded PE patch overlay now stores byte changes separately from the source file. Runtime writes must respect section write permissions; a separate loader-only mode can patch non-header sections such as read-only relocation targets. The overlay has a configurable byte cap, and tests verify denied writes are transactional and the original file remains unchanged. It is currently a synthetic/test foundation, not a live process image or executable loader.
