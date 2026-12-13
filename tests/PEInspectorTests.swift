@@ -731,8 +731,8 @@ enum PEInspectorTests {
         require(incompletePlan.slotCount == 2 && incompletePlan.mappedSlotCount == 1 &&
                 incompletePlan.missingSlotCount == 1,
                 "Import binding plan did not detect a missing IAT slot")
-        require(report.implementedImportCount == 0 && report.unreviewedImportCount == 2,
-                "Imported symbols must remain unreviewed without tested adapters")
+        require(report.implementedImportCount == 1 && report.unreviewedImportCount == 1,
+                "Only the exact tested bootstrap import should be marked implemented")
         require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
         require(report.relocationSummary.blockCount == 1, "Relocation block count was incorrect")
         require(report.relocationSummary.entryCount == 2, "Relocation entry count was incorrect")
