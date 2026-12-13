@@ -291,8 +291,8 @@ enum X64SandboxTests {
         require(guestStackCall[.rax] == 42 && guestStackCall[.rsp] == guestStackTop,
                 "Guest-memory CALL/RET did not preserve the guest stack pointer")
         let guestReturnAddress = try! guestStackCall.memory?.readUInt64(at: guestStackTop - 8)
-        require(guestReturnAddress == 5,
-                "Guest-memory CALL did not store its return offset on the guest stack")
+        require(guestReturnAddress == 0x40005,
+                "Guest-memory CALL did not store its absolute virtual return address on the guest stack")
 
         let guestStackPushPop = try! X64Sandbox.execute([
             0x48,0xB8,0x2A,0,0,0,0,0,0,0,0x50,0x48,0x31,0xC0,0x58,0xC3
