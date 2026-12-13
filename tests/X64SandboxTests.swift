@@ -12,7 +12,7 @@ enum X64SandboxTests {
             0xCC, 0xB8, 0x2A, 0, 0, 0, 0xC3
         ], entryOffset: 1)
         require(offsetEntry[.rax] == 42, "Interpreter did not start at the requested code-window offset")
-        expectFailure("entry offset outside code window", bytes: [0xC3], programBaseAddress: 0x40000) { error in
+        expectFailure("entry offset outside code window", bytes: [0xC3], programBaseAddress: 0x40000, entryOffset: 1) { error in
             if case X64Sandbox.SandboxError.invalidEntryOffset = error { return true }
             return false
         }
@@ -907,10 +907,11 @@ enum X64SandboxTests {
         bytes: [UInt8],
         memory: X64VirtualMemory? = nil,
         programBaseAddress: UInt64 = 0x4_0000,
+        entryOffset: Int = 0,
         matching predicate: (X64Sandbox.SandboxError) -> Bool
     ) {
         do {
-            _ = try X64Sandbox.execute(bytes, memory: memory, programBaseAddress: programBaseAddress)
+            _ = try X64Sandbox.execute(bytes, memory: memory, programBaseAddress: programBaseAddress, entryOffset: entryOffset)
             fatalError("FAIL: \(name) unexpectedly succeeded")
         } catch let error as X64Sandbox.SandboxError {
             require(predicate(error), "FAIL: \(name) returned unexpected error: \(error)")
