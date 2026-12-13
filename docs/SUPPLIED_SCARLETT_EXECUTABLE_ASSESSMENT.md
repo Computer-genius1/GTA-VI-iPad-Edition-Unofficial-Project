@@ -74,7 +74,7 @@ The optional header also advertises these non-empty directories:
 | Base relocation | `0x0AF41000` | `0x12A350` | Detailed below. |
 | Debug | `0x0678F5AC` | `0x1C` | Debug directory metadata is present. |
 | TLS | `0x06771DD0` | `0x28` | TLS template size 0x1480, zero-fill size 0, and 2 callback pointers. The index address lies in the virtual-only tail of writable `.data`. |
-| Load configuration | `0x06158D20` | `0x138` | Load-config metadata is present and requires format-aware review. |
+| Load configuration | `0x06158D20` | `0x138` | Declared structure size is `0x138`; the SecurityCookie pointer is VA `0x00000001467E2038` (RVA `0x067E2038`). Load-config/CFG fields still need full parsing. |
 | Import address table | `0x06793490` | `0x1478` | IAT directory is present. |
 
 The TLS directory points to two callback functions inside executable code; the inspector now validates the callback array terminator and that each callback lands in an executable section, but does not execute callbacks. The TLS index location is in writable virtual memory that is zero-filled at load time, not backed by raw file bytes. The resource directory (index 2), security/certificate directory (index 4), and CLR directory (index 14) are not advertised as non-empty in the inspected optional header. Directory presence alone does not establish that the data is semantically valid or fully supported.
