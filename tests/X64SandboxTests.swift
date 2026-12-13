@@ -24,6 +24,49 @@ enum X64SandboxTests {
         ])
         require(callReturn[.rax] == 3, "CALL/RET did not return to the caller")
 
+        // FF /2 indirect CALL r/m64 through a register, returning to the caller.
+        let indirectCall = try! X64Sandbox.execute([
+            0x48,0xB8,0x10,0x00,0x04,0,0,0,0,0, // RAX = code base + 16
+            0xFF,0xD0,                         // CALL RAX
+            0xC3,0x90,0x90,0x90,
+            0xB8,0x2A,0,0,0,0xC3
+        ], programBaseAddress: 0x40000)
+        require(indirectCall[.rax] == 42, "Register-indirect CALL/RET failed")
+
+        // FF /4 indirect JMP r/m64 through a register.
+        let indirectJump = try! X64Sandbox.execute([
+            0x48,0xB8,0x0C,0x00,0x04,0,0,0,0,0,
+            0xFF,0xE0,
+            0xB8,0x2A,0,0,0,0xC3
+        ], programBaseAddress: 0x40000)
+        require(indirectJump[.rax] == 42, "Register-indirect JMP failed")
+
+        // FF /2 RIP-relative memory CALL through a synthetic import-table slot.
+        var indirectCallMemory = try! X64VirtualMemory(baseAddress: 0x50000, size: 8)
+        try! indirectCallMemory.writeUInt64(0x4000C, at: 0x50000)
+        let indirectMemoryCall = try! X64Sandbox.execute([
+            0xFF,0x15,0xFA,0xFF,0x00,0x00, // CALL qword ptr [RIP + 0xFFFA]
+            0xC3,0x90,0x90,0x90,0x90,0x90,
+            0xB8,0x2A,0,0,0,0xC3
+        ], memory: indirectCallMemory, programBaseAddress: 0x40000)
+        require(indirectMemoryCall[.rax] == 42,
+                "RIP-relative memory-indirect CALL failed")
+
+        // FF /6 PUSH r/m64 supports register operands.
+        let indirectPush = try! X64Sandbox.execute([
+            0x48,0xB8,0x34,0x12,0,0,0,0,0,0,
+            0xFF,0xF0,0x59,0xC3
+        ])
+        require(indirectPush[.rcx] == 0x1234, "Group-5 PUSH r/m64 failed")
+
+        expectFailure("indirect CALL target outside synthetic code", bytes: [
+            0x48,0xB8,0x00,0x00,0x05,0,0,0,0,0,
+            0xFF,0xD0,0xC3
+        ]) { error in
+            if case X64Sandbox.SandboxError.invalidBranchTarget = error { return true }
+            return false
+        }
+
         // Nested calls must unwind in last-in, first-out order.
         let nestedCalls = try! X64Sandbox.execute([
             0xE8,0x01,0x00,0x00,0x00,0xC3,
