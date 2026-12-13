@@ -920,6 +920,7 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
             maximumCachedPages: maximumCachedPages
         )
         stack = try X64VirtualMemory(baseAddress: 0, size: stackSize, access: .readWrite)
+        try stack.writeUInt64(0x0000_7FFF_FF00_FF00, at: stack.baseAddress + UInt64(stack.size) - 0x28)
         let commandLineBytes = Array(commandLine.utf8)
         let executableNameBytes = Array(executableName.utf8)
         guard commandLineBytes.count < Self.environmentBufferSize - 0x200,
