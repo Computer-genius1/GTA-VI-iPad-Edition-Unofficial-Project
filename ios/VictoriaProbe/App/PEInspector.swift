@@ -1198,7 +1198,7 @@ enum PEEntryPointExecutionProbe {
         let (preferredCodeBase, overflow) = report.imageBase.addingReportingOverflow(UInt64(windowRVA))
         guard !overflow else { throw PEImageReadError.unmappedRange }
 
-        let guestMemory: any X64MemoryAccess
+        var guestMemory: any X64MemoryAccess
         let initialStackPointer: UInt64?
         let page: Data
         let codeBaseAddress: UInt64
@@ -1261,6 +1261,64 @@ enum PEEntryPointExecutionProbe {
         }
         let codeBytes = Array(page)
         if var dispatcher = guestDispatcherToConfigure {
+            dispatcher.configure(
+                codeWindow: codeBytes,
+                codeBaseAddress: codeBaseAddress,
+                codeWindowProvider: codeWindowProvider
+            )
+            if var processMemory = guestMemory as? X64ProcessMemory {
+                var totalTLSCallbackInstructions = 0
+                for callbackAddress in processMemory.tlsCallbackAddresses {
+                    var callbackCode = codeBytes
+                    var callbackBase = codeBaseAddress
+                    var (callbackOffset, underflow) = callbackAddress.subtractingReportingOverflow(callbackBase)
+                    if underflow || callbackOffset >= UInt64(callbackCode.count) {
+                        guard let codeWindowProvider else { throw X64Sandbox.SandboxError.invalidBranchTarget }
+                        var memoryForFetch: (any X64MemoryAccess)? = processMemory
+                        let fetched = try codeWindowProvider(callbackAddress, &memoryForFetch)
+                        guard let updatedProcessMemory = memoryForFetch as? X64ProcessMemory else {
+                            throw X64Sandbox.SandboxError.memoryNotMapped
+                        }
+                        processMemory = updatedProcessMemory
+                        callbackCode = fetched.bytes
+                        callbackBase = fetched.baseAddress
+                        (callbackOffset, underflow) = callbackAddress.subtractingReportingOverflow(callbackBase)
+                        guard !underflow, callbackOffset < UInt64(callbackCode.count) else {
+                            throw X64Sandbox.SandboxError.invalidBranchTarget
+                        }
+                    }
+
+                    dispatcher.configure(
+                        codeWindow: callbackCode,
+                        codeBaseAddress: callbackBase,
+                        codeWindowProvider: codeWindowProvider
+                    )
+                    var callbackRegisters = Array(repeating: UInt64.zero, count: 16)
+                    callbackRegisters[X64Sandbox.Register.rcx.rawValue] = processMemory.image.imageBase
+                    callbackRegisters[X64Sandbox.Register.rdx.rawValue] = 1 // DLL_PROCESS_ATTACH
+                    callbackRegisters[X64Sandbox.Register.r8.rawValue] = 0
+                    callbackRegisters[X64Sandbox.Register.r9.rawValue] = 0
+                    let callbackResult = try X64Sandbox.execute(
+                        callbackCode,
+                        memory: processMemory,
+                        programBaseAddress: callbackBase,
+                        entryOffset: Int(callbackOffset),
+                        initialStackPointer: processMemory.initialStackPointer,
+                        importDispatcher: dispatcher,
+                        initialRegisters: callbackRegisters
+                    )
+                    guard callbackResult.stoppedByReturn,
+                          let updatedProcessMemory = callbackResult.memory as? X64ProcessMemory else {
+                        throw X64Sandbox.SandboxError.missingReturn
+                    }
+                    processMemory = updatedProcessMemory
+                    totalTLSCallbackInstructions += callbackResult.instructionsExecuted
+                    guard totalTLSCallbackInstructions <= 16_384 else {
+                        throw X64Sandbox.SandboxError.instructionLimit
+                    }
+                }
+                guestMemory = processMemory
+            }
             dispatcher.configure(
                 codeWindow: codeBytes,
                 codeBaseAddress: codeBaseAddress,
