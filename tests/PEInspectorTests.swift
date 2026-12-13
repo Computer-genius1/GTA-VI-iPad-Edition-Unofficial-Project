@@ -2,7 +2,7 @@ import Foundation
 
 enum PEInspectorTests {
     static func runAll() throws {
-        var bytes = Array(repeating: UInt8.zero, count: 0x400)
+        var bytes = Array(repeating: UInt8.zero, count: 0x600)
         func put16(_ value: UInt16, at offset: Int) {
             bytes[offset] = UInt8(truncatingIfNeeded: value)
             bytes[offset + 1] = UInt8(truncatingIfNeeded: value >> 8)
@@ -49,7 +49,7 @@ enum PEInspectorTests {
         }
         put32(0x280, at: section + 8)
         put32(0x1000, at: section + 12)
-        put32(0x200, at: section + 16)
+        put32(0x400, at: section + 16)
         put32(0x200, at: section + 20)
         put32(0xE0000020, at: section + 36)
 
@@ -59,9 +59,15 @@ enum PEInspectorTests {
         put16(0xA0F0, at: 0x208)
         put16(0x0000, at: 0x20A)
 
-        // Synthetic entry-point code lives at RVA 0x1010 (raw file offset 0x210).
-        bytes.replaceSubrange(0x210..<0x218, with: [0x48, 0x8B, 0x05, 0xD9, 0, 0, 0, 0xC3])
-        put64(0x1122334455667788, at: 0x2F0) // RIP-relative guest data target at RVA 0x10F0.
+        // Synthetic entry-point code calls GetSystemTimeAsFileTime through its patched IAT,
+        // then reads the written FILETIME back from guest image memory.
+        bytes.replaceSubrange(0x210..<0x225, with: [
+            0x48, 0x8D, 0x0D, 0xD9, 0, 0, 0,       // LEA RCX, [RIP + 0xD9] -> RVA 0x10F0
+            0xFF, 0x15, 0xA3, 0, 0, 0,             // CALL QWORD PTR [RIP + 0xA3] -> IAT RVA 0x10C0
+            0x48, 0x8B, 0x05, 0xCC, 0, 0, 0,       // MOV RAX, [RIP + 0xCC] -> RVA 0x10F0
+            0xC3
+        ])
+        put64(0x1122334455667788, at: 0x2F0) // IAT adapter overwrites this guest output slot.
 
         // Import directory with one named function and one ordinal import.
         put32(0x1040, at: optional + 120)
@@ -69,14 +75,18 @@ enum PEInspectorTests {
         put32(0x10A0, at: 0x240) // OriginalFirstThunk
         put32(0, at: 0x244) // TimeDateStamp
         put32(0, at: 0x248) // ForwarderChain
-        put32(0x1080, at: 0x24C) // Name RVA
+        put32(0x1200, at: 0x24C) // Name RVA
         put32(0x10C0, at: 0x250) // FirstThunk
-        (Array("test.dll".utf8) + [0]).enumerated().forEach { bytes[0x280 + $0.offset] = $0.element }
-        put64(0x10E0, at: 0x2A0)
-        put64(0x8000_0000_0000_0007, at: 0x2A8)
+        (Array("api-ms-win-core-sysinfo-l1-1-0.dll".utf8) + [0]).enumerated().forEach {
+            bytes[0x400 + $0.offset] = $0.element
+        }
+        put64(0x1230, at: 0x2A0) // Import-by-name record RVA.
+        put64(0x8000_0000_0000_0007, at: 0x2A8) // Retain one unresolved ordinal import.
         put64(0, at: 0x2B0)
-        put16(0, at: 0x2E0) // Hint
-        (Array("TestFunction".utf8) + [0]).enumerated().forEach { bytes[0x2E2 + $0.offset] = $0.element }
+        put16(0, at: 0x430) // Hint
+        (Array("GetSystemTimeAsFileTime".utf8) + [0]).enumerated().forEach {
+            bytes[0x432 + $0.offset] = $0.element
+        }
 
         // Three AMD64 runtime-function entries exercise plain, handler, and chained unwind records.
         put32(0x11A0, at: optional + 112 + 3 * 8)
