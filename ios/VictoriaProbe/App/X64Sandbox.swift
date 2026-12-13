@@ -844,7 +844,6 @@ struct X64Sandbox {
             if isByteLogic {
                 let source = byteRegisterValue(index: reg, hasREX: rex != 0, registers: registers)
                 let destination: UInt8
-                var memoryAddress: UInt64?
                 if mode == 0b11 {
                     destination = byteRegisterValue(index: rm, hasREX: rex != 0, registers: registers)
                 } else {
@@ -853,7 +852,6 @@ struct X64Sandbox {
                                                        rmLow: rmLow, rex: rex, registers: registers,
                                                        programBaseAddress: programBaseAddress)
                     destination = try mapped.readUInt8(at: address)
-                    memoryAddress = address
                 }
                 let value = opcode == 0x32 ? (source ^ destination) : (destination & source)
                 flags.carry = false
@@ -861,13 +859,7 @@ struct X64Sandbox {
                 flags.zero = value == 0
                 flags.sign = (value & 0x80) != 0
                 if opcode == 0x32 {
-                    if mode == 0b11 {
-                        setByteRegisterValue(value, index: reg, hasREX: rex != 0, registers: &registers)
-                    } else if let address = memoryAddress {
-                        guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
-                        try mapped.writeUInt8(value, at: address)
-                        memoryState = mapped
-                    }
+                    setByteRegisterValue(value, index: reg, hasREX: rex != 0, registers: &registers)
                 }
                 executed += 1
                 continue
