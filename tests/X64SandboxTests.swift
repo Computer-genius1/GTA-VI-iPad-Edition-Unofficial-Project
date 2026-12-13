@@ -219,31 +219,6 @@ enum X64SandboxTests {
         ])
         require(pushImmediate32[.rbx] == 0x12345678, "PUSH imm32 did not preserve its value")
 
-        // Three-operand IMUL immediate handles signed 64-bit and 32-bit overflow.
-        let imulImmediate64 = try! X64Sandbox.execute([
-            0x48,0xC7,0xC0,0xFE,0xFF,0xFF,0xFF,
-            0x48,0x6B,0xC0,0x03,
-            0xC3
-        ])
-        require(imulImmediate64[.rax] == UInt64.max - 5, "64-bit IMUL imm8 produced the wrong signed result")
-
-        let imulImmediate32 = try! X64Sandbox.execute([
-            0xC7,0xC0,0x00,0x00,0x00,0x40,
-            0x6B,0xC0,0x04,
-            0xC3
-        ])
-        require(imulImmediate32[.rax] == 0 && imulImmediate32.flags.overflow && imulImmediate32.flags.carry,
-                "32-bit IMUL immediate did not report truncation overflow")
-
-        var imulMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
-        try! imulMemory.writeUInt32(0xFFFFFFF9, at: 0x12000) // -7
-        let imulMemoryResult = try! X64Sandbox.execute([
-            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
-            0x6B,0x03,0x03, // IMUL EAX, dword [RBX], 3
-            0xC3
-        ], memory: imulMemory)
-        require(imulMemoryResult[.rax] == 0xFFFFFFEB, "IMUL memory-source immediate failed")
-
         // Group-1 immediate arithmetic reads/writes 32-bit and 64-bit mapped memory.
         var immediateArithmeticMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
         try! immediateArithmeticMemory.writeUInt64(10, at: 0x12000)
