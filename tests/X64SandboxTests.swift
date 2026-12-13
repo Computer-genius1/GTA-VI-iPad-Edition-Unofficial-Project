@@ -275,6 +275,47 @@ enum X64SandboxTests {
         require(registeredOnExit == 0x60000 && advancedOnExitLast == 0x52008 &&
                 adapterDispatcher.state.onExitCallbacks == [0x60000],
                 "Guest _register_onexit_function adapter did not append its callback")
+
+        // Malformed guest table pointers and host-supplied capacities must fail closed.
+        do {
+            _ = try invokeGuestStub(
+                .initializeOnExitTable, rcx: UInt64.max - 7,
+                dispatcher: &adapterDispatcher, memory: &adapterMemory
+            )
+            fatalError("FAIL: on-exit table field-address overflow unexpectedly succeeded")
+        } catch X64Sandbox.SandboxError.effectiveAddressOverflow {
+            print("PASS: on-exit table field-address overflow")
+        } catch {
+            fatalError("FAIL: on-exit table field-address overflow returned unexpected error: \\(error)")
+        }
+        do {
+            _ = try invokeGuestStub(
+                .registerOnExitFunction, rcx: UInt64.max - 7, rdx: 0x60008,
+                dispatcher: &adapterDispatcher, memory: &adapterMemory
+            )
+            fatalError("FAIL: on-exit registration field-address overflow unexpectedly succeeded")
+        } catch X64Sandbox.SandboxError.effectiveAddressOverflow {
+            print("PASS: on-exit registration field-address overflow")
+        } catch {
+            fatalError("FAIL: on-exit registration field-address overflow returned unexpected error: \\(error)")
+        }
+        var invalidCapacityMemory: (any X64MemoryAccess)? = try! X64VirtualMemory(baseAddress: 0x50000, size: 0x4000)
+        let invalidCapacityEnvironment = PEGuestBootstrapEnvironment(
+            fileTime: 1, threadID: 2, processID: 3, performanceCounter: 4,
+            onExitArrayAddress: 0x52000, onExitArrayCapacity: -1
+        )
+        var invalidCapacityDispatcher = X64GuestImportDispatcher(environment: invalidCapacityEnvironment)
+        do {
+            _ = try invokeGuestStub(
+                .initializeOnExitTable, rcx: 0x53000,
+                dispatcher: &invalidCapacityDispatcher, memory: &invalidCapacityMemory
+            )
+            fatalError("FAIL: negative on-exit capacity unexpectedly succeeded")
+        } catch X64Sandbox.SandboxError.invalidInitializerRange {
+            print("PASS: negative on-exit capacity")
+        } catch {
+            fatalError("FAIL: negative on-exit capacity returned unexpected error: \\(error)")
+        }
         _ = try! invokeGuestStub(
             .crtAtexit, rcx: 0x61000, dispatcher: &adapterDispatcher, memory: &adapterMemory
         )
