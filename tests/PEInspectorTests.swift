@@ -119,7 +119,8 @@ enum PEInspectorTests {
 
         var runtimeOverlay = PEImagePatchOverlay(base: sparseView)
         try runtimeOverlay.write(rva: 0x1010, bytes: Data([0xAA, 0xBB, 0xCC, 0xDD]), mode: .runtime)
-        require(try runtimeOverlay.read(rva: 0x1010, count: 4) == Data([0xAA, 0xBB, 0xCC, 0xDD]),
+        let runtimeOverlayRead = try runtimeOverlay.read(rva: 0x1010, count: 4)
+        require(runtimeOverlayRead == Data([0xAA, 0xBB, 0xCC, 0xDD]),
                 "Runtime patch overlay did not return patched bytes")
         require(runtimeOverlay.patchByteCount == 4 && Data(contentsOf: url) == Data(bytes),
                 "Patch overlay changed the source file or miscounted patch bytes")
@@ -140,7 +141,8 @@ enum PEInspectorTests {
         require(readOnlyOverlay.patchByteCount == 0,
                 "Denied runtime write changed the patch overlay")
         try readOnlyOverlay.write(rva: 0x1010, bytes: Data([0x44]), mode: .loader)
-        require(try readOnlyOverlay.read(rva: 0x1010, count: 1) == Data([0x44]),
+        let loaderOverlayRead = try readOnlyOverlay.read(rva: 0x1010, count: 1)
+        require(loaderOverlayRead == Data([0x44]),
                 "Loader-only patch did not overlay a read-only section")
         require((try? readOnlyOverlay.write(rva: 0, bytes: Data([1]), mode: .loader)) == nil,
                 "Loader overlay allowed writes to PE headers")
