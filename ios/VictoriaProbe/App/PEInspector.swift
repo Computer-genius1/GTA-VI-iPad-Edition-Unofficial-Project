@@ -306,7 +306,6 @@ enum PEInspector {
         // Validate the layout before any RVA-to-file translation. This is inventory
         // validation only: no image allocation, section copying, or relocation occurs.
         guard sectionAlignment > 0, fileAlignment > 0,
-              sectionAlignment.isMultiple(of: 1), fileAlignment.isMultiple(of: 1),
               (sectionAlignment & (sectionAlignment - 1)) == 0,
               (fileAlignment & (fileAlignment - 1)) == 0,
               sectionAlignment >= fileAlignment,
@@ -620,8 +619,6 @@ enum PEInspector {
             case .invalidRVA: return "The PE contains an invalid relative virtual address."
             case .invalidImportName: return "The PE import table contains an invalid module name."
             case .invalidRelocationTable: return "The PE base-relocation directory is malformed or exceeds the safety limits."
-            case .invalidImportTable: return "The PE import table exceeds the symbol safety limit."
-            case .fileTooLarge: return "The selected executable exceeds the 512 MiB inspection safety limit."
             case .invalidImportTable: return "The PE import table exceeds the symbol safety limit."
             case .fileTooLarge: return "The selected executable exceeds the 512 MiB inspection safety limit."
             case .truncatedFile: return "The selected file is truncated or malformed."
