@@ -354,6 +354,7 @@ struct ContentView: View {
                         Text(library.module.uppercased())
                             .font(.system(size: 9, weight: .bold, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.62))
+                        diagnosticRow("IAT slots", value: "\(library.iatSlotRVAs.count)")
                         if library.symbols.isEmpty {
                             Text("No named lookup entries available")
                                 .font(.system(.caption2, design: .monospaced))
@@ -364,6 +365,9 @@ struct ContentView: View {
                                 .font(.system(.caption2, design: .monospaced))
                                 .foregroundStyle(.white.opacity(0.82))
                                 .textSelection(.enabled)
+                            Text("IAT slot RVAs align with the symbol order in the JSON export.")
+                                .font(.caption2)
+                                .foregroundStyle(.white.opacity(0.5))
                         }
                     }
                     .padding(.top, 4)
