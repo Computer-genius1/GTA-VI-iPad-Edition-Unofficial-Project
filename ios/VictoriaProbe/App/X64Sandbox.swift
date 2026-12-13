@@ -28,21 +28,6 @@ struct PEGuestBootstrapEnvironment: Sendable {
     )
 }
 
-/// Deterministic guest-only values for the small Windows bootstrap API subset.
-struct PEGuestBootstrapEnvironment: Sendable {
-    let fileTime: UInt64
-    let threadID: UInt32
-    let processID: UInt32
-    let performanceCounter: UInt64
-
-    static let testEnvironment = PEGuestBootstrapEnvironment(
-        fileTime: 0x01DB_A5E0_0000_0000,
-        threadID: 0x1001,
-        processID: 0x2001,
-        performanceCounter: 0x0000_0000_00F4_2400
-    )
-}
-
 protocol X64ImportDispatch {
     mutating func invoke(
         target: UInt64,
