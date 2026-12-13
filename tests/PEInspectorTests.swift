@@ -153,6 +153,7 @@ enum PEInspectorTests {
         readOnlySection[section + 37] = 0
         readOnlySection[section + 38] = 0
         readOnlySection[section + 39] = 0x60 // R-X, no runtime write permission.
+        for index in 0..<8 { readOnlySection[optional + 112 + 9 * 8 + index] = 0 }
         try Data(readOnlySection).write(to: url)
         let readOnlyReport = try PEInspector.inspect(url: url)
         let readOnlyView = PEImageReadOnlyView(url: url, report: readOnlyReport)
@@ -176,6 +177,7 @@ enum PEInspectorTests {
         unreadableSection[section + 37] = 0
         unreadableSection[section + 38] = 0
         unreadableSection[section + 39] = 0x20
+        for index in 0..<8 { unreadableSection[optional + 112 + 9 * 8 + index] = 0 }
         try Data(unreadableSection).write(to: url)
         let unreadableReport = try PEInspector.inspect(url: url)
         let unreadableView = PEImageReadOnlyView(url: url, report: unreadableReport)
