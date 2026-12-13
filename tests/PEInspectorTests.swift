@@ -252,14 +252,13 @@ enum PEInspectorTests {
 
         var unresolvedImage = PEGuestAddressSpace(url: url, report: report)
         var unresolvedDispatcher = X64GuestImportDispatcher()
-        let unresolvedInstall = try PEGuestImportInstaller.install(
+        let unresolvedInstall = try PEGuestImportBinder.bind(
             libraries: [PEImportLibrary(module: "unknown.dll", symbols: ["CreateFileW"],
                                         iatSlotRVAs: [0x10C0])],
-            imageBase: report.imageBase,
-            memory: &unresolvedImage,
+            image: &unresolvedImage,
             dispatcher: &unresolvedDispatcher
         )
-        require(unresolvedInstall.installedThunks == 0 && unresolvedInstall.unresolvedImports == 1,
+        require(unresolvedInstall.boundCount == 0 && unresolvedInstall.unresolvedCount == 1,
                 "Unknown guest imports must remain unresolved rather than receive guessed stubs")
         var entryPointMemory = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
         let interpretedEntryPoint: X64Sandbox.Result
