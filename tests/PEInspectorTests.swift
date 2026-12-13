@@ -703,19 +703,19 @@ enum PEInspectorTests {
         require(report.tlsInfo?.templateSize == 4 && report.tlsInfo?.zeroFillSize == 8 &&
                 report.tlsInfo?.callbackCount == 1,
                 "PE TLS template or callback inventory failed")
-        require(report.importLibraries.first?.module == "test.dll" &&
-                report.importLibraries.first?.symbols == ["TestFunction", "Ordinal 7"],
+        require(report.importLibraries.first?.module == "api-ms-win-core-sysinfo-l1-1-0.dll" &&
+                report.importLibraries.first?.symbols == ["GetSystemTimeAsFileTime", "Ordinal 7"],
                 "Named and ordinal import decoding failed")
         require(report.importLibraries.first?.iatSlotRVAs == [0x10C0, 0x10C8],
                 "IAT slot RVA mapping did not align with imported symbol order")
         let importPlan = report.importBindingPlan
         require(importPlan.slotCount == 2 && importPlan.mappedSlotCount == 2 &&
-                importPlan.missingSlotCount == 0 && importPlan.unresolvedAdapterCount == 2,
+                importPlan.missingSlotCount == 0 && importPlan.unresolvedAdapterCount == 1,
                 "Import binding plan counts were incorrect")
-        require(importPlan.slots[0].module == "test.dll" &&
-                importPlan.slots[0].symbol == "TestFunction" &&
+        require(importPlan.slots[0].module == "api-ms-win-core-sysinfo-l1-1-0.dll" &&
+                importPlan.slots[0].symbol == "GetSystemTimeAsFileTime" &&
                 importPlan.slots[0].iatSlotRVA == 0x10C0 &&
-                importPlan.slots[0].assessment.status == .unreviewed,
+                importPlan.slots[0].assessment.status == .implemented,
                 "Import binding plan did not preserve module, symbol, slot, and evidence status")
         let incompletePlan = PEImportBindingPlan(libraries: [
             PEImportLibrary(module: "partial.dll", symbols: ["First", "Second"], iatSlotRVAs: [0x3000])
@@ -761,7 +761,7 @@ enum PEInspectorTests {
                 exceptionJSON?["chainedRecordCount"] as? Int == 1,
                 "Unwind handler/chained counts were missing from JSON export")
         let importsJSON = json?["imports"] as? [[String: Any]]
-        require(importsJSON?.first?["module"] as? String == "test.dll",
+        require(importsJSON?.first?["module"] as? String == "api-ms-win-core-sysinfo-l1-1-0.dll",
                 "Import module inventory was missing from JSON export")
         require(importsJSON?.first?["iatSlotRVAs"] as? [String] == ["0x000010C0", "0x000010C8"],
                 "IAT slot RVAs were missing from JSON export")
