@@ -559,6 +559,63 @@ enum PEEntryPointFetch {
     }
 }
 
+/// Minimal guest process memory composed of a sparse PE image and a bounded synthetic stack.
+/// Stack addresses follow the interpreter's current synthetic RSP convention; all other
+/// addresses are resolved against the PE image. Cross-region accesses fail closed.
+struct X64ProcessMemory: Sendable, X64MemoryAccess {
+    var image: PEGuestAddressSpace
+    var stack: X64VirtualMemory
+
+    init(url: URL, report: PEInspectionReport, stackSize: Int = 4_096, maximumCachedPages: Int = 2) throws {
+        image = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: maximumCachedPages)
+        stack = try X64VirtualMemory(baseAddress: 0, size: stackSize, access: .readWrite)
+    }
+
+    private func isStackRange(_ address: UInt64, count: Int) -> Bool {
+        guard count >= 0 else { return false }
+        let (end, overflow) = address.addingReportingOverflow(UInt64(count))
+        return !overflow && address >= stack.baseAddress &&
+            end <= stack.baseAddress + UInt64(stack.size)
+    }
+
+    func read(at address: UInt64, count: Int) throws -> [UInt8] {
+        if isStackRange(address, count: count) { return try stack.read(at: address, count: count) }
+        return Array(try image.read(at: address, count: count))
+    }
+
+    mutating func write(_ bytes: [UInt8], at address: UInt64) throws {
+        if isStackRange(address, count: bytes.count) {
+            try stack.write(bytes, at: address)
+        } else {
+            try image.write(Data(bytes), at: address)
+        }
+    }
+
+    func readUInt8(at address: UInt64) throws -> UInt8 { try read(at: address, count: 1)[0] }
+    func readUInt16(at address: UInt64) throws -> UInt16 {
+        let b = try read(at: address, count: 2)
+        return UInt16(b[0]) | (UInt16(b[1]) << 8)
+    }
+    func readUInt32(at address: UInt64) throws -> UInt32 {
+        let b = try read(at: address, count: 4)
+        return b.enumerated().reduce(UInt32.zero) { $0 | (UInt32($1.element) << ($1.offset * 8)) }
+    }
+    func readUInt64(at address: UInt64) throws -> UInt64 {
+        let b = try read(at: address, count: 8)
+        return b.enumerated().reduce(UInt64.zero) { $0 | (UInt64($1.element) << ($1.offset * 8)) }
+    }
+    mutating func writeUInt8(_ value: UInt8, at address: UInt64) throws { try write([value], at: address) }
+    mutating func writeUInt16(_ value: UInt16, at address: UInt64) throws {
+        try write((0..<2).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }, at: address)
+    }
+    mutating func writeUInt32(_ value: UInt32, at address: UInt64) throws {
+        try write((0..<4).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }, at: address)
+    }
+    mutating func writeUInt64(_ value: UInt64, at address: UInt64) throws {
+        try write((0..<8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }, at: address)
+    }
+}
+
 /// Runs one bounded page of PE-backed code through the interpreter.
 /// The guest image is never mapped into host process memory; imported calls still require
 /// explicit guest-side memory and tested adapters and will fail closed when unavailable.
@@ -577,11 +634,17 @@ enum PEEntryPointExecutionProbe {
         let page = try cache.readExecutable(rva: pageRVA, count: PEImagePageCache.pageSize)
         // When no custom synthetic memory is supplied, give the interpreter a sparse,
         // permission-checked view of this PE image so RIP-relative data references work.
-        let guestMemory: any X64MemoryAccess = memory ?? PEGuestAddressSpace(
-            url: url,
-            report: report,
-            maximumCachedPages: 2
-        )
+        let guestMemory: any X64MemoryAccess
+        if let memory {
+            guestMemory = memory
+        } else {
+            guestMemory = try X64ProcessMemory(
+                url: url,
+                report: report,
+                stackSize: 4_096,
+                maximumCachedPages: 2
+            )
+        }
         return try X64Sandbox.execute(
             Array(page),
             memory: guestMemory,
