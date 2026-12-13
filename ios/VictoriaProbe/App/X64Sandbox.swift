@@ -239,8 +239,9 @@ struct X64Sandbox {
                     let mode = modRM >> 6
                     let destination = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
                     let rmLow = Int(modRM & 7)
-                    let take = try condition(for: second & 0x0F, flags: flags)
-                        ?? { throw SandboxError.unsupportedInstruction(String(format: "CMOVcc 0F %02X", second)) }()
+                    guard let take = condition(for: second & 0x0F, flags: flags) else {
+                        throw SandboxError.unsupportedInstruction(String(format: "CMOVcc 0F %02X", second))
+                    }
                     let source: UInt64
                     if mode == 0b11 {
                         let sourceRegister = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
