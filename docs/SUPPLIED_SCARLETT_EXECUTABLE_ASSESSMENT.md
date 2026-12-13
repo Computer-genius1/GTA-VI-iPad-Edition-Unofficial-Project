@@ -44,7 +44,7 @@ The `.data` section has a particularly large virtual-only tail: 64,787,864 bytes
 
 ## Imports
 
-The import directory contains **68 module descriptors and 587 imported symbols**. These are dependency declarations, not evidence that any API is available on iPadOS or that the executable can run.
+The import directory contains **68 module descriptors and 587 imported symbols**. All 587 symbol entries have corresponding FirstThunk/IAT slot RVAs in the inspected image. These are dependency declarations, not evidence that any API is available on iPadOS or that the executable can run.
 
 Notable Xbox / Scarlett-specific dependencies include:
 
