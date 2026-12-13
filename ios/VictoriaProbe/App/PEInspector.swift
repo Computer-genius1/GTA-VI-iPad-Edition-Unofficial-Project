@@ -212,6 +212,7 @@ struct PEInspectionReport: Sendable {
 enum PEInspector {
     static let maximumFileSize = 512 * 1024 * 1024
     static let maximumImportedSymbols = 200_000
+    static let maximumDeclaredImageSize: UInt32 = 512 * 1024 * 1024
 
     // Previously published in the project README; the app compares against it
     // but does not treat a hash match as proof of provenance or authenticity.
@@ -310,7 +311,7 @@ enum PEInspector {
               (fileAlignment & (fileAlignment - 1)) == 0,
               sectionAlignment >= fileAlignment,
               (sectionAlignment >= 0x1000 || sectionAlignment == fileAlignment),
-              sizeOfImage > 0,
+              sizeOfImage > 0, sizeOfImage <= maximumDeclaredImageSize,
               sizeOfImage % sectionAlignment == 0,
               sizeOfHeaders > 0, sizeOfHeaders <= data.count,
               sizeOfHeaders % Int(fileAlignment) == 0,
@@ -615,7 +616,7 @@ enum PEInspector {
             case .invalidOptionalHeader: return "The PE optional header is incomplete."
             case .unsupportedPEFormat(let magic): return String(format: "Only PE32+ is supported (found 0x%04x).", magic)
             case .invalidSectionTable: return "The PE section table is invalid or truncated."
-            case .invalidImageLayout: return "The PE image layout contains invalid alignment, overlapping sections, out-of-range data, or a non-executable entry point."
+            case .invalidImageLayout: return "The PE image layout contains invalid alignment, an oversized image, overlapping sections, out-of-range data, or a non-executable entry point."
             case .invalidRVA: return "The PE contains an invalid relative virtual address."
             case .invalidImportName: return "The PE import table contains an invalid module name."
             case .invalidRelocationTable: return "The PE base-relocation directory is malformed or exceeds the safety limits."
