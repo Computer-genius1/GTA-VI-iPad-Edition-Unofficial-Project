@@ -126,11 +126,11 @@ enum PEInspectorTests {
 
         // Duplicate virtual section ranges must be rejected before RVA lookup.
         var overlappingSections = bytes
-        put16(2, at: 0x86)
+        overlappingSections[0x86] = 2
+        overlappingSections[0x87] = 0
         for index in 0..<40 {
             overlappingSections[section + 40 + index] = bytes[section + index]
         }
-        put16(2, at: 0x86)
         try Data(overlappingSections).write(to: url)
         do {
             _ = try PEInspector.inspect(url: url)
