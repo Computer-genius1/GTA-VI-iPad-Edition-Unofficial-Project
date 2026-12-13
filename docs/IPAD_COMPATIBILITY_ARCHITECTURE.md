@@ -56,6 +56,8 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [x] Validate section/file alignment, image/header sizing, raw/virtual section bounds, overlap, and executable entry-point placement before RVA translation.
 - [ ] Add delay-load imports, export parsing, exception/unwind record parsing, and a tested import resolver.
 - [x] Add sparse image mapping metadata for headers and sections, including file-backed bytes, zero-fill, alignment padding and permissions.
+- [x] Inventory non-empty standard PE data directories, distinguishing security-directory file offsets from RVA-based directories.
+- [ ] Parse exception/unwind records, TLS callbacks, load-config structures and delay-load imports.
 - [x] Add a bounded read-only RVA view that reads file-backed data and synthesizes zero-fill bytes on demand.
 - [x] Add a capped patch overlay with separate runtime and loader write permissions; source files remain unchanged.
 - [x] Add a transactional DIR64 relocation applier for small synthetic images; no relocation is applied to the supplied executable.
