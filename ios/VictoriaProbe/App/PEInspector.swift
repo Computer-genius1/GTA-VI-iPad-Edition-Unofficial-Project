@@ -603,7 +603,7 @@ enum PEGuestRelocationLoader {
         var applied = 0
         var absolute = 0
         var seenTargets = Set<UInt32>()
-        var patches: [(UInt32, UInt64)] = []
+        var targetRVAs: [UInt32] = []
 
         func u16(_ offset: Int) throws -> UInt16 {
             guard offset >= 0, offset <= bytes.count - 2 else { throw PERelocationApplyError.invalidDirectory }
@@ -643,26 +643,81 @@ enum PEGuestRelocationLoader {
                       seenTargets.insert(targetRVA).inserted else {
                     throw PERelocationApplyError.invalidTarget
                 }
-                let (targetAddress, targetAddressOverflow) = memory.imageBase.addingReportingOverflow(UInt64(targetRVA))
-                guard !targetAddressOverflow else { throw PERelocationApplyError.invalidTarget }
-                let original = try memory.read(at: targetAddress, count: 8).enumerated().reduce(UInt64.zero) {
-                    $0 | (UInt64($1.element) << ($1.offset * 8))
+                guard memory.base.segments.contains(where: { segment in
+                    let lower = UInt64(segment.virtualAddress)
+                    let upper = lower + segment.mappedSize
+                    return segment.permissions.contains("R") &&
+                        UInt64(targetRVA) >= lower && UInt64(targetRVA) + 8 <= upper
+                }) else {
+                    throw PERelocationApplyError.invalidTarget
                 }
-                let relocated: UInt64
-                if delta >= 0 {
-                    let (value, overflow) = original.addingReportingOverflow(UInt64(delta))
-                    guard !overflow else { throw PERelocationApplyError.relocationOverflow }
-                    relocated = value
-                } else {
-                    let (value, overflow) = original.subtractingReportingOverflow(delta.magnitude)
-                    guard !overflow else { throw PERelocationApplyError.relocationOverflow }
-                    relocated = value
-                }
-                patches.append((targetRVA, relocated))
+                targetRVAs.append(targetRVA)
                 applied += 1
             }
             blocks += 1
             consumed += Int(blockSize)
+        }
+
+        // Read original relocation targets a page at a time. The executable may contain
+        // hundreds of thousands of fixups; opening the file once per 8-byte target is too costly.
+        var sourcePages: [UInt32: (startRVA: UInt32, bytes: Data)] = [:]
+        var patches: [(UInt32, UInt64)] = []
+        patches.reserveCapacity(targetRVAs.count)
+        for targetRVA in targetRVAs {
+            let pageRVA = targetRVA & ~UInt32(PEImagePageCache.pageSize - 1)
+            guard let segment = memory.base.segments.first(where: { candidate in
+                let lower = UInt64(candidate.virtualAddress)
+                let upper = lower + candidate.mappedSize
+                return UInt64(targetRVA) >= lower && UInt64(targetRVA) + 8 <= upper
+            }) else {
+                throw PERelocationApplyError.invalidTarget
+            }
+            let segmentStart = UInt64(segment.virtualAddress)
+            let segmentEnd = segmentStart + segment.mappedSize
+            let pageStart = UInt64(pageRVA)
+            let readStart = max(pageStart, segmentStart)
+            let readEnd = min(pageStart + UInt64(PEImagePageCache.pageSize), segmentEnd)
+            let original: UInt64
+            if UInt64(targetRVA) + 8 <= readEnd {
+                let cached: (startRVA: UInt32, bytes: Data)
+                if let existing = sourcePages[pageRVA] {
+                    cached = existing
+                } else {
+                    let startRVA = UInt32(readStart)
+                    let pageBytes = try memory.overlay.read(
+                        rva: startRVA,
+                        count: Int(readEnd - readStart)
+                    )
+                    cached = (startRVA, pageBytes)
+                    sourcePages[pageRVA] = cached
+                }
+                let offset = Int(UInt64(targetRVA) - UInt64(cached.startRVA))
+                guard offset >= 0, offset <= cached.bytes.count - 8 else {
+                    throw PERelocationApplyError.invalidTarget
+                }
+                original = (0..<8).reduce(UInt64.zero) {
+                    $0 | (UInt64(cached.bytes[offset + $1]) << ($1 * 8))
+                }
+            } else {
+                let (targetAddress, overflow) = memory.imageBase.addingReportingOverflow(UInt64(targetRVA))
+                guard !overflow else { throw PERelocationApplyError.invalidTarget }
+                let targetBytes = try memory.read(at: targetAddress, count: 8)
+                original = targetBytes.enumerated().reduce(UInt64.zero) {
+                    $0 | (UInt64($1.element) << ($1.offset * 8))
+                }
+            }
+
+            let relocated: UInt64
+            if delta >= 0 {
+                let (value, overflow) = original.addingReportingOverflow(UInt64(delta))
+                guard !overflow else { throw PERelocationApplyError.relocationOverflow }
+                relocated = value
+            } else {
+                let (value, overflow) = original.subtractingReportingOverflow(delta.magnitude)
+                guard !overflow else { throw PERelocationApplyError.relocationOverflow }
+                relocated = value
+            }
+            patches.append((targetRVA, relocated))
         }
 
         for (targetRVA, value) in patches {
