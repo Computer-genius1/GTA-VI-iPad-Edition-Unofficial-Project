@@ -316,12 +316,15 @@ struct PEImageReadOnlyView: Sendable {
             let (offset, offsetOverflow) = UInt64(segment.fileOffset).addingReportingOverflow(delta)
             guard !offsetOverflow else { throw PEImageReadError.invalidFileOffset }
             try handle.seek(toOffset: offset)
-            let requested = Int(fileAvailable)
-            let bytes = try handle.read(upToCount: requested) ?? Data()
-            guard bytes.count == requested else {
-                throw PEImageReadError.truncatedBackingFile
+            var remaining = Int(fileAvailable)
+            while remaining > 0 {
+                let bytes = try handle.read(upToCount: remaining) ?? Data()
+                guard !bytes.isEmpty else {
+                    throw PEImageReadError.truncatedBackingFile
+                }
+                result.append(bytes)
+                remaining -= bytes.count
             }
-            result.append(bytes)
         }
 
         let zeroFillCount = count - result.count
