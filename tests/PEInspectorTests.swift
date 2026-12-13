@@ -210,6 +210,8 @@ enum PEInspectorTests {
                 "PE section permission decoding failed")
         require(report.importLibraries.count == 1 && report.importedSymbolCount == 2,
                 "PE import descriptor/symbol parsing failed")
+        print("Synthetic import module: " + (report.importLibraries.first?.module ?? "nil"))
+        print("Synthetic import symbols: " + String(describing: report.importLibraries.first?.symbols))
         require(report.importLibraries.first?.module == "test.dll" &&
                 report.importLibraries.first?.symbols == ["TestFunction", "Ordinal 7"],
                 "Named and ordinal import decoding failed")
