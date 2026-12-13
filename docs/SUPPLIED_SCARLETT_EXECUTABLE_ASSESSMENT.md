@@ -77,7 +77,7 @@ This is a large relocation workload. The current project inventories these recor
 
 The project now exports a metadata-only sparse mapping plan. It records the headers and each section's RVA, file-backed byte count, zero-fill byte count, alignment padding, and permissions without allocating a contiguous image buffer.
 
-For this file, the section-aligned segment total is **184,992,768 bytes**, close to the declared `SizeOfImage` of 184,995,840 bytes. This is an accounting result, not a memory mapping or load. The plan is designed to support a future page-backed/segmented mapper rather than copying the entire image into the current 1 MiB synthetic interpreter memory.
+For this file, the section-aligned segment total is **184,992,768 bytes**, close to the declared `SizeOfImage` of 184,995,840 bytes. This is an accounting result, not a memory mapping or load. The plan is designed to support a future page-backed/segmented mapper rather than copying the entire image into the current 1 MiB synthetic interpreter memory. A bounded read-only view has also been added: it can fetch an individual RVA range from the file and synthesize zero-fill bytes on demand, with a 1 MiB per-read cap. It does not allocate the whole image, allow writes, apply relocations, or execute instructions.
 
 ## Engineering implications
 
