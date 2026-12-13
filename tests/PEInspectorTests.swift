@@ -139,6 +139,20 @@ enum PEInspectorTests {
             // Overlapping virtual ranges are ambiguous and must be rejected.
         }
 
+        // Declared image sizes are capped before any future mapping allocation.
+        var oversizedImage = bytes
+        oversizedImage[optional + 56] = 0x00
+        oversizedImage[optional + 57] = 0x00
+        oversizedImage[optional + 58] = 0x00
+        oversizedImage[optional + 59] = 0x30 // 0x30000000 bytes
+        try Data(oversizedImage).write(to: url)
+        do {
+            _ = try PEInspector.inspect(url: url)
+            fatalError("PE with an oversized declared image was accepted")
+        } catch {
+            // The declared image-size cap must be enforced before mapping.
+        }
+
         // A malformed block size must be rejected rather than trusted.
         var malformed = bytes
         malformed[0x204] = 4
