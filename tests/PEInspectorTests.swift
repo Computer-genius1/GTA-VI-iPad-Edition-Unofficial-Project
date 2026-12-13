@@ -1,0 +1,93 @@
+import Foundation
+
+enum PEInspectorTests {
+    static func runAll() throws {
+        var bytes = Array(repeating: UInt8.zero, count: 0x400)
+        func put16(_ value: UInt16, at offset: Int) {
+            bytes[offset] = UInt8(truncatingIfNeeded: value)
+            bytes[offset + 1] = UInt8(truncatingIfNeeded: value >> 8)
+        }
+        func put32(_ value: UInt32, at offset: Int) {
+            for index in 0..<4 {
+                bytes[offset + index] = UInt8(truncatingIfNeeded: value >> (index * 8))
+            }
+        }
+
+        // DOS + PE32+ headers.
+        bytes[0] = 0x4D
+        bytes[1] = 0x5A
+        put32(0x80, at: 0x3C)
+        bytes[0x80] = 0x50
+        bytes[0x81] = 0x45
+        put16(0x8664, at: 0x84)
+        put16(1, at: 0x86)
+        put16(240, at: 0x94)
+
+        let optional = 0x98
+        put16(0x20B, at: optional)
+        put32(0x200, at: optional + 60) // SizeOfHeaders
+        put16(3, at: optional + 68) // Windows console
+        put32(16, at: optional + 108) // NumberOfRvaAndSizes
+        put32(0x1000, at: optional + 112 + 5 * 8)
+        put32(12, at: optional + 112 + 5 * 8 + 4)
+
+        // One .reloc section at RVA 0x1000 / raw offset 0x200.
+        let section = optional + 240
+        for (index, byte) in Array(".reloc".utf8).enumerated() {
+            bytes[section + index] = byte
+        }
+        put32(0x200, at: section + 8)
+        put32(0x1000, at: section + 12)
+        put32(0x200, at: section + 16)
+        put32(0x200, at: section + 20)
+
+        // One relocation block: DIR64 at RVA 0x1010 plus ABSOLUTE padding.
+        put32(0x1000, at: 0x200)
+        put32(12, at: 0x204)
+        put16(0xA010, at: 0x208)
+        put16(0x0000, at: 0x20A)
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("exe")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(bytes).write(to: url)
+
+        let report = try PEInspector.inspect(url: url)
+        require(report.architecture == "x86-64", "PE inspector architecture identification failed")
+        require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
+        require(report.relocationSummary.blockCount == 1, "Relocation block count was incorrect")
+        require(report.relocationSummary.entryCount == 2, "Relocation entry count was incorrect")
+        require(report.relocationSummary.typeCounts["DIR64"] == 1, "DIR64 relocation count was incorrect")
+        require(report.relocationSummary.typeCounts["ABSOLUTE"] == 1, "ABSOLUTE relocation count was incorrect")
+        require(report.relocationSummary.sampleTargetRVAs == ["0x00001010"], "Relocation target RVA was incorrect")
+
+        let unknown = PEImportCompatibilityCatalog.assessment(module: "example.dll", symbol: "ExampleCall")
+        require(unknown.status == .unreviewed, "Unknown imports must remain unreviewed")
+        require(!unknown.evidence.isEmpty, "Unreviewed imports must include an evidence note")
+
+        let json = try JSONSerialization.jsonObject(with: Data(report.manifestJSON.utf8)) as? [String: Any]
+        require(json?["schemaVersion"] as? Int == 2, "PE manifest schema version was incorrect")
+        let relocationJSON = json?["baseRelocations"] as? [String: Any]
+        require(relocationJSON?["blockCount"] as? Int == 1, "Relocation summary was missing from JSON export")
+
+        // A malformed block size must be rejected rather than trusted.
+        var malformed = bytes
+        malformed[0x204] = 4
+        malformed[0x205] = 0
+        try Data(malformed).write(to: url)
+        do {
+            _ = try PEInspector.inspect(url: url)
+            fatalError("Malformed relocation block was accepted")
+        } catch {
+            // The inspector must reject the malformed relocation directory.
+        }
+    }
+
+    private static func require(_ condition: @autoclosure () -> Bool, _ message: String) {
+        if !condition() { fatalError(message) }
+    }
+}
+
+try PEInspectorTests.runAll()
+print("PE inspector tests passed")
