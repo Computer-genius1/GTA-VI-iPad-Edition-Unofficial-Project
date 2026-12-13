@@ -60,7 +60,7 @@ struct X64Sandbox {
     static let maximumCallDepth = 64
 
     /// Supported: 64-bit MOV immediate/register, register and immediate ADD/SUB/XOR/CMP,
-    /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register and NOP.
+    /// short and near conditional/unconditional branches, relative CALL/RET, PUSH/POP register, PUSH immediate, and NOP.
     /// MOV supports 32-bit and 64-bit register operands, 8/16-bit MOV register/memory transfers, MOVZX/MOVSX from mapped byte/word memory, MOVSXD sign extension, plus bounded SIB/base/displacement memory forms; LEA computes effective addresses without dereferencing them.
     /// Other memory opcodes, syscalls, exceptions and PE loading are absent.
     static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil, programBaseAddress: UInt64 = 0x4_0000) throws -> Result {
@@ -123,6 +123,22 @@ struct X64Sandbox {
                 }
                 callStack.append(ip)
                 ip = Int(target64)
+                executed += 1
+                continue
+            }
+
+            // PUSH sign-extended immediate (imm8 or imm32).
+            if (opcode == 0x6A || opcode == 0x68) && rex == 0 {
+                guard stack.count < maximumStackEntries else { throw SandboxError.stackOverflow }
+                let value: UInt64
+                if opcode == 0x6A {
+                    value = UInt64(bitPattern: Int64(Int8(bitPattern: try readByte(bytes, at: &ip))))
+                } else {
+                    let raw = try readUInt32(bytes, at: &ip)
+                    value = UInt64(bitPattern: Int64(Int32(bitPattern: raw)))
+                }
+                stack.append(value)
+                updateStackPointer()
                 executed += 1
                 continue
             }
