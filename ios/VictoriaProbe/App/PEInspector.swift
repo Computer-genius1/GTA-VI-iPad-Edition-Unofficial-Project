@@ -18,6 +18,22 @@ struct PESectionInfo: Sendable, Identifiable {
     }
 }
 
+/// Describes a sparse PE image segment without allocating or populating image memory.
+/// File-backed bytes and zero-fill bytes remain separate so a future mapper can page them safely.
+struct PEImageMappingSegment: Sendable, Identifiable {
+    let name: String
+    let virtualAddress: UInt32
+    let virtualSize: UInt64
+    let fileOffset: UInt32
+    let fileBackedSize: UInt64
+    let zeroFillSize: UInt64
+    let alignmentPadding: UInt64
+    let mappedSize: UInt64
+    let permissions: String
+
+    var id: String { "\\(name.lowercased())!\\(virtualAddress)" }
+}
+
 struct PEImportGroup: Sendable, Identifiable {
     let name: String
     let modules: [String]
@@ -80,6 +96,7 @@ struct PEInspectionReport: Sendable {
     let imageBase: UInt64
     let entryPointRVA: UInt32
     let sizeOfImage: UInt32
+    let sizeOfHeaders: UInt32
     let sectionAlignment: UInt32
     let fileAlignment: UInt32
     let sectionNames: [String]
@@ -162,9 +179,24 @@ struct PEInspectionReport: Sendable {
                 "imageBase": String(format: "0x%016llX", imageBase),
                 "entryPointRVA": String(format: "0x%08X", entryPointRVA),
                 "sizeOfImage": sizeOfImage,
+                "sizeOfHeaders": sizeOfHeaders,
                 "sectionAlignment": sectionAlignment,
                 "fileAlignment": fileAlignment
             ] as [String: Any],
+            "sparseImageMappingPlan": imageMappingPlan.map { segment in
+                [
+                    "name": segment.name,
+                    "virtualAddress": String(format: "0x%08X", segment.virtualAddress),
+                    "virtualSize": segment.virtualSize,
+                    "fileOffset": segment.fileOffset,
+                    "fileBackedSize": segment.fileBackedSize,
+                    "zeroFillSize": segment.zeroFillSize,
+                    "alignmentPadding": segment.alignmentPadding,
+                    "mappedSize": segment.mappedSize,
+                    "permissions": segment.permissions
+                ] as [String: Any]
+            },
+            "sparseMappedByteCount": sparseMappedByteCount,
             "sections": sectionDetails.map { section in
                 [
                     "name": section.name,
@@ -546,6 +578,7 @@ enum PEInspector {
             imageBase: imageBase,
             entryPointRVA: entryPointRVA,
             sizeOfImage: sizeOfImage,
+            sizeOfHeaders: UInt32(sizeOfHeaders),
             sectionAlignment: sectionAlignment,
             fileAlignment: fileAlignment,
             sectionNames: sectionNames,
