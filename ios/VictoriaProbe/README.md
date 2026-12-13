@@ -44,4 +44,4 @@ The interpreter supports only a subset of x86-64 instructions, including startup
 
 Synthetic CI tests cover the PE loader foundation, relocated entry-point fetch, IAT installation and guest CALL dispatch, nested CRT initializer behavior, guest TLS setup, TEB/PEB and GS access, command-line/argv storage, and cross-page control flow. These tests do not establish that the supplied game executable starts. The Swift probe has not yet been demonstrated booting the actual game, and there is no playable build.
 
-The app targets iPadOS 17.0 or later. GitHub Actions builds a Simulator app and an unsigned device app bundle; a signing identity and physical-device testing are still required for installation on an iPad.
+The app targets iPadOS 17.0 or later. The latest complete GitHub Actions run passed interpreter/PE tests, the Simulator build, and the unsigned device-target compile, and uploaded both artifacts ([workflow run](https://github.com/Computer-genius1/GTA-VI-iPad-Edition-Unofficial-Project/actions/runs/49056870807)). A signing identity and physical-device testing are still required for installation on an iPad.
