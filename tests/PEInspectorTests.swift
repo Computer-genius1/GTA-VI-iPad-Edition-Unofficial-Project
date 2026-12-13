@@ -85,6 +85,22 @@ enum PEInspectorTests {
                 "Section alignment padding was incorrect")
         require(report.sparseMappedByteCount == 0x1200 && report.sparseMappedByteCount < UInt64(report.sizeOfImage),
                 "Sparse mapping byte accounting was incorrect")
+
+        let sparseView = PEImageReadOnlyView(url: url, report: report)
+        let fileBackedRead = try sparseView.read(rva: 0x1000, count: 12)
+        require(Array(fileBackedRead) == Array(bytes[0x200..<0x20C]),
+                "Sparse view did not return the correct file-backed bytes")
+        let zeroFillRead = try sparseView.read(rva: 0x1200, count: 16)
+        require(zeroFillRead == Data(repeating: 0, count: 16),
+                "Sparse view did not synthesize zero-fill bytes")
+        let crossingRead = try sparseView.read(rva: 0x11F8, count: 16)
+        require(Array(crossingRead.prefix(8)) == Array(bytes[0x3F8..<0x400]) &&
+                crossingRead.suffix(8) == Data(repeating: 0, count: 8),
+                "Sparse view did not combine file-backed and zero-fill bytes")
+        require((try? sparseView.read(rva: 0x3000, count: 1)) == nil,
+                "Sparse view accepted an unmapped RVA")
+        require((try? sparseView.read(rva: 0x1000, count: 1_048_577)) == nil,
+                "Sparse view exceeded its bounded read limit")
         require(report.sectionDetails.first?.permissions == "RWX",
                 "PE section permission decoding failed")
         require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
