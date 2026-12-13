@@ -6,7 +6,7 @@ An independent research project investigating the feasibility of running an auth
 
 ## Fresh development direction
 
-Development is restarting around `game_scarlett_master.exe` as the named static-analysis input. The actual executable bytes are not stored in this repository and were not available to re-open in this session. Existing project notes report an x86-64 PE32+ file with Xbox Scarlett / GDK-oriented imports such as `d3d12_xs.dll`, `xmem.dll`, `xg_xs.dll`, `XboxBvhBuilder.dll`, and Xbox audio/input components; those details still need to be verified against the actual file with the new local inspector. This does not establish the file's provenance or prove that it is a complete GTA VI build.
+Development is now guided by the user-supplied `game_scarlett_master.exe`, which was inspected locally in read-only mode. The executable bytes are not stored in this repository. Its SHA-256 matches the reference hash already recorded by the project; that establishes byte identity with the reference, not provenance, authorship, licensing, or authenticity. The inspected file is an AMD64 PE32+ Windows GUI image with 10 sections, 68 imported modules / 587 symbols, 599,676 relocation entries, 299,257 AMD64 exception-table entries, and two TLS callbacks. It imports Xbox Scarlett/GDK components including `d3d12_xs.dll`, `xmem.dll`, `xg_xs.dll`, `XboxBvhBuilder.dll`, Xbox audio/input, and video components. These findings do not prove that the file is a complete or authentic GTA VI build. See the [static executable assessment](docs/SUPPLIED_SCARLETT_EXECUTABLE_ASSESSMENT.md) and [complete imported-module inventory](docs/SUPPLIED_SCARLETT_IMPORT_MODULES.md).
 
 ## Technical status
 
@@ -17,6 +17,10 @@ Development is restarting around `game_scarlett_master.exe` as the named static-
 - [x] Build a native iPad Metal capability prototype (SwiftUI + MetalKit); simulator and unsigned device-target builds pass in CI.
 - [x] Add an on-device, read-only PE32+ inspector that imports a user-selected executable, reports its headers/imported modules, and computes SHA-256 locally.
 - [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (limited subset; not a general emulator).
+- [x] Add a sparse PE image map plan, bounded file-backed RVA reader, zero-fill handling, and capped in-memory patch overlay.
+- [x] Validate all 598,282 non-ABSOLUTE relocation targets against mapped image ranges; apply DIR64 only to small synthetic test images.
+- [x] Inventory PE data directories, AMD64 exception-table count, TLS template/index/callback metadata, DLL characteristics, and IAT slot RVAs.
+- [x] Add bounded indirect CALL/JMP/PUSH support for synthetic code; external function pointers remain rejected.
 - [ ] Prove a viable x86-64 execution strategy for real workloads under iPadOS.
 - [ ] Research Xbox runtime, graphics, memory, storage and audio interfaces.
 - [ ] Demonstrate any game execution on physical iPad hardware.
@@ -29,11 +33,13 @@ A standard-library-only, read-only PE32+ metadata inspector is available at [`to
 
 ## Native iPad probe and executable inspection
 
-A SwiftUI/MetalKit iPad app lives in [`ios/VictoriaProbe`](ios/VictoriaProbe). It discovers the Metal device, reports supported GPU families and memory limits, compiles a small Metal shader at runtime, and draws a live full-screen triangle. It also lets the user select an authorized executable through the iPad document picker and inspect PE32+ headers, sections, imported module names, and SHA-256 locally. The selected file is not uploaded, launched, modified, or decrypted. The app does not load or execute Xbox code. An additional interpreter-only sandbox runs a few original synthetic x86-64 instruction sequences; it is not a PE loader or general-purpose emulator. See [the probe guide](ios/VictoriaProbe/README.md).
+A SwiftUI/MetalKit iPad app lives in [`ios/VictoriaProbe`](ios/VictoriaProbe). It discovers the Metal device, reports supported GPU families and memory limits, compiles a small Metal shader at runtime, and draws a live full-screen triangle. It also lets the user select an authorized executable through the iPad document picker and inspect PE32+ headers, sections, DLL flags, data directories, import symbols and their IAT slots, relocation targets, AMD64 exception-table count, TLS metadata, and SHA-256 locally. A bounded sparse reader can preview entry-point bytes without executing them. The selected file is not uploaded, launched, modified, or decrypted. The app does not load or execute Xbox code. An additional interpreter-only sandbox runs original synthetic x86-64 instruction sequences, including bounded indirect control flow; it is not a PE loader or general-purpose emulator. See [the probe guide](ios/VictoriaProbe/README.md).
 
 ## Architecture and research notes
 
-- [Scarlett executable assessment](docs/SCARLETT_EXECUTABLE_ASSESSMENT.md)
+- [Supplied Scarlett executable assessment](docs/SUPPLIED_SCARLETT_EXECUTABLE_ASSESSMENT.md)
+- [Complete imported-module inventory](docs/SUPPLIED_SCARLETT_IMPORT_MODULES.md)
+- [Earlier Scarlett executable notes](docs/SCARLETT_EXECUTABLE_ASSESSMENT.md)
 - [iPad compatibility architecture and milestones](docs/IPAD_COMPATIBILITY_ARCHITECTURE.md)
 
 ## Existing prototype
