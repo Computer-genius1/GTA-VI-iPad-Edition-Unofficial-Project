@@ -2,6 +2,17 @@ import Foundation
 
 /// A bounded interpreter for a deliberately small x86-64 subset.
 /// It accepts only caller-provided synthetic byte sequences, never PE files.
+protocol X64MemoryAccess {
+    func readUInt8(at address: UInt64) throws -> UInt8
+    func readUInt16(at address: UInt64) throws -> UInt16
+    func readUInt32(at address: UInt64) throws -> UInt32
+    func readUInt64(at address: UInt64) throws -> UInt64
+    mutating func writeUInt8(_ value: UInt8, at address: UInt64) throws
+    mutating func writeUInt16(_ value: UInt16, at address: UInt64) throws
+    mutating func writeUInt32(_ value: UInt32, at address: UInt64) throws
+    mutating func writeUInt64(_ value: UInt64, at address: UInt64) throws
+}
+
 struct X64Sandbox {
     enum Register: Int, CaseIterable {
         case rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi
@@ -25,7 +36,7 @@ struct X64Sandbox {
         let instructionsExecuted: Int
         let stoppedByReturn: Bool
         let flags: Flags
-        let memory: X64VirtualMemory?
+        let memory: (any X64MemoryAccess)?
         var zeroFlag: Bool { flags.zero }
         subscript(_ register: Register) -> UInt64 { registers[register.rawValue] }
     }
@@ -67,7 +78,7 @@ struct X64Sandbox {
     /// Memory operations use a caller-supplied bounded region with base/SIB,
     /// displacement, and RIP-relative addressing. Unsupported encodings fail closed.
     /// This is not a PE loader, JIT, ABI, operating-system, or Xbox runtime.
-    static func execute(_ bytes: [UInt8], memory: X64VirtualMemory? = nil, programBaseAddress: UInt64 = 0x4_0000, entryOffset: Int = 0) throws -> Result {
+    static func execute(_ bytes: [UInt8], memory: (any X64MemoryAccess)? = nil, programBaseAddress: UInt64 = 0x4_0000, entryOffset: Int = 0) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
         guard bytes.count <= maximumProgramBytes else { throw SandboxError.programTooLarge }
         guard entryOffset >= 0 && entryOffset < bytes.count else { throw SandboxError.invalidEntryOffset }
@@ -1335,7 +1346,7 @@ struct X64Sandbox {
 
 
 /// Fixed-size synthetic memory region; not a process address space or PE mapper.
-struct X64VirtualMemory {
+struct X64VirtualMemory: X64MemoryAccess {
     enum Access: Equatable { case readOnly, readWrite }
     enum MemoryError: LocalizedError {
         case invalidSize, regionTooLarge, addressOutOfRange, writeDenied
