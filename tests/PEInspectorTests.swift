@@ -60,7 +60,8 @@ enum PEInspectorTests {
         put16(0x0000, at: 0x20A)
 
         // Synthetic entry-point code lives at RVA 0x1010 (raw file offset 0x210).
-        bytes.replaceSubrange(0x210..<0x216, with: [0xB8, 0x2A, 0, 0, 0, 0xC3])
+        bytes.replaceSubrange(0x210..<0x218, with: [0x48, 0x8B, 0x05, 0xD9, 0, 0, 0, 0xC3])
+        put64(0x1122334455667788, at: 0x2F0) // RIP-relative guest data target at RVA 0x10F0.
 
         // Import directory with one named function and one ordinal import.
         put32(0x1040, at: optional + 120)
@@ -117,9 +118,10 @@ enum PEInspectorTests {
         try Data(bytes).write(to: url)
 
         let report = try PEInspector.inspect(url: url)
-        let interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report)
-        require(interpretedEntryPoint.stoppedByReturn && interpretedEntryPoint[.rax] == 42,
-                "PE-backed entry-point bytes did not execute through the bounded x86-64 interpreter")
+        var entryPointMemory = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
+        let interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report, memory: entryPointMemory)
+        require(interpretedEntryPoint.stoppedByReturn && interpretedEntryPoint[.rax] == 0x1122334455667788,
+                "PE-backed entry-point code could not read data through the sparse guest address space")
 
         // Independent two-section PE fixture for PE32+ load-configuration pointers.
         var loadConfigBytes = Array(repeating: UInt8.zero, count: 0x600)
@@ -226,10 +228,10 @@ enum PEInspectorTests {
         var guestSpace = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
         let guestEntryAddress = report.imageBase + 0x1010
         let guestEntryBytes = try guestSpace.read(at: guestEntryAddress, count: 6)
-        require(Array(guestEntryBytes) == [0xB8, 0x2A, 0, 0, 0, 0xC3],
+        require(Array(guestEntryBytes) == [0x48, 0x8B, 0x05, 0xD9, 0, 0x00],
                 "Sparse guest address space did not translate image VA to the correct PE bytes")
-        let guestFetchedCode = try guestSpace.fetchInstructions(at: guestEntryAddress, count: 6)
-        require(guestFetchedCode == guestEntryBytes,
+        let guestFetchedCode = try guestSpace.fetchInstructions(at: guestEntryAddress, count: 8)
+        require(guestFetchedCode.prefix(6) == guestEntryBytes,
                 "Sparse guest address space did not fetch executable bytes through its page cache")
         try guestSpace.write(Data([0xAA, 0xBB]), at: guestEntryAddress)
         let guestOverlayRead = try guestSpace.read(at: guestEntryAddress, count: 2)
