@@ -25,10 +25,10 @@ struct ContentView: View {
                             .font(.system(size: 13, weight: .bold, design: .rounded))
                             .tracking(3)
                             .foregroundStyle(.cyan)
-                        Text("Metal Compatibility Probe")
+                        Text("Scarlett Runtime Bring-up")
                             .font(.system(size: 30, weight: .bold, design: .rounded))
                             .foregroundStyle(.white)
-                        Text("Native iPad graphics diagnostics and read-only Scarlett executable inspection.")
+                        Text("Experimental iPad guest-runtime bring-up for an authorized Scarlett PE executable.")
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.68))
                     }
@@ -66,7 +66,7 @@ struct ContentView: View {
                             .tracking(2)
                             .foregroundStyle(.cyan)
 
-                        Text("Bounded x86-64 interpreter for synthetic tests and a PE entry-point code window up to 1 MiB. It uses guest memory overlays only; no native code, JIT, or generated machine code is executed.")
+                        Text("Bounded x86-64 interpreter for synthetic tests and experimental PE startup. The guest image uses sparse memory overlays, a 16 MiB executable code-window cap, and a 65,536-instruction execution cap. No native code, JIT, or generated machine code is executed.")
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.68))
                             .fixedSize(horizontal: false, vertical: true)
