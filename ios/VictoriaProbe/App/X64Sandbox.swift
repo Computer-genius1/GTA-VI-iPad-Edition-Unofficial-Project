@@ -19,12 +19,14 @@ struct PEGuestBootstrapEnvironment: Sendable {
     let threadID: UInt32
     let processID: UInt32
     let performanceCounter: UInt64
+    let commandLineAddress: UInt64
 
     static let testEnvironment = PEGuestBootstrapEnvironment(
         fileTime: 0x01DB_A5E0_0000_0000,
         threadID: 0x1001,
         processID: 0x2001,
-        performanceCounter: 0x0000_0000_00F4_2400
+        performanceCounter: 0x0000_0000_00F4_2400,
+        commandLineAddress: 0x0000_7FFE_1000_0000
     )
 }
 
@@ -43,6 +45,8 @@ enum X64GuestImportStub: CaseIterable, Sendable {
     case queryPerformanceCounter
     case initterm
     case inittermE
+    case registerThreadLocalAtexitCallback
+    case getNarrowWinMainCommandLine
 
     var guestAddress: UInt64 {
         switch self {
@@ -52,6 +56,8 @@ enum X64GuestImportStub: CaseIterable, Sendable {
         case .queryPerformanceCounter: return 0x0000_7FFF_FF00_0400
         case .initterm: return 0x0000_7FFF_FF00_0500
         case .inittermE: return 0x0000_7FFF_FF00_0600
+        case .registerThreadLocalAtexitCallback: return 0x0000_7FFF_FF00_0700
+        case .getNarrowWinMainCommandLine: return 0x0000_7FFF_FF00_0800
         }
     }
 
@@ -69,15 +75,25 @@ enum X64GuestImportStub: CaseIterable, Sendable {
             return .initterm
         case "api-ms-win-crt-runtime-l1-1-0.dll!_initterm_e":
             return .inittermE
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_register_thread_local_exe_atexit_callback":
+            return .registerThreadLocalAtexitCallback
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_get_narrow_winmain_command_line":
+            return .getNarrowWinMainCommandLine
         default:
             return nil
         }
     }
 }
 
+final class X64GuestImportState {
+    var registeredThreadLocalAtexitCallbacks: [UInt64] = []
+}
+
 struct X64GuestImportDispatcher: X64ImportDispatch {
     private(set) var registered: [UInt64: X64GuestImportStub] = [:]
     let environment: PEGuestBootstrapEnvironment
+    let state: X64GuestImportState
+    var registeredThreadLocalAtexitCallbacks: [UInt64] { state.registeredThreadLocalAtexitCallbacks }
     private var codeWindow: [UInt8]?
     private var codeBaseAddress: UInt64?
     private var nestedExecutionDepth = 0
@@ -85,8 +101,12 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
     static let maximumInitializerInstructions = 65_536
     static let maximumNestedExecutionDepth = 8
 
-    init(environment: PEGuestBootstrapEnvironment = .testEnvironment) {
+    init(
+        environment: PEGuestBootstrapEnvironment = .testEnvironment,
+        state: X64GuestImportState = X64GuestImportState()
+    ) {
         self.environment = environment
+        self.state = state
     }
 
     mutating func register(_ stub: X64GuestImportStub) {
@@ -123,6 +143,11 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             try invokeInitializers(stopOnError: false, registers: &registers, memory: &memory)
         case .inittermE:
             try invokeInitializers(stopOnError: true, registers: &registers, memory: &memory)
+        case .registerThreadLocalAtexitCallback:
+            state.registeredThreadLocalAtexitCallbacks.append(registers[1])
+            registers[0] = 0
+        case .getNarrowWinMainCommandLine:
+            registers[0] = environment.commandLineAddress
         }
         return true
     }
