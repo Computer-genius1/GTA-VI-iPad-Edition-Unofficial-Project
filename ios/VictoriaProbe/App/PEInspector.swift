@@ -126,6 +126,39 @@ enum PEImportCompatibilityCatalog {
     }
 }
 
+/// Ordered import-to-IAT slot inventory used as the input to a future guest import dispatcher.
+/// It deliberately contains no host function pointers and does not claim an adapter exists.
+struct PEImportBindingSlot: Sendable, Identifiable {
+    let module: String
+    let symbol: String
+    let iatSlotRVA: UInt32?
+    let assessment: PEImportAssessment
+    var id: String { "\(module.lowercased())!\(symbol)!\(iatSlotRVA.map(String.init) ?? "missing")" }
+}
+
+struct PEImportBindingPlan: Sendable {
+    let slots: [PEImportBindingSlot]
+
+    init(libraries: [PEImportLibrary]) {
+        slots = libraries.flatMap { library in
+            library.symbols.enumerated().map { index, symbol in
+                PEImportBindingSlot(
+                    module: library.module,
+                    symbol: symbol,
+                    iatSlotRVA: index < library.iatSlotRVAs.count ? library.iatSlotRVAs[index] : nil,
+                    assessment: PEImportCompatibilityCatalog.assessment(module: library.module, symbol: symbol)
+                )
+            }
+        }
+    }
+
+    var slotCount: Int { slots.count }
+    var mappedSlotCount: Int { slots.filter { $0.iatSlotRVA != nil }.count }
+    var missingSlotCount: Int { slotCount - mappedSlotCount }
+    var implementedAdapterCount: Int { slots.filter { $0.assessment.status == .implemented }.count }
+    var unresolvedAdapterCount: Int { slotCount - implementedAdapterCount }
+}
+
 struct PEInspectionReport: Sendable {
     let fileName: String
     let fileSize: Int
@@ -187,6 +220,7 @@ struct PEInspectionReport: Sendable {
         return flags.filter { dllCharacteristics & $0.0 != 0 }.map(\.1)
     }
 
+    var importBindingPlan: PEImportBindingPlan { PEImportBindingPlan(libraries: importLibraries) }
     var importedModules: [String] { importLibraries.map(\.module) }
     var importedSymbolCount: Int { importLibraries.reduce(0) { $0 + $1.symbols.count } }
     var importAssessments: [PEImportAssessment] {
