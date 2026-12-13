@@ -286,7 +286,7 @@ enum X64SandboxTests {
         } catch X64Sandbox.SandboxError.effectiveAddressOverflow {
             print("PASS: on-exit table field-address overflow")
         } catch {
-            fatalError("FAIL: on-exit table field-address overflow returned unexpected error: \\(error)")
+            fatalError("FAIL: on-exit table field-address overflow returned unexpected error: \(error)")
         }
         do {
             _ = try invokeGuestStub(
@@ -297,7 +297,7 @@ enum X64SandboxTests {
         } catch X64Sandbox.SandboxError.effectiveAddressOverflow {
             print("PASS: on-exit registration field-address overflow")
         } catch {
-            fatalError("FAIL: on-exit registration field-address overflow returned unexpected error: \\(error)")
+            fatalError("FAIL: on-exit registration field-address overflow returned unexpected error: \(error)")
         }
         var invalidCapacityMemory: (any X64MemoryAccess)? = try! X64VirtualMemory(baseAddress: 0x50000, size: 0x4000)
         let invalidCapacityEnvironment = PEGuestBootstrapEnvironment(
@@ -314,7 +314,7 @@ enum X64SandboxTests {
         } catch X64Sandbox.SandboxError.invalidInitializerRange {
             print("PASS: negative on-exit capacity")
         } catch {
-            fatalError("FAIL: negative on-exit capacity returned unexpected error: \\(error)")
+            fatalError("FAIL: negative on-exit capacity returned unexpected error: \(error)")
         }
         _ = try! invokeGuestStub(
             .crtAtexit, rcx: 0x61000, dispatcher: &adapterDispatcher, memory: &adapterMemory
