@@ -276,6 +276,8 @@ enum PEInspectorTests {
         require(report.importLibraries.first?.module == "test.dll" &&
                 report.importLibraries.first?.symbols == ["TestFunction", "Ordinal 7"],
                 "Named and ordinal import decoding failed")
+        require(report.importLibraries.first?.iatSlotRVAs == [0x10C0, 0x10C8],
+                "IAT slot RVA mapping did not align with imported symbol order")
         require(report.implementedImportCount == 0 && report.unreviewedImportCount == 2,
                 "Imported symbols must remain unreviewed without tested adapters")
         require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
@@ -290,7 +292,7 @@ enum PEInspectorTests {
         require(!unknown.evidence.isEmpty, "Unreviewed imports must include an evidence note")
 
         let json = try JSONSerialization.jsonObject(with: Data(report.manifestJSON.utf8)) as? [String: Any]
-        require(json?["schemaVersion"] as? Int == 5, "PE manifest schema version was incorrect")
+        require(json?["schemaVersion"] as? Int == 6, "PE manifest schema version was incorrect")
         let layoutJSON = json?["imageLayout"] as? [String: Any]
         require(layoutJSON?["imageBase"] as? String == "0x0000000140000000",
                 "PE image layout was missing from JSON export")
@@ -305,6 +307,8 @@ enum PEInspectorTests {
         let importsJSON = json?["imports"] as? [[String: Any]]
         require(importsJSON?.first?["module"] as? String == "test.dll",
                 "Import module inventory was missing from JSON export")
+        require(importsJSON?.first?["iatSlotRVAs"] as? [String] == ["0x000010C0", "0x000010C8"],
+                "IAT slot RVAs were missing from JSON export")
         let sectionJSON = (json?["sections"] as? [[String: Any]])?.first
         require(sectionJSON?["permissions"] as? String == "RWX",
                 "PE section details were missing from JSON export")
