@@ -490,16 +490,17 @@ enum X64SandboxTests {
 
         // The first real Scarlett CRT initializer uses these exact Windows APIs.
         var syncBacking = try! X64VirtualMemory(baseAddress: 0x80000, size: 0x4000)
-        let moduleNameBytes = Array("api-ms-win-core-synch-l1-2-0.dll".utf16.flatMap {
+        let moduleNameBytes: [UInt8] = Array("api-ms-win-core-synch-l1-2-0.dll".utf16.flatMap {
             [UInt8(truncatingIfNeeded: $0), UInt8(truncatingIfNeeded: $0 >> 8)]
-        }) + [0, 0]
+        }) + [UInt8(0), UInt8(0)]
         try! syncBacking.write(moduleNameBytes, at: 0x80100)
         try! syncBacking.write(Array("SleepConditionVariableCS".utf8) + [0], at: 0x80200)
         try! syncBacking.write(Array("WakeAllConditionVariable".utf8) + [0], at: 0x80240)
         try! syncBacking.write(Array("UnknownExport".utf8) + [0], at: 0x80280)
-        try! syncBacking.write(Array("missing-module.dll".utf16.flatMap {
+        let missingModuleBytes: [UInt8] = Array("missing-module.dll".utf16.flatMap {
             [UInt8(truncatingIfNeeded: $0), UInt8(truncatingIfNeeded: $0 >> 8)]
-        }) + [0, 0], at: 0x80380)
+        }) + [UInt8(0), UInt8(0)]
+        try! syncBacking.write(missingModuleBytes, at: 0x80380)
         var syncMemory: (any X64MemoryAccess)? = syncBacking
         var syncDispatcher = X64GuestImportDispatcher()
         let moduleHandleResult = try! invokeGuestStub(
