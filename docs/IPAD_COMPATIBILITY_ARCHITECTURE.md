@@ -8,7 +8,7 @@ Investigate whether an authorized, unencrypted Xbox Scarlett-targeted x86-64 exe
 
 | Component | Responsibility | Initial status |
 |---|---|---|
-| Binary Inspector | Read PE headers, sections, import modules and symbols, relocations, TLS and metadata | Read-only PE32+ header/section/import-symbol inspector; synthetic tests cover the separate Python tool, while Swift parser test coverage remains pending |
+| Binary Inspector | Read PE headers, sections, import modules and symbols, relocations, TLS and metadata | Read-only PE32+ header/section/import-symbol/relocation inspector with Swift synthetic fixtures and malformed-layout tests |
 | Executable Runtime | Map and execute compatible x86-64 code | Experimental bounded interpreter for selected synthetic instructions, arithmetic flags, short conditional branches, relative CALL/RET with a 64-entry return stack, and isolated PUSH/POP; synthetic memory is wired to bounded MOV base/SIB/displacement addressing forms |
 | Xbox API Compatibility | Implement only documented/observed platform interfaces | Not started |
 | Graphics Translation | Translate Xbox D3D12.X commands, resources and shaders toward Metal | Not started |
@@ -50,7 +50,7 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [x] Confirm successful simulator and unsigned iOS device-target builds in CI (Xcode 16.4).
 - [x] Add in-app document-picker import and local SHA-256 / PE32+ header / section / import-module inspection for an authorized executable.
 - [x] Parse named and ordinal symbols from PE32+ import lookup tables to build a first-pass API dependency inventory.
-- [ ] Add malformed-file and synthetic PE fixtures for the Swift parser; add delay-load imports, exports, relocation and exception-directory analysis.
+- [x] Add synthetic PE fixtures for the Swift parser, including malformed relocation blocks and sparse oversized files.\n- [x] Validate section/file alignment, image/header sizing, raw/virtual section bounds, overlap, and executable entry-point placement before RVA translation.\n- [ ] Add delay-load imports, exports, exception-directory analysis, and a tested import resolver.
 - [ ] Install and run the unsigned device build on physical M4 iPad Pro hardware (requires signing and device access).
 - [ ] Document iPadOS execution, signing, JIT and sandbox constraints.
 - [x] Add an interpreter-only x86-64 subset prototype (MOV immediate/register, ADD, SUB, XOR, CMP, short JMP/JZ/JNZ, PUSH/POP, NOP, relative CALL/RET) with bounded synthetic self-tests; no JIT or executable loading.
@@ -62,7 +62,7 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [ ] Determine a legally and technically viable CPU execution strategy for real workloads; the current interpreter is a limited test harness, not a production CPU backend.
 
 ### Phase 2 — Compatibility foundations
-- [ ] Add Swift unit tests for PE parsing, malformed inputs, import symbol decoding and import resolution.
+- [x] Add Swift unit tests for PE parsing, image layout, relocation inventory, JSON export, and malformed inputs.\n- [ ] Add import symbol fixtures and a tested import resolver.
 - [ ] Build an import-resolution model that maps each observed module/symbol to a documented compatibility status.
 - [ ] Define Xbox API compatibility interfaces from documented behavior.
 - [ ] Prototype texture-format and shader translation with synthetic inputs.
