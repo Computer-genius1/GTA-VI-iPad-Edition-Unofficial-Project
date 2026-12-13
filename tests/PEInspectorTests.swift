@@ -1077,7 +1077,43 @@ struct PEInspectorTestRunner {
             print("Validated relocation targets: \(report.relocationSummary.validatedTargetCount)")
             print("TLS callbacks: \(report.tlsInfo?.callbackCount ?? 0)")
 
-            let startup = try PEEntryPointExecutionProbe.run(url: executableURL, report: report)
+            // Exercise the complete relocation directory at a deliberately different
+            // guest base, then verify a real DIR64 target received the exact base delta.
+            let guestImageBase = report.imageBase + 0x0100_0000
+            var preferredImage = PEGuestAddressSpace(
+                url: executableURL, report: report, maximumCachedPages: 4_096
+            )
+            var rebasedImage = PEGuestAddressSpace(
+                url: executableURL, report: report,
+                guestImageBase: guestImageBase, maximumCachedPages: 4_096
+            )
+            guard let firstTargetText = report.relocationSummary.sampleTargetRVAs.first,
+                  let firstTargetRVA = UInt32(firstTargetText.replacingOccurrences(of: "0x", with: ""), radix: 16) else {
+                fatalError("The supplied executable did not expose a validated DIR64 sample target")
+            }
+            let originalPointer = try preferredImage.readUInt64(
+                at: report.imageBase + UInt64(firstTargetRVA)
+            )
+            let relocation = try PEGuestRelocationLoader.apply(report: report, to: &rebasedImage)
+            let relocatedPointer = try rebasedImage.readUInt64(
+                at: guestImageBase + UInt64(firstTargetRVA)
+            )
+            let expectedPointer = originalPointer.addingReportingOverflow(guestImageBase - report.imageBase)
+            guard !expectedPointer.overflow,
+                  relocatedPointer == expectedPointer.partialValue,
+                  relocation.blockCount == report.relocationSummary.blockCount,
+                  relocation.entryCount == report.relocationSummary.entryCount,
+                  relocation.dir64Applied == report.relocationSummary.validatedTargetCount else {
+                fatalError("The real executable relocation pass did not match the validated PE relocation inventory")
+            }
+            print("Swift relocation pass: \(relocation.blockCount) blocks, \(relocation.dir64Applied) DIR64 patches, \(relocation.absolutePaddingEntries) ABSOLUTE entries.")
+            print("Rebased sample pointer: 0x\(String(relocatedPointer, radix: 16, uppercase: true))")
+
+            // This runs the real PE loader again, initializes guest TLS/TEB/PEB state,
+            // executes both image TLS callbacks with DLL_PROCESS_ATTACH, and enters the PE entry point.
+            let startup = try PEEntryPointExecutionProbe.run(
+                url: executableURL, report: report, guestImageBase: guestImageBase
+            )
             print("Real-image entry-point probe returned: \(startup.stoppedByReturn)")
             print("Guest instructions executed: \(startup.instructionsExecuted)")
             print("Guest RAX: 0x\(String(startup[.rax], radix: 16, uppercase: true))")
