@@ -432,6 +432,30 @@ struct ContentView: View {
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.55))
                     .fixedSize(horizontal: false, vertical: true)
+                Text("PLATFORM SERVICE COVERAGE")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.cyan)
+                ForEach(PEGuestPlatformModuleCatalog.summaries(for: result.importLibraries)) { summary in
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack {
+                            Text(summary.category.displayName)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.84))
+                            Spacer()
+                            Text("\(summary.partiallyCoveredModuleCount)/\(summary.moduleCount) partial")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(summary.partiallyCoveredModuleCount > 0 ? .orange : .white.opacity(0.5))
+                        }
+                        Text("\(summary.supportedSymbolCount) of \(summary.symbolCount) imported symbols have guest stubs")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                    .padding(.vertical, 2)
+                }
+                Text("Service categories are inferred from imported module names. A partial count means at least one exact symbol has a tested guest stub; it does not mean the full module or Xbox service is compatible.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("IMPORTED FUNCTION SYMBOLS")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundStyle(.cyan)
