@@ -1,7 +1,7 @@
 import Foundation
 
 /// A bounded interpreter for a deliberately small x86-64 subset.
-/// It accepts only caller-provided synthetic byte sequences, never PE files.
+/// It accepts bounded instruction windows, including a single page fetched from a sparse PE guest image.
 protocol X64MemoryAccess {
     func readUInt8(at address: UInt64) throws -> UInt8
     func readUInt16(at address: UInt64) throws -> UInt16
