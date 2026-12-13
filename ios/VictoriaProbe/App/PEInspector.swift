@@ -980,7 +980,9 @@ struct PEExecutableCodeWindow: Sendable {
         }
 
         let maximumBytes = UInt64(X64Sandbox.maximumProgramBytes)
-        let lookback = maximumBytes / 2
+        // Keep a focused lookback around the entry point while leaving most of the
+        // bounded window available for forward calls into nearby startup helpers.
+        let lookback = min(UInt64(1_048_576), maximumBytes - pageSize)
         let candidateStart = entryPageRVA > lookback ? entryPageRVA - lookback : 0
         let segmentStart = UInt64(segment.virtualAddress)
         let start = max(segmentStart, candidateStart) & ~(pageSize - 1)
