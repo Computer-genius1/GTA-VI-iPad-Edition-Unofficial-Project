@@ -63,6 +63,7 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [x] Add a bounded read-only RVA view that reads file-backed data and synthesizes zero-fill bytes on demand.
 - [x] Add a capped patch overlay with separate runtime and loader write permissions; source files remain unchanged.
 - [x] Add a transactional DIR64 relocation applier for small synthetic images; no relocation is applied to the supplied executable.
+- [x] Validate each non-ABSOLUTE relocation target against mapped header/section ranges while inspecting the real file; relocation values remain unapplied.
 - [x] Add a static entry-point hexadecimal preview; no disassembly or execution is performed.
 - [ ] Install and run the unsigned device build on physical M4 iPad Pro hardware (requires signing and device access).
 - [ ] Document iPadOS execution, signing, JIT and sandbox constraints.
