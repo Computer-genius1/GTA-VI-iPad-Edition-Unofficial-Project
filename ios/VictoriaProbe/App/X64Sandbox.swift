@@ -824,7 +824,7 @@ struct X64Sandbox {
             case .initializerTableLimitExceeded: return "The CRT initializer table exceeded the bounded execution budget."
             case .importDispatchDepthExceeded: return "Nested guest import dispatch exceeded its safety depth."
             case .invalidInitialRegisterCount: return "The initial guest register file must contain exactly sixteen values."
-            case .guestProcessTerminated(let reason): return "Guest process terminated: \\(reason)"
+            case .guestProcessTerminated(let reason): return "Guest process terminated: \(reason)"
             }
         }
     }
