@@ -1378,17 +1378,17 @@ enum PEEntryPointExecutionProbeError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .relocationFailed(let reason):
-            return "PE relocation stage failed: \\(reason)"
+            return "PE relocation stage failed: \(reason)"
         case .tlsInitializationFailed(let reason):
-            return "PE TLS/TEB initialization failed: \\(reason)"
+            return "PE TLS/TEB initialization failed: \(reason)"
         case .tlsCallbackFailed(let index, let address, let reason):
-            return "TLS callback \\(index + 1) at 0x\\(String(address, radix: 16, uppercase: true)) failed: \\(reason)"
+            return "TLS callback \(index + 1) at 0x\(String(address, radix: 16, uppercase: true)) failed: \(reason)"
         case .tlsCallbackDidNotReturn(let index, let address):
-            return "TLS callback \\(index + 1) at 0x\\(String(address, radix: 16, uppercase: true)) did not return."
+            return "TLS callback \(index + 1) at 0x\(String(address, radix: 16, uppercase: true)) did not return."
         case .tlsCallbackStackMismatch(let index, let address, let expected, let actual):
-            return "TLS callback \\(index + 1) at 0x\\(String(address, radix: 16, uppercase: true)) corrupted RSP (expected 0x\\(String(expected, radix: 16)), got 0x\\(String(actual, radix: 16)))."
+            return "TLS callback \(index + 1) at 0x\(String(address, radix: 16, uppercase: true)) corrupted RSP (expected 0x\(String(expected, radix: 16)), got 0x\(String(actual, radix: 16)))."
         case .entryPointFailed(let reason):
-            return "PE entry-point execution stopped: \\(reason)"
+            return "PE entry-point execution stopped: \(reason)"
         }
     }
 }
