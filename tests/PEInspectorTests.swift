@@ -171,6 +171,17 @@ enum PEInspectorTests {
                 largeCodeWindow.cachedPageCount == 4_096 &&
                 largeCodeWindow.entryOffset == 0x10,
                 "PE entry-point code-window planner did not enforce the bounded 16 MiB / 4,096-page cap")
+        var largeExecutableCache = PEImagePageCache(
+            base: PEImageReadOnlyView(url: largeWindowURL, report: largeWindowReport),
+            maximumCachedPages: largeCodeWindow.cachedPageCount
+        )
+        let largeExecutableWindow = try largeExecutableCache.readExecutable(
+            rva: largeCodeWindow.startRVA,
+            count: largeCodeWindow.byteCount
+        )
+        require(largeExecutableWindow.count == 16_777_216 &&
+                largeExecutableCache.cachedPageCount == 4_096,
+                "Executable page cache did not fetch and retain the bounded 16 MiB code window")
 
         let bootstrapLibraries = [
             PEImportLibrary(module: "api-ms-win-core-sysinfo-l1-1-0.dll",
