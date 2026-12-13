@@ -17,6 +17,25 @@ enum X64SandboxTests {
             return false
         }
 
+        var bootstrapMemory = try! X64VirtualMemory(baseAddress: 0x50000, size: 64)
+        var bootstrapDispatcher = X64GuestImportDispatcher()
+        bootstrapDispatcher.register(.getCurrentProcessId)
+        let bootstrapStubAddress = X64GuestImportStub.getCurrentProcessId.guestAddress
+        let bootstrapCall = try! X64Sandbox.execute([
+            0x48,0xB8,
+            UInt8(truncatingIfNeeded: bootstrapStubAddress),
+            UInt8(truncatingIfNeeded: bootstrapStubAddress >> 8),
+            UInt8(truncatingIfNeeded: bootstrapStubAddress >> 16),
+            UInt8(truncatingIfNeeded: bootstrapStubAddress >> 24),
+            UInt8(truncatingIfNeeded: bootstrapStubAddress >> 32),
+            UInt8(truncatingIfNeeded: bootstrapStubAddress >> 40),
+            UInt8(truncatingIfNeeded: bootstrapStubAddress >> 48),
+            UInt8(truncatingIfNeeded: bootstrapStubAddress >> 56),
+            0xFF,0xD0,0xC3
+        ], memory: bootstrapMemory, importDispatcher: bootstrapDispatcher)
+        require(bootstrapCall[.rax] == 1,
+                "Guest import dispatcher did not handle an external indirect CALL")
+
         let guestStackMemory = try! X64VirtualMemory(baseAddress: 0x7000, size: 256)
         let guestStackTop: UInt64 = 0x70F8
         let guestStackCall = try! X64Sandbox.execute([
