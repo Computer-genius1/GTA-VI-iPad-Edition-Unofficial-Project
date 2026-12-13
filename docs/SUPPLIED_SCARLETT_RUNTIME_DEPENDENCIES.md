@@ -73,15 +73,36 @@ The PE entry-point RVA is `0x056A1EC8` (image VA `0x1456A1EC8`). A read-only dis
 
 This is static disassembly, not a trace from running the executable. It does not prove which later paths are reached. The current prototype can fetch up to a 16 MiB executable window (up to 4,096 4 KiB PE pages) containing the PE entry-point RVA and interpret a bounded x86-64 subset from the correct offset, including relative CALL/RET across page boundaries inside that window. Direct/indirect guest CALLs can request additional bounded code windows for executable targets outside the initial window; unsupported jumps and out-of-image targets still fail closed. For this file, the `.text` section clips the actual window to RVA `0x055A1000`–`0x05F41000` (2,464 pages), which includes the entry point, both TLS callbacks, and statically identified early startup helper targets.
 
-The guest process foundation now includes a sparse image address space, page-oriented DIR64 relocation overlay, bounded stack, TLS template/zero-fill and index initialization, TLS vector, rebased callback addresses, minimal TEB/PEB memory, GS-relative access, and bounded command-line/argv storage. A bounded TLS callback runner now executes callbacks before the entry point through on-demand guest code windows; the synthetic callback test passes, but the supplied executable's two callbacks have not yet been run. Twenty-three deterministic guest import stub types have synthetic tests: four Windows bootstrap APIs and nineteen CRT startup, initializer, argv/argc, locale, stdio, math, and thread-local cleanup helpers. Exact module/symbol matches are installed into the sparse guest IAT overlay and dispatched on guest CALL. The four Windows bootstrap pairs and `_initterm_e` have explicit source import-table evidence; the remaining CRT helper mappings are still provisional pending a complete cross-check against the 587 imported symbols.
+The guest process foundation now includes a sparse image address space, page-oriented DIR64 relocation overlay, bounded stack, TLS template/zero-fill and index initialization, TLS vector, rebased callback addresses, minimal TEB/PEB memory, GS-relative access, and bounded command-line/argv storage. A bounded TLS callback runner now executes callbacks before the entry point through on-demand guest code windows; the synthetic callback test passes, but the supplied executable's two callbacks have not yet been run. Twenty-three deterministic guest import stub types have synthetic tests: four Windows bootstrap APIs and nineteen CRT startup, initializer, argv/argc, locale, stdio, math, and thread-local cleanup helpers. All 23 module/symbol pairs were matched to exact IAT RVAs in the supplied import table and can be installed into the sparse guest IAT overlay. The other 564 of 587 imported symbols remain unresolved; no Xbox service adapters exist.
 
-The four Windows import pairs confirmed in the supplied executable are:
-- `api-ms-win-core-sysinfo-l1-1-0.dll!GetSystemTimeAsFileTime` — IAT RVA `0x06793BC0`
-- `api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentThreadId` — IAT RVA `0x067934B8`
-- `api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentProcessId` — IAT RVA `0x067934B0`
-- `api-ms-win-core-profile-l1-1-0.dll!QueryPerformanceCounter` — IAT RVA `0x06793550`
+The 23 implemented import pairs confirmed in the supplied executable are:
+| Module | Symbol | IAT RVA |
+|---|---|---:|
+| `api-ms-win-core-processthreads-l1-1-0.dll` | `GetCurrentProcessId` | `0x067934B0` |
+| `api-ms-win-core-processthreads-l1-1-0.dll` | `GetCurrentThreadId` | `0x067934B8` |
+| `api-ms-win-core-profile-l1-1-0.dll` | `QueryPerformanceCounter` | `0x06793550` |
+| `api-ms-win-core-sysinfo-l1-1-0.dll` | `GetSystemTimeAsFileTime` | `0x06793BC0` |
+| `api-ms-win-crt-stdio-l1-1-0.dll` | `__p__commode` | `0x067943B0` |
+| `api-ms-win-crt-stdio-l1-1-0.dll` | `_set_fmode` | `0x06794410` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `__p___argc` | `0x06794498` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `__p___argv` | `0x067944A0` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_configure_narrow_argv` | `0x067944B8` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_crt_atexit` | `0x067944C0` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_errno` | `0x067944C8` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_get_errno` | `0x067944D8` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_get_narrow_winmain_command_line` | `0x067944E0` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_initialize_narrow_environment` | `0x067944E8` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_initialize_onexit_table` | `0x067944F0` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_initterm` | `0x067944F8` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_initterm_e` | `0x06794500` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_register_onexit_function` | `0x06794518` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_register_thread_local_exe_atexit_callback` | `0x06794520` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_set_app_type` | `0x06794530` |
+| `api-ms-win-crt-runtime-l1-1-0.dll` | `_set_errno` | `0x06794538` |
+| `api-ms-win-crt-locale-l1-1-0.dll` | `_configthreadlocale` | `0x06794568` |
+| `api-ms-win-crt-math-l1-1-0.dll` | `__setusermatherr` | `0x067945D0` |
 
-Static disassembly also identifies `_initterm_e` from `api-ms-win-crt-runtime-l1-1-0.dll` at IAT RVA `0x06794500`; the entry path calls its thunk at VA `0x145F406D0` after the security-cookie routine. The guest dispatcher validates initializer arrays and recursively interprets non-null function pointers inside bounded executable code windows fetched on demand. It caps the table at 4,096 entries, aggregate initializer execution at 65,536 instructions, and nested depth at eight. `_initterm_e` stops on the first nonzero initializer result. Synthetic tests cover success and early failure; targets outside executable image sections fail closed.
+Static disassembly identifies `_initterm_e` at IAT RVA `0x06794500`; the entry path calls its thunk at VA `0x145F406D0` after the security-cookie routine. The remaining 564 imported symbols are not mapped by the current guest dispatcher. The guest dispatcher validates initializer arrays and recursively interprets non-null function pointers inside bounded executable code windows fetched on demand. It caps the table at 4,096 entries, aggregate initializer execution at 65,536 instructions, and nested depth at eight. `_initterm_e` stops on the first nonzero initializer result. Synthetic tests cover success and early failure; targets outside executable image sections fail closed.
 
 The actual file has been statically parsed against the current compatibility findings, but the Swift relocation/entry-point probe has not yet been run against this file. The executable still cannot run as a process: unsupported jumps and control flow outside executable image sections, most instructions, the full Windows x64 ABI, security-cookie initialization, exception/unwind handling, and most Windows/Xbox imports remain incomplete.
 
