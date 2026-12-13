@@ -34,6 +34,13 @@ struct PEImageMappingSegment: Sendable, Identifiable {
     var id: String { "\(name.lowercased())!\(virtualAddress)" }
 }
 
+struct PETLSInfo: Sendable {
+    let templateSize: UInt64
+    let zeroFillSize: UInt32
+    let characteristics: UInt32
+    let callbackCount: Int
+}
+
 struct PEDataDirectoryInfo: Sendable, Identifiable {
     let index: Int
     let name: String
@@ -111,6 +118,8 @@ struct PEInspectionReport: Sendable {
     let sectionNames: [String]
     let sectionDetails: [PESectionInfo]
     let dataDirectories: [PEDataDirectoryInfo]
+    let exceptionFunctionEntryCount: Int?
+    let tlsInfo: PETLSInfo?
     let importLibraries: [PEImportLibrary]
     let hasCLRHeader: Bool
 
@@ -203,7 +212,7 @@ struct PEInspectionReport: Sendable {
     var manifestJSON: String {
         let payload: [String: Any] = [
             "format": "Victoria PE Import Inventory",
-            "schemaVersion": 4,
+            "schemaVersion": 5,
             "fileName": fileName,
             "fileSize": fileSize,
             "sha256": sha256,
@@ -232,6 +241,15 @@ struct PEInspectionReport: Sendable {
                 ] as [String: Any]
             },
             "sparseMappedByteCount": sparseMappedByteCount,
+            "exceptionFunctionEntryCount": exceptionFunctionEntryCount as Any? ?? NSNull(),
+            "tls": tlsInfo.map { tls in
+                [
+                    "templateSize": tls.templateSize,
+                    "zeroFillSize": tls.zeroFillSize,
+                    "characteristics": String(format: "0x%08X", tls.characteristics),
+                    "callbackCount": tls.callbackCount
+                ] as [String: Any]
+            } as Any? ?? NSNull(),
             "dataDirectories": dataDirectories.map { directory in
                 [
                     "index": directory.index,
@@ -843,6 +861,102 @@ enum PEInspector {
             return String(decoding: data[offset..<terminator], as: UTF8.self)
         }
 
+        func rvaFromImageVA(_ address: UInt64) throws -> UInt32 {
+            guard address >= imageBase else { throw InspectionError.invalidTLSDirectory }
+            let relative = address - imageBase
+            guard relative < UInt64(sizeOfImage), relative <= UInt64(UInt32.max) else {
+                throw InspectionError.invalidTLSDirectory
+            }
+            return UInt32(relative)
+        }
+
+        var exceptionFunctionEntryCount: Int?
+        if directoryCount > 3, optionalSize >= 144 {
+            let exceptionRVA = try readUInt32(data, at: optional + 112 + 3 * 8)
+            let exceptionSize = try readUInt32(data, at: optional + 112 + 3 * 8 + 4)
+            if exceptionRVA != 0 || exceptionSize != 0 {
+                guard exceptionRVA != 0, exceptionSize > 0, exceptionSize % 12 == 0 else {
+                    throw InspectionError.invalidExceptionDirectory
+                }
+                _ = try fileOffset(for: exceptionRVA, length: Int(exceptionSize))
+                exceptionFunctionEntryCount = Int(exceptionSize / 12)
+            }
+        }
+
+        var tlsInfo: PETLSInfo?
+        if directoryCount > 9, optionalSize >= 192 {
+            let tlsRVA = try readUInt32(data, at: optional + 112 + 9 * 8)
+            let tlsSize = try readUInt32(data, at: optional + 112 + 9 * 8 + 4)
+            if tlsRVA != 0 || tlsSize != 0 {
+                guard tlsRVA != 0, tlsSize >= 40 else {
+                    throw InspectionError.invalidTLSDirectory
+                }
+                let tlsOffset = try fileOffset(for: tlsRVA, length: 40)
+                let templateStartVA = try readUInt64(data, at: tlsOffset)
+                let templateEndVA = try readUInt64(data, at: tlsOffset + 8)
+                let indexVA = try readUInt64(data, at: tlsOffset + 16)
+                let callbacksVA = try readUInt64(data, at: tlsOffset + 24)
+                let zeroFillSize = try readUInt32(data, at: tlsOffset + 32)
+                let tlsCharacteristics = try readUInt32(data, at: tlsOffset + 36)
+
+                var templateSize: UInt64 = 0
+                if templateStartVA != 0 || templateEndVA != 0 {
+                    guard templateStartVA != 0, templateEndVA >= templateStartVA else {
+                        throw InspectionError.invalidTLSDirectory
+                    }
+                    let templateRVA = try rvaFromImageVA(templateStartVA)
+                    _ = try rvaFromImageVA(templateEndVA)
+                    templateSize = templateEndVA - templateStartVA
+                    if templateSize > 0 {
+                        guard templateSize <= UInt64(Int.max) else {
+                            throw InspectionError.invalidTLSDirectory
+                        }
+                        _ = try fileOffset(for: templateRVA, length: Int(templateSize))
+                    }
+                }
+
+                if indexVA != 0 {
+                    let indexRVA = try rvaFromImageVA(indexVA)
+                    _ = try fileOffset(for: indexRVA, length: 4)
+                }
+
+                var callbackCount = 0
+                if callbacksVA != 0 {
+                    let callbacksRVA = try rvaFromImageVA(callbacksVA)
+                    var terminated = false
+                    for index in 0..<1024 {
+                        let (callbackRVA, overflow) = callbacksRVA.addingReportingOverflow(UInt32(index * 8))
+                        guard !overflow else { throw InspectionError.invalidTLSDirectory }
+                        let callbackOffset = try fileOffset(for: callbackRVA, length: 8)
+                        let callbackVA = try readUInt64(data, at: callbackOffset)
+                        if callbackVA == 0 {
+                            terminated = true
+                            break
+                        }
+                        let functionRVA = try rvaFromImageVA(callbackVA)
+                        let isExecutableCallback = sections.contains { section in
+                            let span = max(section.virtualSize, section.rawSize)
+                            return section.characteristics & 0x2000_0000 != 0 &&
+                                functionRVA >= section.virtualAddress &&
+                                UInt64(functionRVA) < UInt64(section.virtualAddress) + UInt64(span)
+                        }
+                        guard isExecutableCallback else {
+                            throw InspectionError.invalidTLSDirectory
+                        }
+                        callbackCount += 1
+                    }
+                    guard terminated else { throw InspectionError.invalidTLSDirectory }
+                }
+
+                tlsInfo = PETLSInfo(
+                    templateSize: templateSize,
+                    zeroFillSize: zeroFillSize,
+                    characteristics: tlsCharacteristics,
+                    callbackCount: callbackCount
+                )
+            }
+        }
+
         var importLibraries: [PEImportLibrary] = []
         var totalImportedSymbols = 0
         if directoryCount > 1, optionalSize >= 128 {
@@ -988,6 +1102,8 @@ enum PEInspector {
             sectionNames: sectionNames,
             sectionDetails: sectionDetails,
             dataDirectories: dataDirectories,
+            exceptionFunctionEntryCount: exceptionFunctionEntryCount,
+            tlsInfo: tlsInfo,
             importLibraries: importLibraries,
             hasCLRHeader: clrPresent,
             hasResourceDirectory: resourcePresent,
@@ -1043,6 +1159,8 @@ enum PEInspector {
         case invalidRVA
         case invalidImportName
         case invalidRelocationTable
+        case invalidExceptionDirectory
+        case invalidTLSDirectory
         case invalidImportTable
         case fileTooLarge
         case truncatedFile
@@ -1058,6 +1176,8 @@ enum PEInspector {
             case .invalidRVA: return "The PE contains an invalid relative virtual address."
             case .invalidImportName: return "The PE import table contains an invalid module name."
             case .invalidRelocationTable: return "The PE base-relocation directory is malformed or exceeds the safety limits."
+            case .invalidExceptionDirectory: return "The PE exception directory is malformed or outside raw section data."
+            case .invalidTLSDirectory: return "The PE TLS directory, template, index, or callback array is invalid."
             case .invalidImportTable: return "The PE import table exceeds the symbol safety limit."
             case .fileTooLarge: return "The selected executable exceeds the 512 MiB inspection safety limit."
             case .truncatedFile: return "The selected file is truncated or malformed."
