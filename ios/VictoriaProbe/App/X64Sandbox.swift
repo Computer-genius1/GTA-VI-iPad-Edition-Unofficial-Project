@@ -665,18 +665,41 @@ struct X64Sandbox {
                               stoppedByReturn: true, flags: flags, memory: memoryState)
             }
 
-            // CALL rel32: save the next instruction address, then enter a bounded target.
+            // CALL rel32: local calls use the current window; distant guest functions
+            // are dispatched through a bounded on-demand PE code window.
             if opcode == 0xE8 && rex == 0 {
-                guard callStack.count < maximumCallDepth else { throw SandboxError.callStackOverflow }
                 let rawDisplacement = try readUInt32(bytes, at: &ip)
                 let displacement = Int64(Int32(bitPattern: rawDisplacement))
-                let target64 = Int64(ip) + displacement
-                guard target64 >= 0 && target64 < Int64(bytes.count) else {
-                    throw SandboxError.invalidBranchTarget
+                let targetOffset = Int64(ip) + displacement
+                if targetOffset >= 0 && targetOffset < Int64(bytes.count) {
+                    guard callStack.count < maximumCallDepth else { throw SandboxError.callStackOverflow }
+                    if usesGuestStack { try pushStackValue(UInt64(ip)) }
+                    callStack.append(ip)
+                    ip = Int(targetOffset)
+                } else {
+                    let (nextAddress, baseOverflow) = programBaseAddress.addingReportingOverflow(UInt64(ip))
+                    guard !baseOverflow else { throw SandboxError.invalidBranchTarget }
+                    let targetAddress: UInt64
+                    if displacement >= 0 {
+                        let (value, overflow) = nextAddress.addingReportingOverflow(UInt64(displacement))
+                        guard !overflow else { throw SandboxError.invalidBranchTarget }
+                        targetAddress = value
+                    } else {
+                        let (value, underflow) = nextAddress.subtractingReportingOverflow(UInt64(-displacement))
+                        guard !underflow else { throw SandboxError.invalidBranchTarget }
+                        targetAddress = value
+                    }
+                    guard var dispatcher = importDispatcherState,
+                          try dispatcher.invoke(
+                            target: targetAddress,
+                            isCall: true,
+                            registers: &registers,
+                            memory: &memoryState
+                          ) else {
+                        throw SandboxError.invalidBranchTarget
+                    }
+                    importDispatcherState = dispatcher
                 }
-                if usesGuestStack { try pushStackValue(UInt64(ip)) }
-                callStack.append(ip)
-                ip = Int(target64)
                 executed += 1
                 continue
             }
@@ -1065,7 +1088,7 @@ struct X64Sandbox {
                             }
                             ip = Int(targetOffset)
                         } else if operation == 2, var dispatcher = importDispatcherState {
-                            if try dispatcher.invoke(target: operand, registers: &registers, memory: &memoryState) {
+                            if try dispatcher.invoke(target: operand, isCall: operation == 2, registers: &registers, memory: &memoryState) {
                                 importDispatcherState = dispatcher
                             } else {
                                 throw SandboxError.invalidBranchTarget
