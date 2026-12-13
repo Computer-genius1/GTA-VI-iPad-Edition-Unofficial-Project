@@ -13,6 +13,38 @@ struct PEImportLibrary: Sendable, Identifiable {
     var id: String { module.lowercased() }
 }
 
+enum PEImportCompatibilityStatus: String, Codable, Sendable {
+    case implemented
+    case partial
+    case unsupported
+    case unreviewed
+}
+
+struct PEImportAssessment: Sendable, Identifiable {
+    let module: String
+    let symbol: String
+    let status: PEImportCompatibilityStatus
+    let evidence: String
+    var id: String { "\(module.lowercased())!\(symbol)" }
+}
+
+/// Entries are added only when a corresponding adapter has implementation and test evidence.
+/// An absent entry deliberately remains unreviewed; module-name heuristics are not compatibility proof.
+enum PEImportCompatibilityCatalog {
+    static let entries: [String: (PEImportCompatibilityStatus, String)] = [:]
+
+    static func assessment(module: String, symbol: String) -> PEImportAssessment {
+        let key = "\(module.lowercased())!\(symbol)"
+        let record = entries[key]
+        return PEImportAssessment(
+            module: module,
+            symbol: symbol,
+            status: record?.0 ?? .unreviewed,
+            evidence: record?.1 ?? "No tested compatibility adapter is registered."
+        )
+    }
+}
+
 struct PEInspectionReport: Sendable {
     let fileName: String
     let fileSize: Int
@@ -26,6 +58,15 @@ struct PEInspectionReport: Sendable {
 
     var importedModules: [String] { importLibraries.map(\.module) }
     var importedSymbolCount: Int { importLibraries.reduce(0) { $0 + $1.symbols.count } }
+    var importAssessments: [PEImportAssessment] {
+        importLibraries.flatMap { library in
+            library.symbols.map { PEImportCompatibilityCatalog.assessment(module: library.module, symbol: $0) }
+        }
+    }
+    var implementedImportCount: Int { importAssessments.filter { $0.status == .implemented }.count }
+    var partialImportCount: Int { importAssessments.filter { $0.status == .partial }.count }
+    var unsupportedImportCount: Int { importAssessments.filter { $0.status == .unsupported }.count }
+    var unreviewedImportCount: Int { importAssessments.filter { $0.status == .unreviewed }.count }
     let hasResourceDirectory: Bool
 
     var matchesRecordedReferenceHash: Bool {
@@ -78,7 +119,7 @@ struct PEInspectionReport: Sendable {
     var manifestJSON: String {
         let payload: [String: Any] = [
             "format": "Victoria PE Import Inventory",
-            "schemaVersion": 1,
+            "schemaVersion": 2,
             "fileName": fileName,
             "fileSize": fileSize,
             "sha256": sha256,
@@ -89,6 +130,14 @@ struct PEInspectionReport: Sendable {
                 [
                     "module": library.module,
                     "symbols": library.symbols
+                ] as [String: Any]
+            },
+            "compatibilityAssessments": importAssessments.map { assessment in
+                [
+                    "module": assessment.module,
+                    "symbol": assessment.symbol,
+                    "status": assessment.status.rawValue,
+                    "evidence": assessment.evidence
                 ] as [String: Any]
             }
         ]
