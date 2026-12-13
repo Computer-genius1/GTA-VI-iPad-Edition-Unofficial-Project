@@ -88,6 +88,43 @@ enum X64SandboxTests {
         let inittermMemory = inittermResult.memory as! X64VirtualMemory
         require((try! inittermMemory.readUInt32(at: 0x50020)) == 1,
                 "Guest _initterm did not invoke all non-null initializer functions")
+        var pagedInitializerMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x40000)
+        try! pagedInitializerMemory.writeUInt64(0x70000, at: 0x50000)
+        try! pagedInitializerMemory.writeUInt64(X64GuestImportStub.initterm.guestAddress, at: 0x40100)
+        let pagedInitializerCode: [UInt8] = [
+            0x48,0xB9,0x00,0x00,0x05,0x00,0,0,0,0,
+            0x48,0xBA,0x08,0x00,0x05,0x00,0,0,0,0,
+            0xFF,0x15,0xE6,0,0,0,
+            0xC3
+        ]
+        let distantInitializerCode: [UInt8] = [
+            0x48,0xB8,0x20,0x00,0x06,0,0,0,0,0,
+            0xC7,0x00,1,0,0,0,
+            0xC3
+        ]
+        let initializerProvider: X64CodeWindowProvider = { targetAddress, _ in
+            guard targetAddress == 0x70000 else {
+                throw X64Sandbox.SandboxError.invalidBranchTarget
+            }
+            return (distantInitializerCode, 0x70000)
+        }
+        var pagedInitializerDispatcher = X64GuestImportDispatcher()
+        pagedInitializerDispatcher.register(.initterm)
+        pagedInitializerDispatcher.configure(
+            codeWindow: pagedInitializerCode,
+            codeBaseAddress: 0x40000,
+            codeWindowProvider: initializerProvider
+        )
+        let pagedInitializerResult = try! X64Sandbox.execute(
+            pagedInitializerCode,
+            memory: pagedInitializerMemory,
+            programBaseAddress: 0x40000,
+            initialStackPointer: 0x7FFF8,
+            importDispatcher: pagedInitializerDispatcher
+        )
+        let pagedInitializerResultMemory = pagedInitializerResult.memory as! X64VirtualMemory
+        require((try! pagedInitializerResultMemory.readUInt32(at: 0x60020)) == 1,
+                "CRT initializer dispatcher did not fetch and execute a callback from a second code window")
         var atexitMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
         try! atexitMemory.writeUInt64(
             X64GuestImportStub.registerThreadLocalAtexitCallback.guestAddress,
