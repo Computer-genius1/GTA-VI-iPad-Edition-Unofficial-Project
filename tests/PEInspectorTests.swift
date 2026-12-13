@@ -73,6 +73,26 @@ enum PEInspectorTests {
         put16(0, at: 0x2E0) // Hint
         (Array("TestFunction".utf8) + [0]).enumerated().forEach { bytes[0x2E2 + $0.offset] = $0.element }
 
+        // One AMD64 runtime-function entry in the exception directory.
+        put32(0x11A0, at: optional + 112 + 3 * 8)
+        put32(12, at: optional + 112 + 3 * 8 + 4)
+        put32(0x1010, at: 0x3A0)
+        put32(0x1020, at: 0x3A4)
+        put32(0x11B0, at: 0x3A8)
+
+        // TLS directory with a four-byte template and one executable callback.
+        put32(0x1140, at: optional + 112 + 9 * 8)
+        put32(40, at: optional + 112 + 9 * 8 + 4)
+        put64(0x140001180, at: 0x340)
+        put64(0x140001184, at: 0x348)
+        put64(0x140001188, at: 0x350)
+        put64(0x140001170, at: 0x358)
+        put32(8, at: 0x360)
+        put32(0, at: 0x364)
+        put64(0x140001010, at: 0x370)
+        put64(0, at: 0x378)
+        put32(0x12345678, at: 0x380)
+
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
             .appendingPathExtension("exe")
@@ -240,10 +260,17 @@ enum PEInspectorTests {
                 "PE section permission decoding failed")
         require(report.importLibraries.count == 1 && report.importedSymbolCount == 2,
                 "PE import descriptor/symbol parsing failed")
-        require(report.dataDirectories.count == 2 &&
+        require(report.dataDirectories.count == 4 &&
                 report.dataDirectories.contains(where: { $0.name == "Import" && $0.address == 0x1040 }) &&
-                report.dataDirectories.contains(where: { $0.name == "Base Relocation" && $0.address == 0x1000 }),
+                report.dataDirectories.contains(where: { $0.name == "Exception" && $0.address == 0x11A0 }) &&
+                report.dataDirectories.contains(where: { $0.name == "Base Relocation" && $0.address == 0x1000 }) &&
+                report.dataDirectories.contains(where: { $0.name == "TLS" && $0.address == 0x1140 }),
                 "PE data-directory inventory failed")
+        require(report.exceptionFunctionEntryCount == 1,
+                "PE exception directory entry count was incorrect")
+        require(report.tlsInfo?.templateSize == 4 && report.tlsInfo?.zeroFillSize == 8 &&
+                report.tlsInfo?.callbackCount == 1,
+                "PE TLS template or callback inventory failed")
         require(report.importLibraries.first?.module == "test.dll" &&
                 report.importLibraries.first?.symbols == ["TestFunction", "Ordinal 7"],
                 "Named and ordinal import decoding failed")
@@ -261,13 +288,18 @@ enum PEInspectorTests {
         require(!unknown.evidence.isEmpty, "Unreviewed imports must include an evidence note")
 
         let json = try JSONSerialization.jsonObject(with: Data(report.manifestJSON.utf8)) as? [String: Any]
-        require(json?["schemaVersion"] as? Int == 4, "PE manifest schema version was incorrect")
+        require(json?["schemaVersion"] as? Int == 5, "PE manifest schema version was incorrect")
         let layoutJSON = json?["imageLayout"] as? [String: Any]
         require(layoutJSON?["imageBase"] as? String == "0x0000000140000000",
                 "PE image layout was missing from JSON export")
         let directoriesJSON = json?["dataDirectories"] as? [[String: Any]]
-        require(directoriesJSON?.count == 2,
+        require(directoriesJSON?.count == 4,
                 "PE data-directory inventory was missing from JSON export")
+        let tlsJSON = json?["tls"] as? [String: Any]
+        require(tlsJSON?["callbackCount"] as? Int == 1,
+                "TLS summary was missing from JSON export")
+        require(json?["exceptionFunctionEntryCount"] as? Int == 1,
+                "Exception directory count was missing from JSON export")
         let importsJSON = json?["imports"] as? [[String: Any]]
         require(importsJSON?.first?["module"] as? String == "test.dll",
                 "Import module inventory was missing from JSON export")
