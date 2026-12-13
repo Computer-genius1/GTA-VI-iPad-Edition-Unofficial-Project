@@ -114,6 +114,84 @@ enum PEInspectorTests {
         try Data(bytes).write(to: url)
 
         let report = try PEInspector.inspect(url: url)
+
+        // Independent two-section PE fixture for PE32+ load-configuration pointers.
+        var loadConfigBytes = Array(repeating: UInt8.zero, count: 0x600)
+        func lcPut16(_ value: UInt16, at offset: Int) {
+            loadConfigBytes[offset] = UInt8(truncatingIfNeeded: value)
+            loadConfigBytes[offset + 1] = UInt8(truncatingIfNeeded: value >> 8)
+        }
+        func lcPut32(_ value: UInt32, at offset: Int) {
+            for index in 0..<4 {
+                loadConfigBytes[offset + index] = UInt8(truncatingIfNeeded: value >> (index * 8))
+            }
+        }
+        func lcPut64(_ value: UInt64, at offset: Int) {
+            for index in 0..<8 {
+                loadConfigBytes[offset + index] = UInt8(truncatingIfNeeded: value >> (index * 8))
+            }
+        }
+        loadConfigBytes[0] = 0x4D
+        loadConfigBytes[1] = 0x5A
+        lcPut32(0x80, at: 0x3C)
+        loadConfigBytes[0x80] = 0x50
+        loadConfigBytes[0x81] = 0x45
+        lcPut16(0x8664, at: 0x84)
+        lcPut16(2, at: 0x86)
+        lcPut16(240, at: 0x94)
+        let lcOptional = 0x98
+        lcPut16(0x20B, at: lcOptional)
+        lcPut32(0x1010, at: lcOptional + 16)
+        lcPut64(0x140000000, at: lcOptional + 24)
+        lcPut32(0x1000, at: lcOptional + 32)
+        lcPut32(0x200, at: lcOptional + 36)
+        lcPut32(0x3000, at: lcOptional + 56)
+        lcPut32(0x200, at: lcOptional + 60)
+        lcPut16(2, at: lcOptional + 68)
+        lcPut16(0x8160, at: lcOptional + 70)
+        lcPut32(16, at: lcOptional + 108)
+        lcPut32(0x2000, at: lcOptional + 112 + 10 * 8)
+        lcPut32(148, at: lcOptional + 112 + 10 * 8 + 4)
+
+        let lcText = lcOptional + 240
+        for (index, byte) in Array(".text".utf8).enumerated() {
+            loadConfigBytes[lcText + index] = byte
+        }
+        lcPut32(0x200, at: lcText + 8)
+        lcPut32(0x1000, at: lcText + 12)
+        lcPut32(0x200, at: lcText + 16)
+        lcPut32(0x200, at: lcText + 20)
+        lcPut32(0x60000020, at: lcText + 36)
+        let lcData = lcText + 40
+        for (index, byte) in Array(".data".utf8).enumerated() {
+            loadConfigBytes[lcData + index] = byte
+        }
+        lcPut32(0x200, at: lcData + 8)
+        lcPut32(0x2000, at: lcData + 12)
+        lcPut32(0x200, at: lcData + 16)
+        lcPut32(0x400, at: lcData + 20)
+        lcPut32(0xC0000040, at: lcData + 36)
+        lcPut32(148, at: 0x400)
+        lcPut64(0x140002080, at: 0x400 + 88)
+        lcPut64(0x140002088, at: 0x400 + 112)
+        lcPut64(0x140002090, at: 0x400 + 120)
+
+        let loadConfigURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("exe")
+        defer { try? FileManager.default.removeItem(at: loadConfigURL) }
+        try Data(loadConfigBytes).write(to: loadConfigURL)
+        let loadConfigReport = try PEInspector.inspect(url: loadConfigURL)
+        require(loadConfigReport.loadConfigInfo?.declaredSize == 148,
+                "PE load-configuration declared size was not parsed")
+        require(loadConfigReport.loadConfigInfo?.securityCookieRVA == 0x2080,
+                "PE load-configuration security-cookie VA was not converted to an RVA")
+        require(loadConfigReport.loadConfigInfo?.guardCFCheckPointerRVA == 0x2088 &&
+                loadConfigReport.loadConfigInfo?.guardCFDispatchPointerRVA == 0x2090,
+                "PE load-configuration CFG pointer RVAs were not parsed")
+        require(loadConfigReport.loadConfigInfo?.guardCFFunctionTableRVA == nil &&
+                loadConfigReport.loadConfigInfo?.guardCFFunctionCount == 0,
+                "PE load-configuration empty CFG table was decoded incorrectly")
         require(report.architecture == "x86-64", "PE inspector architecture identification failed")
         require(report.imageBase == 0x140000000 && report.entryPointRVA == 0x1010,
                 "PE image base or entry point inventory failed")
