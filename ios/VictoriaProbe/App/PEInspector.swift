@@ -35,10 +35,13 @@ struct PEImageMappingSegment: Sendable, Identifiable {
 }
 
 struct PETLSInfo: Sendable {
+    let templateRVA: UInt32?
     let templateSize: UInt64
+    let indexRVA: UInt32?
     let zeroFillSize: UInt32
     let characteristics: UInt32
-    let callbackCount: Int
+    let callbackRVAs: [UInt32]
+    var callbackCount: Int { callbackRVAs.count }
 }
 
 struct PEExceptionSummary: Sendable {
@@ -1737,11 +1740,13 @@ enum PEInspector {
                 let tlsCharacteristics = try readUInt32(data, at: tlsOffset + 36)
 
                 var templateSize: UInt64 = 0
+                var tlsTemplateRVA: UInt32?
                 if templateStartVA != 0 || templateEndVA != 0 {
                     guard templateStartVA != 0, templateEndVA >= templateStartVA else {
                         throw InspectionError.invalidTLSDirectory
                     }
                     let templateRVA = try rvaFromImageVA(templateStartVA)
+                    tlsTemplateRVA = templateRVA
                     _ = try rvaFromImageVA(templateEndVA)
                     templateSize = templateEndVA - templateStartVA
                     if templateSize > 0 {
@@ -1752,8 +1757,10 @@ enum PEInspector {
                     }
                 }
 
+                var tlsIndexRVA: UInt32?
                 if indexVA != 0 {
                     let indexRVA = try rvaFromImageVA(indexVA)
+                    tlsIndexRVA = indexRVA
                     let indexIsWritable = sections.contains { section in
                         let span = max(section.virtualSize, section.rawSize)
                         return section.characteristics & 0x8000_0000 != 0 &&
@@ -1763,7 +1770,7 @@ enum PEInspector {
                     guard indexIsWritable else { throw InspectionError.invalidTLSDirectory }
                 }
 
-                var callbackCount = 0
+                var tlsCallbackRVAs: [UInt32] = []
                 if callbacksVA != 0 {
                     let callbacksRVA = try rvaFromImageVA(callbacksVA)
                     var terminated = false
@@ -1786,16 +1793,18 @@ enum PEInspector {
                         guard isExecutableCallback else {
                             throw InspectionError.invalidTLSDirectory
                         }
-                        callbackCount += 1
+                        tlsCallbackRVAs.append(functionRVA)
                     }
                     guard terminated else { throw InspectionError.invalidTLSDirectory }
                 }
 
                 tlsInfo = PETLSInfo(
+                    templateRVA: tlsTemplateRVA,
                     templateSize: templateSize,
+                    indexRVA: tlsIndexRVA,
                     zeroFillSize: zeroFillSize,
                     characteristics: tlsCharacteristics,
-                    callbackCount: callbackCount
+                    callbackRVAs: tlsCallbackRVAs
                 )
             }
         }
