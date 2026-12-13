@@ -220,8 +220,23 @@ struct ContentView: View {
             }
             let outcome = await Task.detached(priority: .userInitiated) {
                 do {
-                    let result = try PEEntryPointExecutionProbe.run(url: url, report: report)
-                    return "Guest interpreter returned after \(result.instructionsExecuted) instructions. RAX=0x\(String(result[.rax], radix: 16, uppercase: true)). This is not yet proof of a playable game."
+                    let probe = try PEEntryPointExecutionProbe.runDetailed(url: url, report: report)
+                    let relocation = probe.relocation.map {
+                        "Relocations: \($0.dir64Applied) DIR64 patches across \($0.blockCount) blocks"
+                    } ?? "Relocations: not run"
+                    let imports = probe.importBinding.map {
+                        "Imports: \($0.boundCount) bound, \($0.unresolvedCount) unresolved, \($0.missingIATSlotCount) missing IAT slots"
+                    } ?? "Import binding: not run"
+                    return """
+                    Guest entry point: 0x\(String(probe.entryPointAddress, radix: 16, uppercase: true))
+                    Guest image base: 0x\(String(probe.guestImageBase, radix: 16, uppercase: true))
+                    Code window: \(probe.codeWindowByteCount) bytes
+                    \(relocation)
+                    TLS callbacks returned: \(probe.tlsCallbackCount) (\(probe.tlsCallbackInstructions) instructions)
+                    \(imports)
+                    Interpreter returned after \(probe.execution.instructionsExecuted) instructions. RAX=0x\(String(probe.execution[.rax], radix: 16, uppercase: true)).
+                    This is not yet proof of a playable game.
+                    """
                 } catch {
                     return "Interpreter stopped safely: \(error.localizedDescription)"
                 }
