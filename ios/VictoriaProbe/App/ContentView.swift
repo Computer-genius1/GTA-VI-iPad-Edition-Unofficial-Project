@@ -97,7 +97,7 @@ struct ContentView: View {
                             .tracking(2)
                             .foregroundStyle(.cyan)
 
-                        Text("Select your authorized game_scarlett_master.exe copy to inspect its PE32+ headers, imports and SHA-256 locally. The file is not uploaded, launched, modified or decrypted.")
+                        Text("Select your authorized game_scarlett_master.exe copy to inspect its PE32+ headers, imports and SHA-256 locally. The source file is not uploaded, launched, modified or decrypted; experimental loader patches remain in a separate guest-memory overlay.")
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.68))
                             .fixedSize(horizontal: false, vertical: true)
