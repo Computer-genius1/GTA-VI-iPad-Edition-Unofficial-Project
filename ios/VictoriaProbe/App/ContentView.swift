@@ -234,7 +234,7 @@ struct ContentView: View {
                     \(relocation)
                     TLS callbacks returned: \(probe.tlsCallbackCount) (\(probe.tlsCallbackInstructions) instructions)
                     \(imports)
-                    Interpreter returned after \(probe.execution.instructionsExecuted) instructions. RAX=0x\(String(probe.execution[.rax], radix: 16, uppercase: true)).
+                    Interpreter executed \(probe.execution.instructionsExecuted) instructions; entry point returned: \(probe.execution.stoppedByReturn). RAX=0x\(String(probe.execution[.rax], radix: 16, uppercase: true)).
                     This is not yet proof of a playable game.
                     """
                 } catch {
