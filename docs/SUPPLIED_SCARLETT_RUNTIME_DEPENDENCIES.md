@@ -15,12 +15,15 @@ This document records metadata from the locally supplied `game_scarlett_master.e
 - Section count: 10
 - Import libraries: 68
 - Imported symbols: 587
-- Base-relocation entries: 599,676
-- TLS callbacks: 2
+- Base-relocation directory: RVA `0x0AF41000`, size `0x12A350`
+- Base-relocation entries: 599,676 (598,282 DIR64; 1,394 ABSOLUTE)
+- TLS template: RVA `0x0AF3D000`, size `0x1480`; zero-fill: 0
+- TLS index RVA: `0x06E08B2C`
+- TLS callback RVAs: `0x055DD4F4`, `0x055E2EBC`
 - AMD64 runtime-function entries: 299,257
 - Unique unwind-info records: 8,653
 
-The local file's SHA-256 matches the historical fingerprint already recorded in project notes. That is a consistency check only.
+The file was re-opened and statically parsed in the current session. Its SHA-256 matches the historical fingerprint already recorded in project notes; this is a consistency check only, not proof of provenance or authenticity.
 
 ## Section layout
 
@@ -37,7 +40,7 @@ The local file's SHA-256 matches the historical fingerprint already recorded in 
 | `.reloc` | `0x0AF41000` | `0x12A350` | `0x12A400` | R-- |
 | `.xbld` | `0x0B06C000` | `0xDC` | `0x200` | RW- |
 
-The image is not suitable for the current 1 MiB synthetic CPU sandbox as a whole. A real loader must preserve sparse/segmented backing and avoid allocating a single giant buffer or one dictionary entry per relocation.
+The 185 MiB image is still too large to load as one contiguous buffer. The current design uses sparse, section-backed reads and a page-oriented patch overlay. Static relocation preflight found 2,763 blocks and 598,282 unique DIR64 targets; all targets map to image sections and the 4,786,256 patched bytes fit the current 8 MiB overlay cap.
 
 ## High-impact import families
 
@@ -68,12 +71,12 @@ The PE entry-point RVA is `0x056A1EC8` (image VA `0x1456A1EC8`). A read-only dis
 - The next startup routine at `0x1456A1D54` references Xbox memory-allocation-hook state and calls internal routines before progressing further.
 - It contains indirect calls through image memory and branches based on initialization state. This means the IAT, writable data, stack, relative branches, and indirect control flow must all be correct before the startup path can proceed.
 
-This is static disassembly, not a trace from running the executable. It does not prove which later paths are reached. The current prototype can fetch up to a 16 MiB executable window (up to 4,096 4 KiB PE pages) containing the PE entry-point RVA and interpret a bounded x86-64 subset from the correct offset, including relative CALL/RET across 4 KiB page boundaries inside that window. It has a sparse guest image address space, a bounded guest stack and TLS block, a page-oriented DIR64 relocation overlay, TLS template/zero-fill and index initialization, and callback-address rebasing (callbacks are not executed). Four deterministic guest-side adapters now have synthetic tests. An exact module/symbol resolver installs their guest stubs into the sparse guest IAT overlay, and the bounded interpreter dispatches indirect CALLs to those stubs. They use fixed guest values rather than host services. The four exact import pairs observed in the supplied executable are:
-- `api-ms-win-core-sysinfo-l1-1-0.dll!GetSystemTimeAsFileTime`
-- `api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentThreadId`
-- `api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentProcessId`
-- `api-ms-win-core-profile-l1-1-0.dll!QueryPerformanceCounter`
-All other imported symbols remain unresolved; this is a narrow bootstrap subset, not a Windows API implementation. The module/symbol mapping still needs validation against the supplied executable's complete import table. The executable still cannot run as a process: control flow leaving the 16 MiB window, most instructions, the full Windows x64 ABI, TLS callback execution, security-cookie initialization, exception/unwind handling, and most Windows/Xbox imports remain incomplete. The actual supplied executable has not been re-opened or run through this new path in the current session.
+This is static disassembly, not a trace from running the executable. It does not prove which later paths are reached. The current prototype can fetch up to a 16 MiB executable window (up to 4,096 4 KiB PE pages) containing the PE entry-point RVA and interpret a bounded x86-64 subset from the correct offset, including relative CALL/RET across 4 KiB page boundaries inside that window. For this file, the `.text` section clips the actual window to RVA `0x055A1000`–`0x05F41000` (2,464 pages), which includes the entry point, both TLS callbacks, and the statically identified early startup helper targets. It has a sparse guest image address space, a bounded guest stack and TLS block, a page-oriented DIR64 relocation overlay, TLS template/zero-fill and index initialization, and callback-address rebasing (callbacks are not executed). Four deterministic guest-side adapters now have synthetic tests. An exact module/symbol resolver installs their guest stubs into the sparse guest IAT overlay, and the bounded interpreter dispatches indirect CALLs to those stubs. They use fixed guest values rather than host services. The four exact import pairs observed in the supplied executable are:
+- `api-ms-win-core-sysinfo-l1-1-0.dll!GetSystemTimeAsFileTime` — IAT RVA `0x06793BC0`
+- `api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentThreadId` — IAT RVA `0x067934B8`
+- `api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentProcessId` — IAT RVA `0x067934B0`
+- `api-ms-win-core-profile-l1-1-0.dll!QueryPerformanceCounter` — IAT RVA `0x06793550`
+All four module/symbol pairs were confirmed in the re-opened import table and have deterministic guest-only stubs with synthetic call tests. The other 583 imports remain unresolved; this is a narrow bootstrap subset, not a Windows API implementation. Static disassembly identifies `_initterm_e` from `api-ms-win-core-crt-runtime-l1-1-0.dll` at IAT RVA `0x06794500` as the next important startup dependency: the entry path calls its thunk at VA `0x145F406D0` after the security-cookie routine. Implementing `_initterm_e` correctly requires iterating and invoking the guest initializer table, not returning a fake success value. The actual file has been statically parsed against the current compatibility findings, but the Swift relocation/entry-point probe has not yet been run against this file. The executable still cannot run as a process: control flow leaving the 16 MiB window, most instructions, the full Windows x64 ABI, TLS callback execution, exception/unwind handling, and most Windows/Xbox imports remain incomplete.
 
 ## Load-configuration metadata
 
@@ -92,7 +95,7 @@ The next real milestones are:
 5. Build and test platform adapters one family at a time, beginning with basic process/thread, memory, synchronization, file, and timing services.
 6. Only after the non-graphics startup path is understood should graphics, audio, input, networking, and Xbox-specific subsystems be tackled.
 
-The current repository has a bounded x86-64 interpreter, a 16 MiB-window PE entry-point probe, sparse guest image/stack memory, a page-oriented DIR64 relocation overlay, and four deterministic guest bootstrap import stubs. The relocation path is capped at a 2 MiB directory, 1,000,000 entries, and 8 MiB of patched bytes; the reported Scarlett relocation directory (0x12A400 bytes, 599,676 entries) is within those numeric limits, but its complete relocation pass has not been tested against the actual executable in this session. There is still no complete PE loader, cross-window instruction fetch, TLS callback execution, full x86-64 execution engine, broad import resolver/dispatcher, Windows/Xbox ABI, or D3D12-to-Metal backend. The supplied executable is not currently runnable by the iPad app.
+The current repository has a bounded x86-64 interpreter, a 16 MiB-window PE entry-point probe, sparse guest image/stack/TLS memory, a page-oriented DIR64 relocation overlay, and four deterministic guest bootstrap import stubs. The relocation path is capped at a 2 MiB directory, 1,000,000 entries, and 8 MiB of patched bytes. The actual file's relocation directory (`0x12A350` bytes, 599,676 entries) is within those limits, and static parsing verified 598,282 unique DIR64 targets; the Swift relocation pass itself has not yet been run against the actual executable. There is still no complete PE loader, cross-window instruction fetch, TLS callback execution, full x86-64 execution engine, broad import resolver/dispatcher, Windows/Xbox ABI, or D3D12-to-Metal backend. The supplied executable is not currently runnable by the iPad app.
 
 ## Safety and distribution
 
