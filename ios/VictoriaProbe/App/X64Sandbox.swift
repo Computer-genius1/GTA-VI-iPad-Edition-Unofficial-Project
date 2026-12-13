@@ -323,6 +323,63 @@ struct X64Sandbox {
                 continue
             }
 
+            // Group-5 INC/DEC on 32-bit or 64-bit register/memory operands.
+            if opcode == 0xFF {
+                guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
+                let modRM = try readByte(bytes, at: &ip)
+                let operation = (modRM >> 3) & 7
+                guard operation == 0 || operation == 1 else {
+                    throw SandboxError.unsupportedInstruction("group-5 operation \(operation)")
+                }
+                let mode = modRM >> 6
+                let rmLow = Int(modRM & 7)
+                let destination = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                let width64 = (rex & 0x08) != 0
+                var mapped = memoryState
+                let address: UInt64?
+                let original: UInt64
+                if mode == 0b11 {
+                    address = nil
+                    original = registers[destination]
+                } else {
+                    guard mapped != nil else { throw SandboxError.memoryNotMapped }
+                    address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                    rmLow: rmLow, rex: rex, registers: registers,
+                                                    programBaseAddress: programBaseAddress)
+                    original = width64
+                        ? try mapped!.readUInt64(at: address!)
+                        : UInt64(try mapped!.readUInt32(at: address!))
+                }
+
+                let value: UInt64
+                if width64 {
+                    value = operation == 0 ? original &+ 1 : original &- 1
+                    flags.overflow = operation == 0
+                        ? original == 0x7FFF_FFFF_FFFF_FFFF
+                        : original == 0x8000_0000_0000_0000
+                    flags.sign = (value >> 63) != 0
+                } else {
+                    let operand = UInt32(truncatingIfNeeded: original)
+                    let result = operation == 0 ? operand &+ 1 : operand &- 1
+                    value = UInt64(result)
+                    flags.overflow = operation == 0
+                        ? operand == 0x7FFF_FFFF
+                        : operand == 0x8000_0000
+                    flags.sign = (result >> 31) != 0
+                }
+                flags.zero = value == 0
+                // INC/DEC preserve CF by architectural definition.
+                if let address {
+                    if width64 { try mapped!.writeUInt64(value, at: address) }
+                    else { try mapped!.writeUInt32(UInt32(truncatingIfNeeded: value), at: address) }
+                } else {
+                    registers[destination] = value
+                }
+                memoryState = mapped
+                executed += 1
+                continue
+            }
+
             // Group-2 immediate/count-one shifts on register operands: SHL, SHR, SAR.
             if opcode == 0xC1 || opcode == 0xD1 {
                 let modRM = try readByte(bytes, at: &ip)
