@@ -252,6 +252,30 @@ enum X64SandboxTests {
                 immediateArithmeticResult.flags.sign && immediateArithmeticResult.flags.overflow,
                 "Immediate arithmetic memory operands or flags failed")
 
+        // INC/DEC wrap at operand width and preserve CF.
+        let incDec32 = try! X64Sandbox.execute([
+            0xC7,0xC0,0xFF,0xFF,0xFF,0x7F,
+            0xFF,0xC0, // INC EAX -> 0x80000000, OF=1
+            0xFF,0xC8, // DEC EAX -> 0x7fffffff, OF=1
+            0xC3
+        ])
+        require(incDec32[.rax] == 0x7FFFFFFF && incDec32.flags.overflow && !incDec32.flags.sign,
+                "32-bit INC/DEC width or overflow flags failed")
+
+        var incDecMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! incDecMemory.writeUInt64(4, at: 0x12000)
+        let incDecMemoryResult = try! X64Sandbox.execute([
+            0x48,0xB8,0,0,0,0,0,0,0,0,
+            0x48,0xBB,1,0,0,0,0,0,0,0,
+            0x48,0x39,0xD8, // CMP RAX,RBX sets CF
+            0x48,0xFF,0x03, // INC qword [RBX]
+            0x48,0xFF,0x0B, // DEC qword [RBX]
+            0xC3
+        ], memory: incDecMemory)
+        require(try! incDecMemoryResult.memory!.readUInt64(at: 0x12000) == 4 &&
+                incDecMemoryResult.flags.carry,
+                "Memory INC/DEC failed or incorrectly modified CF")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
