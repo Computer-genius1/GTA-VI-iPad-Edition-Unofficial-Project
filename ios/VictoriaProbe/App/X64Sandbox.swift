@@ -218,6 +218,32 @@ struct X64Sandbox {
                     executed += 1
                     continue
                 }
+                // IMUL r32/r64, r/m32/r/m64. This bounded subset accepts register operands.
+                if second == 0xAF {
+                    let modRM = try readByte(bytes, at: &ip)
+                    guard (modRM >> 6) == 0b11 else { throw SandboxError.unsupportedAddressingMode }
+                    let destination = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
+                    let source = Int(modRM & 7) + ((rex & 0x01) == 0 ? 0 : 8)
+                    if (rex & 0x08) != 0 {
+                        let lhs = Int64(bitPattern: registers[destination])
+                        let rhs = Int64(bitPattern: registers[source])
+                        let (product, overflow) = lhs.multipliedReportingOverflow(by: rhs)
+                        registers[destination] = UInt64(bitPattern: product)
+                        flags.carry = overflow
+                        flags.overflow = overflow
+                    } else {
+                        let lhs = Int64(Int32(bitPattern: UInt32(truncatingIfNeeded: registers[destination])))
+                        let rhs = Int64(Int32(bitPattern: UInt32(truncatingIfNeeded: registers[source])))
+                        let product = lhs * rhs
+                        let truncated = Int32(truncatingIfNeeded: product)
+                        let overflow = product != Int64(truncated)
+                        registers[destination] = UInt64(UInt32(bitPattern: truncated))
+                        flags.carry = overflow
+                        flags.overflow = overflow
+                    }
+                    executed += 1
+                    continue
+                }
                 guard second >= 0x80 && second <= 0x8F else {
                     throw SandboxError.unsupportedInstruction(String(format: "0F %02X", second))
                 }
