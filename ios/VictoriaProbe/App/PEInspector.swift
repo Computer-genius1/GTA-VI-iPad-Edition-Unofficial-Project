@@ -210,6 +210,9 @@ struct PEInspectionReport: Sendable {
 }
 
 enum PEInspector {
+    static let maximumFileSize = 512 * 1024 * 1024
+    static let maximumImportedSymbols = 200_000
+
     // Previously published in the project README; the app compares against it
     // but does not treat a hash match as proof of provenance or authenticity.
     static let recordedReferenceSHA256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
@@ -549,6 +552,8 @@ enum PEInspector {
             case .invalidRVA: return "The PE contains an invalid relative virtual address."
             case .invalidImportName: return "The PE import table contains an invalid module name."
             case .invalidRelocationTable: return "The PE base-relocation directory is malformed or exceeds the safety limits."
+            case .invalidImportTable: return "The PE import table exceeds the symbol safety limit."
+            case .fileTooLarge: return "The selected executable exceeds the 512 MiB inspection safety limit."
             case .invalidImportTable: return "The PE import table exceeds the symbol safety limit."
             case .fileTooLarge: return "The selected executable exceeds the 512 MiB inspection safety limit."
             case .truncatedFile: return "The selected file is truncated or malformed."
