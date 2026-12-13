@@ -5,6 +5,7 @@ on:
     paths:
       - 'ios/VictoriaProbe/**'
       - 'tests/X64SandboxTests.swift'
+      - 'tests/PEInspectorTests.swift'
       - '.github/workflows/ios-metal-probe.yml'
   pull_request:
     paths:
@@ -25,6 +26,8 @@ jobs:
           mkdir -p build
           swiftc ios/VictoriaProbe/App/X64Sandbox.swift tests/X64SandboxTests.swift -o build/x64-sandbox-tests
           build/x64-sandbox-tests
+          swiftc ios/VictoriaProbe/App/PEInspector.swift tests/PEInspectorTests.swift -o build/pe-inspector-tests
+          build/pe-inspector-tests
       - name: Build iPad app for simulator
         run: |
           xcodebuild \
