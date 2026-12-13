@@ -92,6 +92,8 @@ enum X64GuestImportStub: CaseIterable, Sendable {
     case createEventW
     case sleepConditionVariableCS
     case wakeAllConditionVariable
+    case time64
+    case invalidParameterNoInfoNoReturn
     case initterm
     case inittermE
     case registerThreadLocalAtexitCallback
@@ -128,6 +130,8 @@ enum X64GuestImportStub: CaseIterable, Sendable {
         case .createEventW: return 0x0000_7FFF_FF00_1F00
         case .sleepConditionVariableCS: return 0x0000_7FFF_FF00_2000
         case .wakeAllConditionVariable: return 0x0000_7FFF_FF00_2100
+        case .time64: return 0x0000_7FFF_FF00_2200
+        case .invalidParameterNoInfoNoReturn: return 0x0000_7FFF_FF00_2300
         case .initterm: return 0x0000_7FFF_FF00_0500
         case .inittermE: return 0x0000_7FFF_FF00_0600
         case .registerThreadLocalAtexitCallback: return 0x0000_7FFF_FF00_0700
@@ -172,6 +176,10 @@ enum X64GuestImportStub: CaseIterable, Sendable {
             return .getProcAddress
         case "api-ms-win-core-synch-l1-1-0.dll!CreateEventW":
             return .createEventW
+        case "api-ms-win-crt-time-l1-1-0.dll!_time64":
+            return .time64
+        case "api-ms-win-crt-runtime-l1-1-0.dll!_invalid_parameter_noinfo_noreturn":
+            return .invalidParameterNoInfoNoReturn
         case "api-ms-win-crt-runtime-l1-1-0.dll!_initterm":
             return .initterm
         case "api-ms-win-crt-runtime-l1-1-0.dll!_initterm_e":
@@ -477,6 +485,21 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
                 state.lastError = 0
             }
             registers[0] = 0
+        case .time64:
+            let fileTime = Int64(bitPattern: environment.fileTime)
+            let (sinceUnixEpoch, overflow) = fileTime.subtractingReportingOverflow(116_444_736_000_000_000)
+            guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+            let seconds = sinceUnixEpoch / 10_000_000
+            if registers[1] != 0 {
+                guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+                try guestMemory.writeUInt64(UInt64(bitPattern: seconds), at: registers[1])
+                memory = guestMemory
+            }
+            registers[0] = UInt64(bitPattern: seconds)
+        case .invalidParameterNoInfoNoReturn:
+            throw X64Sandbox.SandboxError.guestProcessTerminated(
+                "The guest called _invalid_parameter_noinfo_noreturn."
+            )
         case .initterm:
             try invokeInitializers(stopOnError: false, returnAddress: returnAddress, registers: &registers, memory: &memory)
         case .inittermE:
@@ -779,6 +802,7 @@ struct X64Sandbox {
         case unsupportedInstruction(String), unsupportedAddressingMode, missingReturn, callStackOverflow
         case invalidBranchTarget, invalidEntryOffset, stackUnderflow, stackOverflow, memoryNotMapped, effectiveAddressOverflow
         case invalidInitializerRange, initializerTableLimitExceeded, importDispatchDepthExceeded, invalidInitialRegisterCount
+        case guestProcessTerminated(String)
 
         var errorDescription: String? {
             switch self {
@@ -800,6 +824,7 @@ struct X64Sandbox {
             case .initializerTableLimitExceeded: return "The CRT initializer table exceeded the bounded execution budget."
             case .importDispatchDepthExceeded: return "Nested guest import dispatch exceeded its safety depth."
             case .invalidInitialRegisterCount: return "The initial guest register file must contain exactly sixteen values."
+            case .guestProcessTerminated(let reason): return "Guest process terminated: \\(reason)"
             }
         }
     }
