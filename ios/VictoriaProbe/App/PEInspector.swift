@@ -857,34 +857,57 @@ enum X64ProcessMemoryError: LocalizedError {
     case tlsAlreadyInitialized
     case invalidTLSTemplate
     case tlsRegionTooLarge
+    case commandLineTooLarge
 
     var errorDescription: String? {
         switch self {
         case .tlsAlreadyInitialized: return "Guest TLS has already been initialized."
         case .invalidTLSTemplate: return "The PE TLS template metadata is incomplete."
         case .tlsRegionTooLarge: return "The PE TLS block exceeds the 1 MiB guest safety limit."
+        case .commandLineTooLarge: return "The guest command line exceeds its bounded environment buffer."
         }
     }
 }
 
 struct X64ProcessMemory: Sendable, X64MemoryAccess {
     static let tlsBaseAddress: UInt64 = 0x0000_7FFE_0000_0000
+    static let environmentBaseAddress: UInt64 = 0x0000_7FFE_1000_0000
+    static let environmentBufferSize = 4_096
     static let maximumTLSBytes = 1_048_576
 
     var image: PEGuestAddressSpace
     var stack: X64VirtualMemory
+    var environment: X64VirtualMemory
     private(set) var tlsBlock: X64VirtualMemory?
     private(set) var tlsIndexAddress: UInt64?
     private(set) var tlsIndexValue: UInt32?
     private(set) var tlsCallbackAddresses: [UInt64] = []
     private(set) var tlsInitialized = false
 
-    init(url: URL, report: PEInspectionReport, guestImageBase: UInt64? = nil, stackSize: Int = 65_536, maximumCachedPages: Int = 2) throws {
+    init(
+        url: URL,
+        report: PEInspectionReport,
+        guestImageBase: UInt64? = nil,
+        stackSize: Int = 65_536,
+        maximumCachedPages: Int = 2,
+        commandLine: String = ""
+    ) throws {
         image = PEGuestAddressSpace(
             url: url, report: report, guestImageBase: guestImageBase,
             maximumCachedPages: maximumCachedPages
         )
         stack = try X64VirtualMemory(baseAddress: 0, size: stackSize, access: .readWrite)
+        let commandLineBytes = Array(commandLine.utf8)
+        guard commandLineBytes.count < Self.environmentBufferSize else {
+            throw X64ProcessMemoryError.commandLineTooLarge
+        }
+        var environmentMemory = try X64VirtualMemory(
+            baseAddress: Self.environmentBaseAddress,
+            size: Self.environmentBufferSize,
+            access: .readWrite
+        )
+        try environmentMemory.write(commandLineBytes + [0], at: Self.environmentBaseAddress)
+        environment = environmentMemory
         tlsBlock = nil
         tlsIndexAddress = nil
         tlsIndexValue = nil
@@ -969,6 +992,9 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
            containsRange(base: tlsBlock.baseAddress, size: tlsBlock.size, address: address, count: count) {
             return try tlsBlock.read(at: address, count: count)
         }
+        if containsRange(base: environment.baseAddress, size: environment.size, address: address, count: count) {
+            return try environment.read(at: address, count: count)
+        }
         return Array(try image.read(at: address, count: count))
     }
 
@@ -981,6 +1007,10 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
            containsRange(base: tls.baseAddress, size: tls.size, address: address, count: bytes.count) {
             try tls.write(bytes, at: address)
             tlsBlock = tls
+            return
+        }
+        if containsRange(base: environment.baseAddress, size: environment.size, address: address, count: bytes.count) {
+            try environment.write(bytes, at: address)
             return
         }
         try image.write(Data(bytes), at: address)
