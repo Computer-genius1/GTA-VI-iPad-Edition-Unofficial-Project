@@ -71,6 +71,7 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [x] Add bounded relative CALL/RET control flow with a separate 64-entry return-address stack and nested-call/depth-limit tests.
 - [x] Add signed two-operand IMUL for register operands at 32- and 64-bit widths, including truncation and overflow tests; memory-form IMUL remains unsupported.
 - [x] Expand the addressing decoder with RIP-relative and SIB/base/index/scale/displacement forms; unsupported encodings remain explicitly rejected.
+- [x] Add bounded FF-group indirect CALL/JMP/PUSH forms for register or mapped-memory operands; control-flow targets must resolve inside the synthetic program region, and external targets are rejected.
 - [ ] Determine a legally and technically viable CPU execution strategy for real workloads; the current interpreter is a limited test harness, not a production CPU backend.
 
 ### Phase 2 — Compatibility foundations
