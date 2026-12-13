@@ -115,7 +115,7 @@ The inspector now converts these image VAs to RVAs and validates that the refere
 ## Current verification status (2026-12-13)
 
 - The supplied executable's SHA-256 and PE metadata were rechecked directly from the user-provided 120,181,760-byte file.
-- Static relocation parsing validated 2,763 blocks, 599,676 entries, and 598,282 unique DIR64 targets; this is not yet a successful Swift relocation-loader run against the complete file.
+- Static relocation parsing validated 2,763 blocks, 599,676 entries, and 598,282 unique DIR64 targets. A separate byte-level rebasing audit applied a `0x01000000` delta to every DIR64 value: all 598,282 targets mapped to file-backed image bytes and none overflowed. The first relocation targets include both TLS callback pointers, and the audited values rebase to the expected guest addresses. This independent audit is not yet a successful Swift relocation-loader run against the complete file.
 - The exact process-attach byte paths of TLS callbacks at RVAs `0x055DD4F4` and `0x055E2EBC` are now regression-tested in the interpreter. The tests verify the first callback returns after its attach guard and the second restores RBX/RBP/RSI/RDI/R14 and RSP before returning. Detach/thread-attach branches are not covered by this test.
 - The iPad build now maintains security-scoped file access across inspection and startup-probe reads. Probe errors are annotated with the failing loader/TLS/entry-point stage.
 - The test runner supports a real-image opt-in: `SCARLETT_EXECUTABLE_PATH=/path/to/game_scarlett_master.exe build/pe-inspector-tests`. The complete real-image execution mode has not yet been run in this session.
