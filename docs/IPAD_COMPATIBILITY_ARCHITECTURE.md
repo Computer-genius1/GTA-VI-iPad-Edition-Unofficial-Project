@@ -58,6 +58,7 @@ The native probe is a first independent milestone only. Its bounded x86-64 inter
 - [ ] Add delay-load imports, export parsing, exception/unwind record parsing, and a tested import resolver.
 - [x] Add sparse image mapping metadata for headers and sections, including file-backed bytes, zero-fill, alignment padding and permissions.
 - [x] Inventory non-empty standard PE data directories, distinguishing security-directory file offsets from RVA-based directories.
+- [x] Export PE DLL characteristics and decode common dynamic-base, high-entropy VA, NX and Guard CF flags.
 - [x] Count AMD64 exception-directory entries and validate TLS template ranges, writable index storage, callback-array termination and executable callback targets.
 - [ ] Parse unwind opcodes, implement correct TLS callback lifecycle, parse load-config structures and delay-load imports.
 - [x] Add a bounded read-only RVA view that reads file-backed data and synthesizes zero-fill bytes on demand.
