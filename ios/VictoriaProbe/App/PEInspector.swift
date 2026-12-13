@@ -695,6 +695,56 @@ enum PEImageReadError: LocalizedError {
     }
 }
 
+/// Sparse guest image address space backed by the selected PE file and a bounded patch overlay.
+/// It translates guest virtual addresses to validated RVAs without allocating SizeOfImage.
+struct PEGuestAddressSpace: Sendable {
+    let imageBase: UInt64
+    let base: PEImageReadOnlyView
+    var overlay: PEImagePatchOverlay
+    var pageCache: PEImagePageCache
+
+    init(url: URL, report: PEInspectionReport, maximumCachedPages: Int = 64, maximumPatchBytes: Int = 1_048_576) {
+        let view = PEImageReadOnlyView(url: url, report: report)
+        imageBase = report.imageBase
+        base = view
+        overlay = PEImagePatchOverlay(base: view, maximumPatchBytes: maximumPatchBytes)
+        pageCache = PEImagePageCache(base: view, maximumCachedPages: maximumCachedPages)
+    }
+
+    func read(at guestAddress: UInt64, count: Int) throws -> Data {
+        let rva = try relativeRVA(for: guestAddress, count: count)
+        return try overlay.read(rva: rva, count: count)
+    }
+
+    mutating func write(_ bytes: Data, at guestAddress: UInt64) throws {
+        let rva = try relativeRVA(for: guestAddress, count: bytes.count)
+        try overlay.write(rva: rva, bytes: bytes, mode: .runtime)
+    }
+
+    mutating func loaderWrite(_ bytes: Data, at guestAddress: UInt64) throws {
+        let rva = try relativeRVA(for: guestAddress, count: bytes.count)
+        try overlay.write(rva: rva, bytes: bytes, mode: .loader)
+    }
+
+    mutating func fetchInstructions(at guestAddress: UInt64, count: Int) throws -> Data {
+        let rva = try relativeRVA(for: guestAddress, count: count)
+        return try pageCache.readExecutable(rva: rva, count: count)
+    }
+
+    private func relativeRVA(for guestAddress: UInt64, count: Int) throws -> UInt32 {
+        guard count >= 0, count <= base.maximumReadSize else {
+            throw PEImageReadError.readLimitExceeded
+        }
+        let (relative, underflow) = guestAddress.subtractingReportingOverflow(imageBase)
+        let (end, overflow) = relative.addingReportingOverflow(UInt64(count))
+        guard !underflow, !overflow, relative <= UInt64(UInt32.max),
+              end <= UInt64(UInt32.max) + 1 else {
+            throw PEImageReadError.unmappedRange
+        }
+        return UInt32(relative)
+    }
+}
+
 struct PEBaseRelocationApplicationReport: Sendable {
     let blockCount: Int
     let entryCount: Int
