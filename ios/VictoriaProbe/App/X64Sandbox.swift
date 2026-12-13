@@ -195,16 +195,23 @@ struct X64Sandbox {
                 if [UInt8(0xB6),0xB7,0xBE,0xBF].contains(second) {
                     let modRM = try readByte(bytes, at: &ip)
                     let mode = modRM >> 6
-                    guard mode != 0b11 else { throw SandboxError.unsupportedAddressingMode }
                     let destination = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
                     let rmLow = Int(modRM & 7)
-                    guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
-                    let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
-                                                       rmLow: rmLow, rex: rex, registers: registers,
-                                                       programBaseAddress: programBaseAddress)
                     let isByte = second == 0xB6 || second == 0xBE
-                    let raw = isByte ? UInt64(try mapped.readUInt8(at: address))
+                    let raw: UInt64
+                    if mode == 0b11 {
+                        let source = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                        raw = isByte
+                            ? UInt64(byteRegisterValue(index: source, hasREX: rex != 0, registers: registers))
+                            : registers[source] & 0xFFFF
+                    } else {
+                        guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                        let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                           rmLow: rmLow, rex: rex, registers: registers,
+                                                           programBaseAddress: programBaseAddress)
+                        raw = isByte ? UInt64(try mapped.readUInt8(at: address))
                                      : UInt64(try mapped.readUInt16(at: address))
+                    }
                     let isSigned = second == 0xBE || second == 0xBF
                     if isSigned {
                         let signed = isByte ? Int64(Int8(bitPattern: UInt8(raw)))
