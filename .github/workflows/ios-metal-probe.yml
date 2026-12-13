@@ -65,3 +65,16 @@ jobs:
           path: build/DeviceDerivedData/Build/Products/Debug-iphoneos/VictoriaProbe.app
           if-no-files-found: error
           retention-days: 14
+      - name: Package unsigned iOS app archive
+        run: |
+          mkdir -p build/UnsignedIPA/Payload
+          cp -R build/DeviceDerivedData/Build/Products/Debug-iphoneos/VictoriaProbe.app build/UnsignedIPA/Payload/
+          cd build/UnsignedIPA
+          /usr/bin/zip -qry ../VictoriaProbe-unsigned.ipa Payload
+      - name: Upload unsigned IPA archive (requires signing before installation)
+        uses: actions/upload-artifact@v4
+        with:
+          name: victoria-probe-ios-unsigned-ipa
+          path: build/VictoriaProbe-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
