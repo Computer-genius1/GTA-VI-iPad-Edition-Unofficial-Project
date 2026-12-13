@@ -799,9 +799,31 @@ enum PEGuestRelocationLoader {
 
 /// Minimal guest process memory composed of a sparse PE image and a bounded synthetic stack.
 /// A bounded guest stack is combined with the sparse PE image. Cross-region accesses fail closed.
+enum X64ProcessMemoryError: LocalizedError {
+    case tlsAlreadyInitialized
+    case invalidTLSTemplate
+    case tlsRegionTooLarge
+
+    var errorDescription: String? {
+        switch self {
+        case .tlsAlreadyInitialized: return "Guest TLS has already been initialized."
+        case .invalidTLSTemplate: return "The PE TLS template metadata is incomplete."
+        case .tlsRegionTooLarge: return "The PE TLS block exceeds the 1 MiB guest safety limit."
+        }
+    }
+}
+
 struct X64ProcessMemory: Sendable, X64MemoryAccess {
+    static let tlsBaseAddress: UInt64 = 0x0000_7FFE_0000_0000
+    static let maximumTLSBytes = 1_048_576
+
     var image: PEGuestAddressSpace
     var stack: X64VirtualMemory
+    private(set) var tlsBlock: X64VirtualMemory?
+    private(set) var tlsIndexAddress: UInt64?
+    private(set) var tlsIndexValue: UInt32?
+    private(set) var tlsCallbackAddresses: [UInt64] = []
+    private(set) var tlsInitialized = false
 
     init(url: URL, report: PEInspectionReport, guestImageBase: UInt64? = nil, stackSize: Int = 65_536, maximumCachedPages: Int = 2) throws {
         image = PEGuestAddressSpace(
@@ -809,30 +831,90 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
             maximumCachedPages: maximumCachedPages
         )
         stack = try X64VirtualMemory(baseAddress: 0, size: stackSize, access: .readWrite)
+        tlsBlock = nil
+        tlsIndexAddress = nil
+        tlsIndexValue = nil
+        tlsCallbackAddresses = []
+        tlsInitialized = false
     }
 
     var initialStackPointer: UInt64 {
         stack.baseAddress + UInt64(stack.size) - 8
     }
 
-    private func isStackRange(_ address: UInt64, count: Int) -> Bool {
-        guard count >= 0 else { return false }
+    /// Copies the validated PE TLS template into a bounded guest-only block, zero-fills
+    /// its declared tail, initializes the image TLS index, and rebases callback pointers.
+    /// TLS callbacks are recorded but deliberately not executed by this initializer.
+    mutating func initializeTLS(report: PEInspectionReport) throws {
+        guard !tlsInitialized else { throw X64ProcessMemoryError.tlsAlreadyInitialized }
+        guard let info = report.tlsInfo else {
+            tlsInitialized = true
+            return
+        }
+        let (totalBytes, overflow) = info.templateSize.addingReportingOverflow(UInt64(info.zeroFillSize))
+        guard !overflow, totalBytes <= UInt64(Self.maximumTLSBytes),
+              totalBytes <= UInt64(Int.max) else {
+            throw X64ProcessMemoryError.tlsRegionTooLarge
+        }
+
+        if totalBytes > 0 {
+            var block = try X64VirtualMemory(
+                baseAddress: Self.tlsBaseAddress,
+                size: Int(totalBytes),
+                access: .readWrite
+            )
+            if info.templateSize > 0 {
+                guard let templateRVA = info.templateRVA else {
+                    throw X64ProcessMemoryError.invalidTLSTemplate
+                }
+                let (templateAddress, addressOverflow) = image.imageBase.addingReportingOverflow(UInt64(templateRVA))
+                guard !addressOverflow else { throw X64ProcessMemoryError.invalidTLSTemplate }
+                let template = try image.read(at: templateAddress, count: Int(info.templateSize))
+                try block.write(Array(template), at: Self.tlsBaseAddress)
+            }
+            tlsBlock = block
+        }
+
+        if let indexRVA = info.indexRVA {
+            let (indexAddress, addressOverflow) = image.imageBase.addingReportingOverflow(UInt64(indexRVA))
+            guard !addressOverflow else { throw X64ProcessMemoryError.invalidTLSTemplate }
+            try image.writeUInt32(0, at: indexAddress)
+            tlsIndexAddress = indexAddress
+            tlsIndexValue = 0
+        }
+        tlsCallbackAddresses = info.callbackRVAs.map { image.imageBase + UInt64($0) }
+        tlsInitialized = true
+    }
+
+    private func containsRange(base: UInt64, size: Int, address: UInt64, count: Int) -> Bool {
+        guard count >= 0, size >= 0 else { return false }
         let (end, overflow) = address.addingReportingOverflow(UInt64(count))
-        return !overflow && address >= stack.baseAddress &&
-            end <= stack.baseAddress + UInt64(stack.size)
+        return !overflow && address >= base && end <= base + UInt64(size)
     }
 
     func read(at address: UInt64, count: Int) throws -> [UInt8] {
-        if isStackRange(address, count: count) { return try stack.read(at: address, count: count) }
+        if containsRange(base: stack.baseAddress, size: stack.size, address: address, count: count) {
+            return try stack.read(at: address, count: count)
+        }
+        if let tlsBlock,
+           containsRange(base: tlsBlock.baseAddress, size: tlsBlock.size, address: address, count: count) {
+            return try tlsBlock.read(at: address, count: count)
+        }
         return Array(try image.read(at: address, count: count))
     }
 
     mutating func write(_ bytes: [UInt8], at address: UInt64) throws {
-        if isStackRange(address, count: bytes.count) {
+        if containsRange(base: stack.baseAddress, size: stack.size, address: address, count: bytes.count) {
             try stack.write(bytes, at: address)
-        } else {
-            try image.write(Data(bytes), at: address)
+            return
         }
+        if var tls = tlsBlock,
+           containsRange(base: tls.baseAddress, size: tls.size, address: address, count: bytes.count) {
+            try tls.write(bytes, at: address)
+            tlsBlock = tls
+            return
+        }
+        try image.write(Data(bytes), at: address)
     }
 
     func readUInt8(at address: UInt64) throws -> UInt8 { try read(at: address, count: 1)[0] }
@@ -915,6 +997,7 @@ enum PEEntryPointExecutionProbe {
             // Validate and apply the image's DIR64 fixups to the guest-only overlay before
             // fetching the entry-point page; the original file is never changed.
             _ = try PEGuestRelocationLoader.apply(report: report, to: &processMemory.image)
+            try processMemory.initializeTLS(report: report)
             var dispatcher = X64GuestImportDispatcher()
             _ = try PEGuestImportBinder.bind(libraries: report.importLibraries, image: &processMemory.image, dispatcher: &dispatcher)
             importDispatcher = dispatcher
