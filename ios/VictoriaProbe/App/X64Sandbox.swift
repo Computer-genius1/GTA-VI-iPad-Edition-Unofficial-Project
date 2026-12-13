@@ -299,14 +299,9 @@ struct X64Sandbox {
 
             // MOVSXD r64, r/m32 sign-extends a 32-bit source into a 64-bit destination.
             if opcode == 0x63 && (rex & 0x08) != 0 {
-                let modRM = try readByte(bytes, at: &ip)
-                let mode = modRM >> 6
-                let destination = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
-                let rmLow = Int(modRM & 7)
                 let source: UInt32
                 if mode == 0b11 {
-                    let sourceRegister = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
-                    source = UInt32(truncatingIfNeeded: registers[sourceRegister])
+                    source = UInt32(truncatingIfNeeded: registers[rm])
                 } else {
                     guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
                     let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
@@ -314,7 +309,7 @@ struct X64Sandbox {
                                                        programBaseAddress: programBaseAddress)
                     source = try mapped.readUInt32(at: address)
                 }
-                registers[destination] = UInt64(bitPattern: Int64(Int32(bitPattern: source)))
+                registers[reg] = UInt64(bitPattern: Int64(Int32(bitPattern: source)))
                 executed += 1
                 continue
             }
