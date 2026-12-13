@@ -402,6 +402,21 @@ enum PEInspectorTests {
                 "Named and ordinal import decoding failed")
         require(report.importLibraries.first?.iatSlotRVAs == [0x10C0, 0x10C8],
                 "IAT slot RVA mapping did not align with imported symbol order")
+        let importPlan = report.importBindingPlan
+        require(importPlan.slotCount == 2 && importPlan.mappedSlotCount == 2 &&
+                importPlan.missingSlotCount == 0 && importPlan.unresolvedAdapterCount == 2,
+                "Import binding plan counts were incorrect")
+        require(importPlan.slots[0].module == "test.dll" &&
+                importPlan.slots[0].symbol == "TestFunction" &&
+                importPlan.slots[0].iatSlotRVA == 0x10C0 &&
+                importPlan.slots[0].assessment.status == .unreviewed,
+                "Import binding plan did not preserve module, symbol, slot, and evidence status")
+        let incompletePlan = PEImportBindingPlan(libraries: [
+            PEImportLibrary(module: "partial.dll", symbols: ["First", "Second"], iatSlotRVAs: [0x3000])
+        ])
+        require(incompletePlan.slotCount == 2 && incompletePlan.mappedSlotCount == 1 &&
+                incompletePlan.missingSlotCount == 1,
+                "Import binding plan did not detect a missing IAT slot")
         require(report.implementedImportCount == 0 && report.unreviewedImportCount == 2,
                 "Imported symbols must remain unreviewed without tested adapters")
         require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
