@@ -17,6 +17,23 @@ enum X64SandboxTests {
             return false
         }
 
+        let guestStackMemory = try! X64VirtualMemory(baseAddress: 0x7000, size: 256)
+        let guestStackTop: UInt64 = 0x70F8
+        let guestStackCall = try! X64Sandbox.execute([
+            0xE8,0x01,0x00,0x00,0x00,0xC3,
+            0xB8,0x2A,0,0,0,0xC3
+        ], memory: guestStackMemory, programBaseAddress: 0x40000, initialStackPointer: guestStackTop)
+        require(guestStackCall[.rax] == 42 && guestStackCall[.rsp] == guestStackTop,
+                "Guest-memory CALL/RET did not preserve the guest stack pointer")
+        require(try guestStackCall.memory?.readUInt64(at: guestStackTop - 8) == 5,
+                "Guest-memory CALL did not store its return offset on the guest stack")
+
+        let guestStackPushPop = try! X64Sandbox.execute([
+            0x48,0xB8,0x2A,0,0,0,0,0,0,0,0x50,0x48,0x31,0xC0,0x58,0xC3
+        ], memory: guestStackMemory, programBaseAddress: 0x40000, initialStackPointer: guestStackTop)
+        require(guestStackPushPop[.rax] == 42 && guestStackPushPop[.rsp] == guestStackTop,
+                "Guest-memory PUSH/POP did not preserve register and stack state")
+
         // SUB RAX, imm8 sets ZF when the result is zero.
         let immediateSub = try! X64Sandbox.execute([
             0x48,0xB8,5,0,0,0,0,0,0,0,
