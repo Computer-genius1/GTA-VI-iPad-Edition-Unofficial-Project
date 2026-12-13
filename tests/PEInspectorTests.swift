@@ -336,6 +336,9 @@ enum PEInspectorTests {
         let exceptionJSON = json?["exceptionSummary"] as? [String: Any]
         require(exceptionJSON?["uniqueUnwindInfoCount"] as? Int == 3,
                 "Unwind summary was missing from JSON export")
+        require(exceptionJSON?["handlerCount"] as? Int == 1 &&
+                exceptionJSON?["chainedRecordCount"] as? Int == 1,
+                "Unwind handler/chained counts were missing from JSON export")
         let importsJSON = json?["imports"] as? [[String: Any]]
         require(importsJSON?.first?["module"] as? String == "test.dll",
                 "Import module inventory was missing from JSON export")
