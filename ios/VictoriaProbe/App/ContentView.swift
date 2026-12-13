@@ -234,6 +234,17 @@ struct ContentView: View {
 
             if !result.importLibraries.isEmpty {
                 diagnosticRow("Imported symbols", value: "\(result.importedSymbolCount)")
+                Text("API COMPATIBILITY LEDGER")
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.cyan)
+                diagnosticRow("Implemented adapters", value: "\(result.implementedImportCount)")
+                diagnosticRow("Partial adapters", value: "\(result.partialImportCount)")
+                diagnosticRow("Unsupported imports", value: "\(result.unsupportedImportCount)")
+                diagnosticRow("Unreviewed imports", value: "\(result.unreviewedImportCount)")
+                Text("An import is counted as implemented only after a corresponding adapter is registered with test evidence. Filename grouping and symbol discovery alone never imply compatibility.")
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("IMPORTED FUNCTION SYMBOLS")
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundStyle(.cyan)
