@@ -37,6 +37,7 @@ enum PEInspectorTests {
         put32(0x2000, at: optional + 56)
         put32(0x200, at: optional + 60) // SizeOfHeaders
         put16(3, at: optional + 68) // Windows console
+        put16(0x8160, at: optional + 70) // High entropy VA, dynamic base, NX, terminal server.
         put32(16, at: optional + 108) // NumberOfRvaAndSizes
         put32(0x1000, at: optional + 112 + 5 * 8)
         put32(12, at: optional + 112 + 5 * 8 + 4)
@@ -105,6 +106,9 @@ enum PEInspectorTests {
                 "PE image base or entry point inventory failed")
         require(report.sizeOfImage == 0x2000 && report.sectionAlignment == 0x1000 &&
                 report.fileAlignment == 0x200, "PE image sizing/alignment inventory failed")
+        require(report.dllCharacteristics == 0x8160 &&
+                report.dllCharacteristicFlags == ["HIGH_ENTROPY_VA", "DYNAMIC_BASE", "NX_COMPAT", "TERMINAL_SERVER_AWARE"],
+                "PE DLL characteristics flags were decoded incorrectly")
 
         // Sparse mapping plans describe headers, file-backed sections and zero-fill
         // without allocating a contiguous SizeOfImage buffer.
@@ -294,7 +298,10 @@ enum PEInspectorTests {
         require(!unknown.evidence.isEmpty, "Unreviewed imports must include an evidence note")
 
         let json = try JSONSerialization.jsonObject(with: Data(report.manifestJSON.utf8)) as? [String: Any]
-        require(json?["schemaVersion"] as? Int == 7, "PE manifest schema version was incorrect")
+        require(json?["schemaVersion"] as? Int == 8, "PE manifest schema version was incorrect")
+        require(json?["dllCharacteristics"] as? String == "0x8160" &&
+                (json?["dllCharacteristicFlags"] as? [String])?.contains("DYNAMIC_BASE") == true,
+                "DLL characteristics flags were missing from JSON export")
         let layoutJSON = json?["imageLayout"] as? [String: Any]
         require(layoutJSON?["imageBase"] as? String == "0x0000000140000000",
                 "PE image layout was missing from JSON export")
