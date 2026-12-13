@@ -1,0 +1,96 @@
+# Supplied Scarlett Executable: Static Assessment
+
+## Scope and handling
+
+This report records a read-only static inspection of the user-supplied `game_scarlett_master.exe` file. The executable was inspected locally; its bytes are not stored in this repository. No code was launched, patched, unpacked, decrypted, or executed. The hash comparison establishes byte-for-byte identity with the reference hash already recorded by this project, not provenance, authorship, licensing, or authenticity.
+
+## File identity and PE headers
+
+| Field | Observed value |
+|---|---:|
+| File size | 120,181,760 bytes (about 114.6 MiB) |
+| SHA-256 | `e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993` |
+| DOS signature | `MZ` |
+| PE signature | `PE\0\0` |
+| COFF machine | `0x8664` (AMD64 / x86-64) |
+| Optional-header format | PE32+ (`0x020B`) |
+| Subsystem | Windows GUI (`2`) |
+| Preferred image base | `0x0000000140000000` |
+| Entry-point RVA | `0x056A1EC8` |
+| SizeOfImage | `0x0B06D000` (184,995,840 bytes; about 176.4 MiB) |
+| SizeOfHeaders | `0x400` |
+| Section alignment | `0x1000` |
+| File alignment | `0x200` |
+| Section count | 10 |
+
+The entry-point RVA falls inside the executable `.text` section. The file is not a managed .NET executable based on the CLR directory check.
+
+## Section layout
+
+| Section | RVA | Virtual size | Raw size | Permissions |
+|---|---:|---:|---:|---|
+| `.text` | `0x00001000` | 0x05F3F966 | 0x05F3FA00 | R-X |
+| `.rdata` | `0x05F41000` | 0x008A0C0C | 0x008A0E00 | R-- |
+| `.data` | `0x067E2000` | 0x043EC398 | 0x00622E00 | RW- |
+| `.pdata` | `0x0ABCF000` | 0x0036CBAC | 0x0036CC00 | R-- |
+| `.retplne` | `0x0AF3C000` | 0x000000E4 | 0x00000200 | --- |
+| `.tls` | `0x0AF3D000` | 0x00001481 | 0x00001600 | RW- |
+| `.voltbl` | `0x0AF3F000` | 0x00000724 | 0x00000800 | --- |
+| `.xbld` | `0x0AF40000` | 0x000006B9 | 0x00000800 | RW- |
+| `.reloc` | `0x0AF41000` | 0x0012A350 | 0x0012A400 | R-- |
+| `.xbld` | `0x0B06C000` | 0x000000DC | 0x00000200 | RW- |
+
+The `.data` section has a particularly large virtual-only tail: 64,787,864 bytes (about 61.8 MiB) beyond its raw file-backed contents. A loader must create zero-initialized virtual data for that region; it must not mistake raw file length for the full in-memory section extent.
+
+## Imports
+
+The import directory contains **68 module descriptors and 587 imported symbols**. These are dependency declarations, not evidence that any API is available on iPadOS or that the executable can run.
+
+Notable Xbox / Scarlett-specific dependencies include:
+
+- `d3d12_xs.dll`: `D3D12XboxCreateDevice`, `D3D12ConfigureVirtualMemoryX`, and versioned root-signature serialization.
+- `XboxBvhBuilder.dll`: Xbox-specific ray-tracing acceleration-structure build/copy/prebuild interfaces.
+- `xmem.dll`: Xbox memory allocation and physical-page APIs.
+- `xg_xs.dll`: Xbox texture-computer creation and swizzle-mode selection.
+- `xapu.dll` and `AcpHal.dll`: audio/APU command and heap interfaces.
+- `GameInput.dll`: ordinal import 1.
+- `XCRDAPI.dll`: DirectStorage factory entry point.
+- `libHttpClient.GDK.dll`: Xbox GDK HTTP client APIs.
+- `amd_fidelityfx_loader_xbox.dll`: FidelityFX context/dispatch interfaces.
+- `Bink2Scarlett.dll`: Scarlett-specific Bink video playback APIs.
+- `chad.dll`: XDsp audio/DSP interfaces.
+
+The file also imports Windows API-set modules, Win32 windowing, synchronization, memory, filesystem, networking, Media Foundation, WinHTTP, COM, Winsock, and Microsoft C/C++ runtime functions. Several imports use ordinals rather than names. A compatibility layer would need to account for all imports actually reached at runtime, dynamic `LoadLibrary`/`GetProcAddress` behavior, and the relevant calling conventions and data structures. Static import discovery alone is not enough to determine runtime reachability.
+
+## Base relocations
+
+The base-relocation directory is present at RVA `0x0AF41000`, size `0x0012A350`.
+
+- Relocation blocks: **2,763**
+- Relocation entries including ABSOLUTE padding: **599,676**
+- `DIR64`: **598,282**
+- `ABSOLUTE`: **1,394**
+
+This is a large relocation workload. The current project inventories these records only; it does not apply them. A future implementation must validate each target RVA and perform overflow-safe 64-bit rebasing against a synthetic test image before considering any larger loader work.
+
+## Sparse image-map accounting
+
+The project now exports a metadata-only sparse mapping plan. It records the headers and each section's RVA, file-backed byte count, zero-fill byte count, alignment padding, and permissions without allocating a contiguous image buffer.
+
+For this file, the section-aligned segment total is **184,992,768 bytes**, close to the declared `SizeOfImage` of 184,995,840 bytes. This is an accounting result, not a memory mapping or load. The plan is designed to support a future page-backed/segmented mapper rather than copying the entire image into the current 1 MiB synthetic interpreter memory.
+
+## Engineering implications
+
+1. **The current x86-64 interpreter is not close to executing this image.** It supports a bounded subset of scalar instructions and synthetic memory only; it lacks a complete x86-64 ISA, Windows/Xbox ABI, exception/unwind machinery, TLS initialization, thread/process model, and system-call/runtime services.
+2. **Graphics is a major platform gap.** The explicit Xbox D3D12 device and Xbox BVH/ray-tracing imports are not implemented by the Metal diagnostic probe. A D3D12-to-Metal translation/runtime layer would be a separate major project.
+3. **Xbox platform services are a major gap.** XMem, GameInput, GDK HTTP, DirectStorage, APU/audio, and video imports have no tested adapters in this repository. The compatibility ledger must keep them unreviewed until each adapter has real implementation and tests.
+4. **The binary's scale matters.** Its virtual image is about 176 MiB and it contains roughly 61.8 MiB of zero-fill data plus almost 600,000 relocation entries. A sparse/page-backed memory design is more appropriate than the current small interpreter memory region.
+5. **No playable status is established.** This inspection does not demonstrate successful image mapping, import resolution, relocation application, entry-point execution, rendering, audio, input, or physical iPad operation.
+
+## Next technical sequence
+
+1. Extend synthetic PE fixtures to exercise sparse segment layout and zero-fill accounting (now implemented).
+2. Add a bounds-checked synthetic image backing store with read-only/read-write/executable metadata; keep it separate from the small instruction sandbox.
+3. Implement and test DIR64 relocation application against synthetic images only.
+4. Build an import-resolution table that records module, symbol/ordinal, resolution status, and adapter evidence. Keep unknown imports unreviewed.
+5. Only after those layers are independently tested should a loader prototype be considered. Do not use this report as authorization to bypass platform security, DRM, or licensing restrictions.
