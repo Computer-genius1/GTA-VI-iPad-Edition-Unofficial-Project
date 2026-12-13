@@ -59,6 +59,8 @@ struct PEImportGroup: Sendable, Identifiable {
 struct PEImportLibrary: Sendable, Identifiable {
     let module: String
     let symbols: [String]
+    /// IAT slot RVAs correspond to symbols by array index.
+    let iatSlotRVAs: [UInt32]
     var id: String { module.lowercased() }
 }
 
@@ -273,7 +275,8 @@ struct PEInspectionReport: Sendable {
             "imports": importLibraries.map { library in
                 [
                     "module": library.module,
-                    "symbols": library.symbols
+                    "symbols": library.symbols,
+                    "iatSlotRVAs": library.iatSlotRVAs.map { String(format: "0x%08X", $0) }
                 ] as [String: Any]
             },
             "compatibilityAssessments": importAssessments.map { assessment in
@@ -983,6 +986,8 @@ enum PEInspector {
                     let moduleName = try readCString(at: nameOffset)
                     let lookupRVA = fields[0] != 0 ? fields[0] : fields[4]
                     var symbols: [String] = []
+                    var iatSlotRVAs: [UInt32] = []
+                    let firstThunkRVA = fields[4] != 0 ? fields[4] : lookupRVA
                     if lookupRVA != 0 {
                         for thunkIndex in 0..<65_536 {
                             let (thunkRVA, thunkOverflow) = lookupRVA.addingReportingOverflow(UInt32(thunkIndex * 8))
@@ -993,6 +998,10 @@ enum PEInspector {
                             guard totalImportedSymbols < maximumImportedSymbols else {
                                 throw InspectionError.invalidImportTable
                             }
+                            let (iatSlotRVA, iatOverflow) = firstThunkRVA.addingReportingOverflow(UInt32(thunkIndex * 8))
+                            guard !iatOverflow else { throw InspectionError.invalidRVA }
+                            _ = try fileOffset(for: iatSlotRVA, length: 8)
+                            iatSlotRVAs.append(iatSlotRVA)
                             if (thunk & 0x8000_0000_0000_0000) != 0 {
                                 symbols.append("Ordinal \(thunk & 0xFFFF)")
                                 totalImportedSymbols += 1
@@ -1007,7 +1016,12 @@ enum PEInspector {
                             }
                         }
                     }
-                    importLibraries.append(PEImportLibrary(module: moduleName, symbols: symbols))
+                    guard symbols.count == iatSlotRVAs.count else {
+                        throw InspectionError.invalidImportTable
+                    }
+                    importLibraries.append(PEImportLibrary(
+                        module: moduleName, symbols: symbols, iatSlotRVAs: iatSlotRVAs
+                    ))
                 }
             }
         }
