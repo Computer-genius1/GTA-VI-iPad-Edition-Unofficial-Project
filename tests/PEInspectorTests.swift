@@ -70,6 +70,21 @@ enum PEInspectorTests {
                 "PE image base or entry point inventory failed")
         require(report.sizeOfImage == 0x2000 && report.sectionAlignment == 0x1000 &&
                 report.fileAlignment == 0x200, "PE image sizing/alignment inventory failed")
+
+        // Sparse mapping plans describe headers, file-backed sections and zero-fill
+        // without allocating a contiguous SizeOfImage buffer.
+        let mapping = report.imageMappingPlan
+        require(mapping.count == 2, "Sparse mapping plan must include headers and the section")
+        require(mapping[0].name == "headers" && mapping[0].fileBackedSize == 0x200,
+                "Header mapping segment was incorrect")
+        require(mapping[1].name == ".reloc" && mapping[1].virtualAddress == 0x1000,
+                "Section mapping segment was incorrect")
+        require(mapping[1].fileBackedSize == 0x200 && mapping[1].zeroFillSize == 0,
+                "File-backed and zero-fill section sizes were incorrect")
+        require(mapping[1].mappedSize == 0x1000 && mapping[1].alignmentPadding == 0xE00,
+                "Section alignment padding was incorrect")
+        require(report.sparseMappedByteCount == 0x1200 && report.sparseMappedByteCount < UInt64(report.sizeOfImage),
+                "Sparse mapping byte accounting was incorrect")
         require(report.sectionDetails.first?.permissions == "RWX",
                 "PE section permission decoding failed")
         require(report.relocationSummary.directoryPresent, "Relocation directory was not detected")
@@ -92,6 +107,10 @@ enum PEInspectorTests {
         require(sectionJSON?["permissions"] as? String == "RWX",
                 "PE section details were missing from JSON export")
         let relocationJSON = json?["baseRelocations"] as? [String: Any]
+        let mappingJSON = json?["sparseImageMappingPlan"] as? [[String: Any]]
+        require(mappingJSON?.count == 2, "Sparse mapping plan was missing from JSON export")
+        require(json?["sparseMappedByteCount"] as? UInt64 == 0x1200,
+                "Sparse mapped byte count was missing from JSON export")
         require(relocationJSON?["blockCount"] as? Int == 1, "Relocation summary was missing from JSON export")
 
         // Sparse oversized files are rejected from file metadata before content is mapped.
