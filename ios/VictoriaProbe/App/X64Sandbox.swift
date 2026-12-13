@@ -374,6 +374,47 @@ struct X64Sandbox {
             // 0F-prefixed instructions: MOVZX from mapped memory or near Jcc rel32.
             if opcode == 0x0F {
                 let second = try readByte(bytes, at: &ip)
+                if second == 0xA2 { // CPUID
+                    let values = cpuid(
+                        leaf: UInt32(truncatingIfNeeded: registers[Register.rax.rawValue]),
+                        subleaf: UInt32(truncatingIfNeeded: registers[Register.rcx.rawValue])
+                    )
+                    registers[Register.rax.rawValue] = UInt64(values.eax)
+                    registers[Register.rbx.rawValue] = UInt64(values.ebx)
+                    registers[Register.rcx.rawValue] = UInt64(values.ecx)
+                    registers[Register.rdx.rawValue] = UInt64(values.edx)
+                    executed += 1
+                    continue
+                }
+
+                // BT r/m64, r64; register operands only for this startup CPU-feature probe.
+                if second == 0xA3 {
+                    let modRM = try readByte(bytes, at: &ip)
+                    guard (modRM >> 6) == 0b11 else { throw SandboxError.unsupportedAddressingMode }
+                    let sourceIndex = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
+                    let targetIndex = Int(modRM & 7) + ((rex & 0x01) == 0 ? 0 : 8)
+                    let width = (rex & 0x08) != 0 ? 64 : 32
+                    let bitIndex = Int(registers[sourceIndex] & UInt64(width - 1))
+                    let target = registers[targetIndex]
+                    flags.carry = ((target >> bitIndex) & 1) != 0
+                    executed += 1
+                    continue
+                }
+
+                // BT r/m32/64, imm8 (/4); register operands only.
+                if second == 0xBA {
+                    let modRM = try readByte(bytes, at: &ip)
+                    guard ((modRM >> 3) & 7) == 4, (modRM >> 6) == 0b11 else {
+                        throw SandboxError.unsupportedAddressingMode
+                    }
+                    let targetIndex = Int(modRM & 7) + ((rex & 0x01) == 0 ? 0 : 8)
+                    let width = (rex & 0x08) != 0 ? 64 : 32
+                    let bitIndex = Int(try readByte(bytes, at: &ip)) & (width - 1)
+                    flags.carry = ((registers[targetIndex] >> bitIndex) & 1) != 0
+                    executed += 1
+                    continue
+                }
+
                 // CMOVcc r16/32/64, r/m16/32/64 (selected conditions).
                 if second >= 0x40 && second <= 0x4F {
                     guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
@@ -1380,6 +1421,41 @@ struct X64Sandbox {
     private static func branch(to target: Int64, bytesCount: Int, ip: inout Int) throws {
         guard target >= 0 && target < Int64(bytesCount) else { throw SandboxError.invalidBranchTarget }
         ip = Int(target)
+    }
+
+    private struct CPUIDValues {
+        let eax: UInt32
+        let ebx: UInt32
+        let ecx: UInt32
+        let edx: UInt32
+    }
+
+    /// A conservative, deterministic AMD-like guest CPU profile. It intentionally
+    /// withholds SIMD/AVX feature bits because those instruction families are not emulated.
+    private static func cpuid(leaf: UInt32, subleaf: UInt32) -> CPUIDValues {
+        switch leaf {
+        case 0:
+            return CPUIDValues(eax: 7, ebx: 0x6874_7541, ecx: 0x444D_4163, edx: 0x6974_6E65) // AuthenticAMD
+        case 1:
+            return CPUIDValues(
+                eax: 0x0080_0F12,
+                ebx: 0,
+                ecx: 0,
+                edx: (1 << 0) | (1 << 4) | (1 << 8) | (1 << 15) | (1 << 19)
+            )
+        case 7 where subleaf == 0:
+            return CPUIDValues(eax: 0, ebx: 0, ecx: 0, edx: 0)
+        case 0x8000_0000:
+            return CPUIDValues(eax: 0x8000_0008, ebx: 0, ecx: 0, edx: 0)
+        case 0x8000_0001:
+            return CPUIDValues(eax: 0, ebx: 0, ecx: 0, edx: (1 << 20) | (1 << 29))
+        case 0x8000_0007:
+            return CPUIDValues(eax: 0, ebx: 0, ecx: 0, edx: 1 << 8)
+        case 0x8000_0008:
+            return CPUIDValues(eax: 0x3030, ebx: 0, ecx: 0, edx: 0)
+        default:
+            return CPUIDValues(eax: 0, ebx: 0, ecx: 0, edx: 0)
+        }
     }
 
     private static func effectiveAddress(
