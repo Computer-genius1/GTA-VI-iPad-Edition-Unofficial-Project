@@ -71,6 +71,62 @@ enum X64SandboxTests {
         let seededRegisters = try! X64Sandbox.execute([0xC3], initialRegisters: initialRegisterFile)
         require(seededRegisters[.rcx] == 0x1234,
                 "Interpreter did not preserve a supplied initial guest register file")
+
+        // Exercise the real supplied executable's two TLS callback process-attach
+        // paths using their exact entry bytes and branch/cleanup sequences.
+        let tlsAttachStack = try! X64VirtualMemory(baseAddress: 0x60000, size: 0x10000)
+        let tlsAttachSP: UInt64 = 0x6FFD8
+        var tlsAttachRegisters = Array(repeating: UInt64.zero, count: 16)
+        tlsAttachRegisters[X64Sandbox.Register.rcx.rawValue] = 0x140000000
+        tlsAttachRegisters[X64Sandbox.Register.rdx.rawValue] = 1 // DLL_PROCESS_ATTACH
+        let firstTLSCallback = [UInt8]([0x83,0xFA,0x02,0x75,0x60] +
+            Array(repeating: UInt8(0x90), count: 0x60) + [0xC3])
+        let firstTLSAttach = try! X64Sandbox.execute(
+            firstTLSCallback,
+            memory: tlsAttachStack,
+            programBaseAddress: 0x400000,
+            initialStackPointer: tlsAttachSP,
+            initialRegisters: tlsAttachRegisters
+        )
+        require(firstTLSAttach.stoppedByReturn &&
+                firstTLSAttach.registers[X64Sandbox.Register.rsp.rawValue] == tlsAttachSP,
+                "Supplied executable TLS callback 1 did not take its process-attach return path")
+
+        var secondTLSCallback = Array(repeating: UInt8(0x90), count: 0xA4)
+        let secondTLSPrologue: [UInt8] = [
+            0x48,0x8B,0xC4,
+            0x48,0x89,0x58,0x08,
+            0x48,0x89,0x68,0x10,
+            0x48,0x89,0x70,0x18,
+            0x48,0x89,0x78,0x20,
+            0x41,0x56,
+            0x48,0x83,0xEC,0x20,
+            0x83,0xFA,0x03,
+            0x74,0x04,
+            0x85,0xD2,
+            0x75,0x67
+        ]
+        let secondTLSCleanup: [UInt8] = [
+            0x48,0x8B,0x5C,0x24,0x30,
+            0x48,0x8B,0x6C,0x24,0x38,
+            0x48,0x8B,0x74,0x24,0x40,
+            0x48,0x8B,0x7C,0x24,0x48,
+            0x48,0x83,0xC4,0x20,
+            0x41,0x5E,
+            0xC3
+        ]
+        secondTLSCallback.replaceSubrange(0..<secondTLSPrologue.count, with: secondTLSPrologue)
+        secondTLSCallback.replaceSubrange(0x89..<(0x89 + secondTLSCleanup.count), with: secondTLSCleanup)
+        let secondTLSAttach = try! X64Sandbox.execute(
+            secondTLSCallback,
+            memory: tlsAttachStack,
+            programBaseAddress: 0x500000,
+            initialStackPointer: tlsAttachSP,
+            initialRegisters: tlsAttachRegisters
+        )
+        require(secondTLSAttach.stoppedByReturn &&
+                secondTLSAttach.registers[X64Sandbox.Register.rsp.rawValue] == tlsAttachSP,
+                "Supplied executable TLS callback 2 did not restore its stack on process attach")
         let absoluteReturnMemory = try! X64VirtualMemory(baseAddress: 0x40000, size: 0x20000)
         let absoluteReturn = try! X64Sandbox.execute(
             [0xE8,0x01,0,0,0,0xC3,0x48,0x8B,0x04,0x24,0xC3],
