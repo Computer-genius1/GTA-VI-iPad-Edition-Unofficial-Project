@@ -563,7 +563,7 @@ enum PEEntryPointFetch {
 /// The guest image is never mapped into host process memory; imported calls still require
 /// explicit guest-side memory and tested adapters and will fail closed when unavailable.
 enum PEEntryPointExecutionProbe {
-    static func run(url: URL, report: PEInspectionReport, memory: X64VirtualMemory? = nil) throws -> X64Sandbox.Result {
+    static func run(url: URL, report: PEInspectionReport, memory: (any X64MemoryAccess)? = nil) throws -> X64Sandbox.Result {
         guard report.entryPointRVA != 0 else { throw PEEntryPointFetch.FetchError.missingEntryPoint }
         let pageRVA = report.entryPointRVA & ~UInt32(PEImagePageCache.pageSize - 1)
         let entryOffset = Int(report.entryPointRVA - pageRVA)
@@ -697,7 +697,7 @@ enum PEImageReadError: LocalizedError {
 
 /// Sparse guest image address space backed by the selected PE file and a bounded patch overlay.
 /// It translates guest virtual addresses to validated RVAs without allocating SizeOfImage.
-struct PEGuestAddressSpace: Sendable {
+struct PEGuestAddressSpace: Sendable, X64MemoryAccess {
     let imageBase: UInt64
     let base: PEImageReadOnlyView
     var overlay: PEImagePatchOverlay
@@ -729,6 +729,47 @@ struct PEGuestAddressSpace: Sendable {
     mutating func fetchInstructions(at guestAddress: UInt64, count: Int) throws -> Data {
         let rva = try relativeRVA(for: guestAddress, count: count)
         return try pageCache.readExecutable(rva: rva, count: count)
+    }
+
+    func readUInt8(at address: UInt64) throws -> UInt8 {
+        try read(at: address, count: 1)[0]
+    }
+
+    func readUInt16(at address: UInt64) throws -> UInt16 {
+        let bytes = try read(at: address, count: 2)
+        return UInt16(bytes[0]) | (UInt16(bytes[1]) << 8)
+    }
+
+    func readUInt32(at address: UInt64) throws -> UInt32 {
+        let bytes = try read(at: address, count: 4)
+        return bytes.enumerated().reduce(UInt32.zero) { value, item in
+            value | (UInt32(item.element) << (item.offset * 8))
+        }
+    }
+
+    func readUInt64(at address: UInt64) throws -> UInt64 {
+        let bytes = try read(at: address, count: 8)
+        return bytes.enumerated().reduce(UInt64.zero) { value, item in
+            value | (UInt64(item.element) << (item.offset * 8))
+        }
+    }
+
+    mutating func writeUInt8(_ value: UInt8, at address: UInt64) throws {
+        try write(Data([value]), at: address)
+    }
+
+    mutating func writeUInt16(_ value: UInt16, at address: UInt64) throws {
+        try write(Data([UInt8(truncatingIfNeeded: value), UInt8(truncatingIfNeeded: value >> 8)]), at: address)
+    }
+
+    mutating func writeUInt32(_ value: UInt32, at address: UInt64) throws {
+        let bytes = (0..<4).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }
+        try write(Data(bytes), at: address)
+    }
+
+    mutating func writeUInt64(_ value: UInt64, at address: UInt64) throws {
+        let bytes = (0..<8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }
+        try write(Data(bytes), at: address)
     }
 
     private func relativeRVA(for guestAddress: UInt64, count: Int) throws -> UInt32 {
