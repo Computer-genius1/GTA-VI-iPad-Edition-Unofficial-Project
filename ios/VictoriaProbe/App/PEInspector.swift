@@ -168,59 +168,6 @@ struct PEImportBindingPlan: Sendable {
     var unresolvedAdapterCount: Int { slotCount - implementedAdapterCount }
 }
 
-struct PEGuestImportInstallationReport: Sendable {
-    let totalImports: Int
-    let installedThunks: Int
-    let missingIATSlots: Int
-    let unresolvedImports: Int
-}
-
-/// Installs only explicitly recognized guest stubs into IAT slots using the loader overlay.
-/// The original executable remains unchanged. Module-to-symbol mappings are exact; unknown
-/// imports are left unresolved and never guessed from symbol names alone.
-enum PEGuestImportInstaller {
-    static func install(
-        libraries: [PEImportLibrary],
-        imageBase: UInt64,
-        memory: inout PEGuestAddressSpace,
-        dispatcher: inout X64GuestImportDispatcher
-    ) throws -> PEGuestImportInstallationReport {
-        var total = 0
-        var installed = 0
-        var missingSlots = 0
-        var unresolved = 0
-
-        for library in libraries {
-            for (index, symbol) in library.symbols.enumerated() {
-                total += 1
-                guard index < library.iatSlotRVAs.count else {
-                    missingSlots += 1
-                    continue
-                }
-                guard let stub = X64GuestImportStub.resolve(module: library.module, symbol: symbol) else {
-                    unresolved += 1
-                    continue
-                }
-                let (slotAddress, addressOverflow) = imageBase.addingReportingOverflow(
-                    UInt64(library.iatSlotRVAs[index])
-                )
-                guard !addressOverflow else { throw PEImageReadError.unmappedRange }
-                let pointer = Data((0..<8).map { UInt8(truncatingIfNeeded: stub.guestAddress >> ($0 * 8)) })
-                try memory.loaderWrite(pointer, at: slotAddress)
-                dispatcher.register(stub)
-                installed += 1
-            }
-        }
-
-        return PEGuestImportInstallationReport(
-            totalImports: total,
-            installedThunks: installed,
-            missingIATSlots: missingSlots,
-            unresolvedImports: unresolved
-        )
-    }
-}
-
 struct PEGuestImportBindingReport: Sendable {
     let boundCount: Int
     let unresolvedCount: Int
@@ -952,7 +899,7 @@ enum PEEntryPointExecutionProbe {
             // fetching the entry-point page; the original file is never changed.
             _ = try PEGuestRelocationLoader.apply(report: report, to: &processMemory.image)
             var dispatcher = X64GuestImportDispatcher()
-            _ = try PEGuestImportBinder.bind(report: report, image: &processMemory.image, dispatcher: &dispatcher)
+            _ = try PEGuestImportBinder.bind(libraries: report.importLibraries, image: &processMemory.image, dispatcher: &dispatcher)
             importDispatcher = dispatcher
             let (guestCodeAddress, guestCodeOverflow) = processMemory.image.imageBase.addingReportingOverflow(UInt64(pageRVA))
             guard !guestCodeOverflow else { throw PEImageReadError.unmappedRange }
