@@ -272,6 +272,22 @@ enum X64SandboxTests {
         require(try! sibResult.memory!.readUInt64(at: 0x12010) == 0xDEADBEEF,
                 "SIB displacement wrote to the wrong address")
 
+        // Operand-size override MOV transfers 16 bits and preserves the destination's upper bits.
+        var wordMoveMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        let wordMoveProgram = try! X64Sandbox.execute([
+            0x48,0xB8,0xF0,0xDE,0xBC,0x9A,0x78,0x56,0x34,0x12,
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x66,0x89,0x03, // MOV [RBX], AX
+            0x48,0xB9,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,
+            0x66,0x8B,0x0B, // MOV CX, [RBX]
+            0x66,0xC7,0xC2,0x34,0x12, // MOV DX, 0x1234
+            0xC3
+        ], memory: wordMoveMemory)
+        require(wordMoveProgram[.rcx] == 0x112233445566DEF0 &&
+                wordMoveProgram[.rdx] == 0x1234 &&
+                (try! wordMoveProgram.memory!.readUInt16(at: 0x12000)) == 0xDEF0,
+                "16-bit MOV register/memory/immediate semantics failed")
+
         // Byte MOV supports low-byte registers, legacy high-byte registers, and mapped memory.
         let highByteMove = try! X64Sandbox.execute([
             0x48,0xB8,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,
