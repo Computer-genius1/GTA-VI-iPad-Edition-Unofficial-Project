@@ -94,6 +94,22 @@ enum PEInspectorTests {
         let relocationJSON = json?["baseRelocations"] as? [String: Any]
         require(relocationJSON?["blockCount"] as? Int == 1, "Relocation summary was missing from JSON export")
 
+        // Sparse oversized files are rejected from file metadata before content is mapped.
+        let oversizedURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+            .appendingPathExtension("exe")
+        FileManager.default.createFile(atPath: oversizedURL.path, contents: Data())
+        defer { try? FileManager.default.removeItem(at: oversizedURL) }
+        let oversizedHandle = try FileHandle(forWritingTo: oversizedURL)
+        try oversizedHandle.truncate(atOffset: UInt64(PEInspector.maximumFileSize) + 1)
+        try oversizedHandle.close()
+        do {
+            _ = try PEInspector.inspect(url: oversizedURL)
+            fatalError("Oversized PE file was accepted")
+        } catch {
+            // File-size limit must reject before parsing or hashing the file.
+        }
+
         // A malformed block size must be rejected rather than trusted.
         var malformed = bytes
         malformed[0x204] = 4
