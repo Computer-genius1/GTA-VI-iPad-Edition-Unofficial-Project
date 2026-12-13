@@ -110,6 +110,35 @@ enum PEInspectorTests {
             // File-size limit must reject before parsing or hashing the file.
         }
 
+        // A non-zero entry point must land inside an executable section.
+        var invalidEntryPoint = bytes
+        invalidEntryPoint[optional + 16] = 0x00
+        invalidEntryPoint[optional + 17] = 0x30
+        invalidEntryPoint[optional + 18] = 0x00
+        invalidEntryPoint[optional + 19] = 0x00
+        try Data(invalidEntryPoint).write(to: url)
+        do {
+            _ = try PEInspector.inspect(url: url)
+            fatalError("PE with an entry point outside executable sections was accepted")
+        } catch {
+            // Invalid entry-point placement must be rejected by layout validation.
+        }
+
+        // Duplicate virtual section ranges must be rejected before RVA lookup.
+        var overlappingSections = bytes
+        put16(2, at: 0x86)
+        for index in 0..<40 {
+            overlappingSections[section + 40 + index] = bytes[section + index]
+        }
+        put16(2, at: 0x86)
+        try Data(overlappingSections).write(to: url)
+        do {
+            _ = try PEInspector.inspect(url: url)
+            fatalError("Overlapping PE virtual sections were accepted")
+        } catch {
+            // Overlapping virtual ranges are ambiguous and must be rejected.
+        }
+
         // A malformed block size must be rejected rather than trusted.
         var malformed = bytes
         malformed[0x204] = 4
