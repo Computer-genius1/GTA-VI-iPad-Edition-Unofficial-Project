@@ -1139,10 +1139,12 @@ struct PEInspectorTestRunner {
                 report: report, image: &rebasedImage, dispatcher: &realImportDispatcher
             )
             let expectedResolvedImports = report.importBindingPlan.resolvableStubCount
-            let expectedUnresolvedImports = report.importedSymbolCount - expectedResolvedImports
+            let expectedUnresolvedImports = report.importBindingPlan.unresolvedResolverCount
+            let expectedMissingSlots = report.importBindingPlan.missingSlotCount
             guard realImportBinding.boundCount == expectedResolvedImports &&
                   realImportBinding.unresolvedCount == expectedUnresolvedImports &&
-                  realImportBinding.missingIATSlotCount == 0 else {
+                  realImportBinding.missingIATSlotCount == expectedMissingSlots &&
+                  expectedMissingSlots == 0 else {
                 fatalError(
                     "The real import table binding counts did not match the resolver plan " +
                     "(expected \(expectedResolvedImports) resolved / \(expectedUnresolvedImports) unresolved, " +
