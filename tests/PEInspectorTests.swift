@@ -9,6 +9,10 @@ enum PEInspectorTests {
                 callbackFailure.localizedDescription.contains("1455E2EBC") &&
                 callbackFailure.localizedDescription.contains("0x0F at byte 12"),
                 "TLS callback failures did not preserve the callback index, guest address and underlying instruction error")
+        let importFailure = PEEntryPointExecutionProbeError.importBindingFailed("Malformed IAT slot")
+        require(importFailure.localizedDescription.contains("import-binding stage") &&
+                importFailure.localizedDescription.contains("Malformed IAT slot"),
+                "Import-binding failures did not identify their startup stage")
         let entryFailure = PEEntryPointExecutionProbeError.entryPointFailed("Unsupported x86-64 instruction: 0xC4")
         require(entryFailure.localizedDescription.contains("PE entry-point execution stopped") &&
                 entryFailure.localizedDescription.contains("0xC4"),
