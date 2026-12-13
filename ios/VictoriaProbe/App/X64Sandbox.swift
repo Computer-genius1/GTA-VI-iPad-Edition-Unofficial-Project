@@ -105,6 +105,10 @@ enum X64GuestImportStub: CaseIterable, Sendable {
     case setErrno
     case setUserMathErrorHandler
     case configThreadLocale
+    case registerAppStateChangeNotification
+    case unregisterAppStateChangeNotification
+    case registerAppConstrainedChangeNotification
+    case unregisterAppConstrainedChangeNotification
 
     var guestAddress: UInt64 {
         switch self {
@@ -131,6 +135,10 @@ enum X64GuestImportStub: CaseIterable, Sendable {
         case .setErrno: return 0x0000_7FFF_FF00_1500
         case .setUserMathErrorHandler: return 0x0000_7FFF_FF00_1600
         case .configThreadLocale: return 0x0000_7FFF_FF00_1700
+        case .registerAppStateChangeNotification: return 0x0000_7FFF_FF00_1800
+        case .unregisterAppStateChangeNotification: return 0x0000_7FFF_FF00_1900
+        case .registerAppConstrainedChangeNotification: return 0x0000_7FFF_FF00_1A00
+        case .unregisterAppConstrainedChangeNotification: return 0x0000_7FFF_FF00_1B00
         }
     }
 
@@ -182,13 +190,30 @@ enum X64GuestImportStub: CaseIterable, Sendable {
             return .setUserMathErrorHandler
         case "api-ms-win-crt-locale-l1-1-0.dll!_configthreadlocale":
             return .configThreadLocale
+        case "api-ms-win-core-psm-appnotify-l1-1-0.dll!RegisterAppStateChangeNotification":
+            return .registerAppStateChangeNotification
+        case "api-ms-win-core-psm-appnotify-l1-1-0.dll!UnregisterAppStateChangeNotification":
+            return .unregisterAppStateChangeNotification
+        case "api-ms-win-core-psm-appnotify-l1-1-1.dll!RegisterAppConstrainedChangeNotification":
+            return .registerAppConstrainedChangeNotification
+        case "api-ms-win-core-psm-appnotify-l1-1-1.dll!UnregisterAppConstrainedChangeNotification":
+            return .unregisterAppConstrainedChangeNotification
         default:
             return nil
         }
     }
 }
 
+struct X64GuestAppNotification: Equatable {
+    let handle: UInt64
+    let callback: UInt64
+    let context: UInt64
+}
+
 final class X64GuestImportState {
+    var registeredAppStateNotifications: [X64GuestAppNotification] = []
+    var registeredAppConstrainedNotifications: [X64GuestAppNotification] = []
+    var nextAppNotificationHandle: UInt64 = 0x0000_7FFF_FF00_8000
     var registeredThreadLocalAtexitCallbacks: [UInt64] = []
     var onExitCallbacks: [UInt64] = []
     var appType: UInt32 = 0
@@ -395,6 +420,41 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             let previous = state.threadLocaleMode
             state.threadLocaleMode = Int32(bitPattern: UInt32(truncatingIfNeeded: registers[1]))
             registers[0] = UInt64(bitPattern: Int64(previous))
+        case .registerAppStateChangeNotification, .registerAppConstrainedChangeNotification:
+            let outputAddress = registers[8]
+            guard outputAddress != 0 else {
+                registers[0] = 0x8000_4003 // E_POINTER
+                break
+            }
+            guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            let handle = state.nextAppNotificationHandle
+            let (nextHandle, overflow) = handle.addingReportingOverflow(0x100)
+            guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+            try guestMemory.writeUInt64(handle, at: outputAddress)
+            memory = guestMemory
+            let notification = X64GuestAppNotification(
+                handle: handle,
+                callback: registers[1],
+                context: registers[2]
+            )
+            if stub == .registerAppStateChangeNotification {
+                state.registeredAppStateNotifications.append(notification)
+            } else {
+                state.registeredAppConstrainedNotifications.append(notification)
+            }
+            state.nextAppNotificationHandle = nextHandle
+            registers[0] = 0 // S_OK; callbacks are recorded, not invoked by the host.
+        case .unregisterAppStateChangeNotification, .unregisterAppConstrainedChangeNotification:
+            let handle = registers[1]
+            if stub == .unregisterAppStateChangeNotification {
+                let count = state.registeredAppStateNotifications.count
+                state.registeredAppStateNotifications.removeAll { $0.handle == handle }
+                registers[0] = state.registeredAppStateNotifications.count < count ? 0 : 0x8007_0057
+            } else {
+                let count = state.registeredAppConstrainedNotifications.count
+                state.registeredAppConstrainedNotifications.removeAll { $0.handle == handle }
+                registers[0] = state.registeredAppConstrainedNotifications.count < count ? 0 : 0x8007_0057
+            }
         }
         return true
     }
