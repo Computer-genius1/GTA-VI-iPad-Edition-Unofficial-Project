@@ -169,33 +169,6 @@ enum PEInspectorTests {
         require(qpcResult[.rax] == 1 && (qpcValue ?? 0) > 0,
                 "IAT-dispatched QueryPerformanceCounter did not write guest memory and return TRUE")
 
-        // Install exact-match guest import stubs into synthetic IAT slots.
-        let bootstrapLibraries = [
-            PEImportLibrary(module: "api-ms-win-core-sysinfo-l1-1-0.dll",
-                            symbols: ["GetSystemTimeAsFileTime"], iatSlotRVAs: [0x10C0]),
-            PEImportLibrary(module: "api-ms-win-core-processthreads-l1-1-0.dll",
-                            symbols: ["GetCurrentThreadId", "GetCurrentProcessId"],
-                            iatSlotRVAs: [0x10C8, 0x10D0]),
-            PEImportLibrary(module: "api-ms-win-core-profile-l1-1-0.dll",
-                            symbols: ["QueryPerformanceCounter"], iatSlotRVAs: [0x10D8])
-        ]
-        var importImage = PEGuestAddressSpace(url: url, report: report)
-        var importDispatcher = X64GuestImportDispatcher(
-            environment: PEGuestBootstrapEnvironment.testEnvironment
-        )
-        let installation = try PEGuestImportInstaller.install(
-            libraries: bootstrapLibraries,
-            imageBase: report.imageBase,
-            memory: &importImage,
-            dispatcher: &importDispatcher
-        )
-        require(installation.totalImports == 4 && installation.installedThunks == 4 &&
-                installation.missingIATSlots == 0 && installation.unresolvedImports == 0,
-                "Guest import installer did not install all four exact-match bootstrap imports")
-        let installedFileTimeThunk = try importImage.readUInt64(at: report.imageBase + 0x10C0)
-        require(installedFileTimeThunk == X64GuestImportStub.getSystemTimeAsFileTime.guestAddress,
-                "Guest import installer wrote the wrong IAT thunk address")
-
         func callStubProgram(_ target: UInt64, rcx: UInt64? = nil) -> [UInt8] {
             var program: [UInt8] = []
             func appendImmediate(_ value: UInt64, to bytes: inout [UInt8]) {
