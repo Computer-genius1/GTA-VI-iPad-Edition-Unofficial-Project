@@ -679,8 +679,7 @@ enum PEGuestRelocationLoader {
 }
 
 /// Minimal guest process memory composed of a sparse PE image and a bounded synthetic stack.
-/// Stack addresses follow the interpreter's current synthetic RSP convention; all other
-/// addresses are resolved against the PE image. Cross-region accesses fail closed.
+/// A bounded guest stack is combined with the sparse PE image. Cross-region accesses fail closed.
 struct X64ProcessMemory: Sendable, X64MemoryAccess {
     var image: PEGuestAddressSpace
     var stack: X64VirtualMemory
