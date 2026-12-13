@@ -13,6 +13,78 @@ protocol X64MemoryAccess {
     mutating func writeUInt64(_ value: UInt64, at address: UInt64) throws
 }
 
+protocol X64ImportDispatch {
+    mutating func invoke(
+        target: UInt64,
+        registers: inout [UInt64],
+        memory: inout (any X64MemoryAccess)?
+    ) throws -> Bool
+}
+
+enum X64GuestImportStub: CaseIterable, Sendable {
+    case getSystemTimeAsFileTime
+    case getCurrentThreadId
+    case getCurrentProcessId
+    case queryPerformanceCounter
+
+    var guestAddress: UInt64 {
+        switch self {
+        case .getSystemTimeAsFileTime: return 0x0000_7FFF_FF00_0100
+        case .getCurrentThreadId: return 0x0000_7FFF_FF00_0200
+        case .getCurrentProcessId: return 0x0000_7FFF_FF00_0300
+        case .queryPerformanceCounter: return 0x0000_7FFF_FF00_0400
+        }
+    }
+
+    static func resolve(module: String, symbol: String) -> Self? {
+        switch "\(module.lowercased())!\(symbol)" {
+        case "api-ms-win-core-sysinfo-l1-1-0.dll!GetSystemTimeAsFileTime":
+            return .getSystemTimeAsFileTime
+        case "api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentThreadId":
+            return .getCurrentThreadId
+        case "api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentProcessId":
+            return .getCurrentProcessId
+        case "api-ms-win-core-profile-l1-1-0.dll!QueryPerformanceCounter":
+            return .queryPerformanceCounter
+        default:
+            return nil
+        }
+    }
+}
+
+struct X64GuestImportDispatcher: X64ImportDispatch {
+    private(set) var registered: [UInt64: X64GuestImportStub] = [:]
+
+    mutating func register(_ stub: X64GuestImportStub) {
+        registered[stub.guestAddress] = stub
+    }
+
+    mutating func invoke(
+        target: UInt64,
+        registers: inout [UInt64],
+        memory: inout (any X64MemoryAccess)?
+    ) throws -> Bool {
+        guard let stub = registered[target] else { return false }
+        switch stub {
+        case .getCurrentThreadId, .getCurrentProcessId:
+            registers[0] = 1
+        case .getSystemTimeAsFileTime:
+            guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            let fileTime = UInt64(max(0, (Date().timeIntervalSince1970 + 11_644_473_600) * 10_000_000))
+            try guestMemory.writeUInt64(fileTime, at: registers[1])
+            memory = guestMemory
+            registers[0] = 0
+        case .queryPerformanceCounter:
+            guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            let counter = UInt64(max(0, ProcessInfo.processInfo.systemUptime * 10_000_000))
+            try guestMemory.writeUInt64(counter, at: registers[1])
+            memory = guestMemory
+            registers[0] = 1
+        }
+        return true
+    }
+}
+
 struct X64Sandbox {
     enum Register: Int, CaseIterable {
         case rax, rcx, rdx, rbx, rsp, rbp, rsi, rdi
@@ -78,7 +150,7 @@ struct X64Sandbox {
     /// Memory operations use a caller-supplied bounded region with base/SIB,
     /// displacement, and RIP-relative addressing. Unsupported encodings fail closed.
     /// This is not a PE loader, JIT, ABI, operating-system, or Xbox runtime.
-    static func execute(_ bytes: [UInt8], memory: (any X64MemoryAccess)? = nil, programBaseAddress: UInt64 = 0x4_0000, entryOffset: Int = 0, initialStackPointer: UInt64? = nil) throws -> Result {
+    static func execute(_ bytes: [UInt8], memory: (any X64MemoryAccess)? = nil, programBaseAddress: UInt64 = 0x4_0000, entryOffset: Int = 0, initialStackPointer: UInt64? = nil, importDispatcher: (any X64ImportDispatch)? = nil) throws -> Result {
         guard !bytes.isEmpty else { throw SandboxError.emptyProgram }
         guard bytes.count <= maximumProgramBytes else { throw SandboxError.programTooLarge }
         guard entryOffset >= 0 && entryOffset < bytes.count else { throw SandboxError.invalidEntryOffset }
@@ -90,6 +162,7 @@ struct X64Sandbox {
         var executed = 0
         var flags = Flags()
         var memoryState = memory
+        var importDispatcherState = importDispatcher
         let usesGuestStack = initialStackPointer != nil
         if let initialStackPointer {
             guard memoryState != nil else { throw SandboxError.memoryNotMapped }
@@ -516,17 +589,24 @@ struct X64Sandbox {
                         try pushStackValue(operand)
                     } else {
                         let (targetOffset, underflow) = operand.subtractingReportingOverflow(programBaseAddress)
-                        guard !underflow, targetOffset < UInt64(bytes.count) else {
+                        if !underflow && targetOffset < UInt64(bytes.count) {
+                            if operation == 2 {
+                                guard callStack.count < maximumCallDepth else {
+                                    throw SandboxError.callStackOverflow
+                                }
+                                if usesGuestStack { try pushStackValue(UInt64(ip)) }
+                                callStack.append(ip)
+                            }
+                            ip = Int(targetOffset)
+                        } else if operation == 2, var dispatcher = importDispatcherState {
+                            if try dispatcher.invoke(target: operand, registers: &registers, memory: &memoryState) {
+                                importDispatcherState = dispatcher
+                            } else {
+                                throw SandboxError.invalidBranchTarget
+                            }
+                        } else {
                             throw SandboxError.invalidBranchTarget
                         }
-                        if operation == 2 {
-                            guard callStack.count < maximumCallDepth else {
-                                throw SandboxError.callStackOverflow
-                            }
-                            if usesGuestStack { try pushStackValue(UInt64(ip)) }
-                            callStack.append(ip)
-                        }
-                        ip = Int(targetOffset)
                     }
                     executed += 1
                     continue
