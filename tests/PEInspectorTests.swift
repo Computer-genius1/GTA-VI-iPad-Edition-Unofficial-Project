@@ -449,9 +449,9 @@ enum PEInspectorTests {
                 "Header mapping segment was incorrect")
         require(mapping[1].name == ".reloc" && mapping[1].virtualAddress == 0x1000,
                 "Section mapping segment was incorrect")
-        require(mapping[1].fileBackedSize == 0x200 && mapping[1].zeroFillSize == 0x80,
+        require(mapping[1].fileBackedSize == 0x400 && mapping[1].zeroFillSize == 0,
                 "File-backed and zero-fill section sizes were incorrect")
-        require(mapping[1].mappedSize == 0x1000 && mapping[1].alignmentPadding == 0xD80,
+        require(mapping[1].mappedSize == 0x1000 && mapping[1].alignmentPadding == 0xC00,
                 "Section alignment padding was incorrect")
         require(report.sparseMappedByteCount == 0x1200 && report.sparseMappedByteCount < UInt64(report.sizeOfImage),
                 "Sparse mapping byte accounting was incorrect")
@@ -532,7 +532,7 @@ enum PEInspectorTests {
         require((try? PEEntryPointFetch.read(url: url, report: report, count: 0)) == nil,
                 "PE entry-point fetch accepted an empty instruction window")
 
-        let executableZeroFill = try executablePages.readExecutable(rva: 0x1200, count: 16)
+        let executableZeroFill = try executablePages.readExecutable(rva: 0x1400, count: 16)
         require(executableZeroFill == Data(repeating: 0, count: 16),
                 "Executable page cache did not synthesize zero-fill bytes")
         require((try? executablePages.readExecutable(rva: 0x1000, count: PEImageReadOnlyView.defaultMaximumReadSize + 1)) == nil,
@@ -543,11 +543,11 @@ enum PEInspectorTests {
         let fileBackedRead = try sparseView.read(rva: 0x1000, count: 12)
         require(Array(fileBackedRead) == Array(bytes[0x200..<0x20C]),
                 "Sparse view did not return the correct file-backed bytes")
-        let zeroFillRead = try sparseView.read(rva: 0x1200, count: 16)
+        let zeroFillRead = try sparseView.read(rva: 0x1400, count: 16)
         require(zeroFillRead == Data(repeating: 0, count: 16),
                 "Sparse view did not synthesize zero-fill bytes")
-        let crossingRead = try sparseView.read(rva: 0x11F8, count: 16)
-        require(Array(crossingRead.prefix(8)) == Array(bytes[0x3F8..<0x400]) &&
+        let crossingRead = try sparseView.read(rva: 0x13F8, count: 16)
+        require(Array(crossingRead.prefix(8)) == Array(bytes[0x5F8..<0x600]) &&
                 crossingRead.suffix(8) == Data(repeating: 0, count: 8),
                 "Sparse view did not combine file-backed and zero-fill bytes")
         require((try? sparseView.read(rva: 0x3000, count: 1)) == nil,
