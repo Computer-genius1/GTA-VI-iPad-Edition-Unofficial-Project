@@ -244,6 +244,22 @@ enum X64SandboxTests {
         ], memory: imulMemory)
         require(imulMemoryResult[.rax] == 0xFFFFFFEB, "IMUL memory-source immediate failed")
 
+        // Group-1 immediate arithmetic reads/writes 32-bit and 64-bit mapped memory.
+        var immediateArithmeticMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
+        try! immediateArithmeticMemory.writeUInt64(10, at: 0x12000)
+        try! immediateArithmeticMemory.writeUInt32(0x7FFFFFFF, at: 0x12008)
+        let immediateArithmeticResult = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0x83,0x03,0x05,       // ADD qword [RBX], 5
+            0x48,0x83,0x3B,0x0F,       // CMP qword [RBX], 15
+            0x83,0x43,0x08,0x02,       // ADD dword [RBX+8], 2
+            0xC3
+        ], memory: immediateArithmeticMemory)
+        require(try! immediateArithmeticResult.memory!.readUInt64(at: 0x12000) == 15 &&
+                (try! immediateArithmeticResult.memory!.readUInt32(at: 0x12008)) == 0x80000001 &&
+                immediateArithmeticResult.flags.sign && immediateArithmeticResult.flags.overflow,
+                "Immediate arithmetic memory operands or flags failed")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
