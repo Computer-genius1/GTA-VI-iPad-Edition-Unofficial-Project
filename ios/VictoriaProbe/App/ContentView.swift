@@ -257,9 +257,14 @@ struct ContentView: View {
             }
             if let exception = result.exceptionSummary {
                 diagnosticRow("Unique unwind records", value: "\(exception.uniqueUnwindInfoCount)")
+                diagnosticRow("Unwind versions", value: exception.unwindVersionCounts.sorted { $0.key < $1.key }.map { "v\($0.key): \($0.value)" }.joined(separator: " · "))
                 diagnosticRow("Exception handlers", value: "\(exception.handlerCount)")
                 diagnosticRow("Chained records", value: "\(exception.chainedRecordCount)")
                 diagnosticRow("Unknown unwind opcodes", value: "\(exception.unknownOpcodeCount)")
+                Text("UNWIND OPS: " + exception.opcodeCounts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: " · "))
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let tls = result.tlsInfo {
                 diagnosticRow("TLS template bytes", value: "\(tls.templateSize)")
