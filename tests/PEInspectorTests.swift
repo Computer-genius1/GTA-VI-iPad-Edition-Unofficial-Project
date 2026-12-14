@@ -439,7 +439,7 @@ enum PEInspectorTests {
         } catch PEGuestImportBindingError.duplicateIATSlot(let rva) {
             require(rva == 0x10C0, "Duplicate IAT diagnostic reported the wrong RVA")
         } catch {
-            fatalError("Duplicate IAT validation returned an unexpected error: \\(error)")
+            fatalError("Duplicate IAT validation returned an unexpected error: \(error)")
         }
 
         let interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report)
