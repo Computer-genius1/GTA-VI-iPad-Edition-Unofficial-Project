@@ -52,7 +52,7 @@ Notable Xbox / Scarlett-specific dependencies include:
 
 - `d3d12_xs.dll`: `D3D12XboxCreateDevice`, `D3D12ConfigureVirtualMemoryX`, and versioned root-signature serialization.
 - `XboxBvhBuilder.dll`: Xbox-specific ray-tracing acceleration-structure build/copy/prebuild interfaces.
-- `xmem.dll`: Xbox memory allocation and physical-page APIs; `XMemTransferMemory` is imported at IAT RVA `0x06793A50` and currently has only a bounded 16 MiB title-to-system no-op adapter.
+- `xmem.dll`: Xbox memory allocation and physical-page APIs; `XMemTransferMemory` is imported at IAT RVA `0x06793A50` and has one statically identified call site at RVA `0x0221608E`. The current partial adapter accepts only direction `1` and the observed 2 MiB-granular size range through 16 MiB as a no-op.
 - `xg_xs.dll`: Xbox texture-computer creation and swizzle-mode selection.
 - `xapu.dll` and `AcpHal.dll`: audio/APU command and heap interfaces.
 - `GameInput.dll`: ordinal import 1.
