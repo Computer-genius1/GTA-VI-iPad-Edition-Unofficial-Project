@@ -374,6 +374,17 @@ struct PEGuestImportBindingReport: Sendable {
     let missingIATSlotCount: Int
 }
 
+enum PEGuestImportBindingError: LocalizedError {
+    case duplicateIATSlot(UInt32)
+
+    var errorDescription: String? {
+        switch self {
+        case .duplicateIATSlot(let rva):
+            return "Multiple imported symbols claim the same IAT slot at RVA 0x\\(String(rva, radix: 16, uppercase: true))."
+        }
+    }
+}
+
 /// Resolves only exact, explicitly tested module/symbol pairs. Unknown imports remain untouched
 /// and will fail closed if the guest attempts to call them.
 enum PEGuestImportBinder {
@@ -391,6 +402,16 @@ enum PEGuestImportBinder {
         dispatcher: inout X64GuestImportDispatcher
     ) throws -> PEGuestImportBindingReport {
         let plan = PEImportBindingPlan(libraries: libraries)
+        // Validate slot uniqueness before patching any IAT entry. A malformed import table
+        // must not make two unrelated symbols alias the same guest thunk location.
+        var claimedIATSlots = Set<UInt32>()
+        for slot in plan.slots {
+            guard let rva = slot.iatSlotRVA else { continue }
+            guard claimedIATSlots.insert(rva).inserted else {
+                throw PEGuestImportBindingError.duplicateIATSlot(rva)
+            }
+        }
+
         var bound = 0
         var unresolved = 0
         var missingSlots = 0
