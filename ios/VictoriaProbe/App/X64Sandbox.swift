@@ -1170,11 +1170,30 @@ struct X64Sandbox {
             // 0F-prefixed instructions: MOVZX from mapped memory or near Jcc rel32.
             if opcode == 0x0F {
                 let second = try readByte(bytes, at: &ip)
-                // Only CMPXCHG currently consumes the 0x66 override in the 0F map.
-                guard !operand16 || second == 0xB0 || second == 0xB1 else {
+                // CMPXCHG consumes the 0x66 override; multi-byte NOP ignores operand size.
+                guard !operand16 || second == 0xB0 || second == 0xB1 || second == 0x1F else {
                     throw SandboxError.unsupportedInstruction(
                         "16-bit operand-size override for 0F opcode 0x\(String(format: "%02X", second))"
                     )
+                }
+                // Multi-byte NOP (0F 1F /0). Decode and validate its ModRM/SIB/displacement
+                // so instruction alignment is preserved, but never read or write the operand.
+                if second == 0x1F {
+                    let modRM = try readByte(bytes, at: &ip)
+                    guard ((modRM >> 3) & 7) == 0 else {
+                        throw SandboxError.unsupportedInstruction("multi-byte NOP ModRM extension")
+                    }
+                    let mode = modRM >> 6
+                    if mode != 0b11 {
+                        let rmLow = Int(modRM & 7)
+                        _ = try effectiveAddress(
+                            bytes: bytes, ip: &ip, mod: mode, rmLow: rmLow, rex: rex,
+                            registers: registers, programBaseAddress: programBaseAddress,
+                            segmentBase: segmentBase
+                        )
+                    }
+                    executed += 1
+                    continue
                 }
                 if second == 0xA2 { // CPUID
                     let values = cpuid(
