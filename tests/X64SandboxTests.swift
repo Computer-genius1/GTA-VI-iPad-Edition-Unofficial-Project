@@ -462,7 +462,9 @@ enum X64SandboxTests {
         )
         require(toolsMemoryAvailable[0] == 1,
                 "XMemIsToolsMemAvailable did not satisfy the observed startup capability check")
-        var workingSetSeed = adapterMemory as! X64VirtualMemory
+        guard var workingSetSeed = adapterMemory as? X64VirtualMemory else {
+            fatalError("XMem working-set seed memory was not a virtual-memory fixture")
+        }
         for wordIndex in 0..<15 {
             try! workingSetSeed.writeUInt64(0xDEADBEEFCAFEBABE,
                                             at: 0x53100 + UInt64(wordIndex * 8))
