@@ -1123,6 +1123,27 @@ struct PEInspectorTestRunner {
            !executablePath.isEmpty {
             let executableURL = URL(fileURLWithPath: executablePath)
             let report = try PEInspector.inspect(url: executableURL)
+            let suppliedBuildSHA256 = "e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993"
+            let isSuppliedScarlettBuild = report.sha256 == suppliedBuildSHA256
+            if isSuppliedScarlettBuild {
+                guard report.imageBase == 0x140000000,
+                      report.entryPointRVA == 0x056A1EC8,
+                      report.importBindingPlan.resolvableStubCount == 34,
+                      report.importBindingPlan.unresolvedResolverCount == 553,
+                      report.importBindingPlan.implementedAdapterCount == 28,
+                      report.importBindingPlan.missingSlotCount == 0,
+                      let interlocked = report.importLibraries.first(where: {
+                          $0.module.lowercased() == "api-ms-win-core-interlocked-l1-1-0.dll"
+                      }),
+                      let slistIndex = interlocked.symbols.firstIndex(of: "InitializeSListHead"),
+                      interlocked.iatSlotRVAs.indices.contains(slistIndex),
+                      interlocked.iatSlotRVAs[slistIndex] == 0x067942C8 else {
+                    fatalError("The supplied Scarlett build's verified InitializeSListHead import or PE fingerprint changed")
+                }
+                print("Verified supplied-build InitializeSListHead IAT RVA: 0x067942C8")
+            } else {
+                print("Known Scarlett-build fingerprint assertions skipped for this different executable.")
+            }
             print("SCARLETT REAL-IMAGE PREFLIGHT")
             print("SHA-256: \(report.sha256)")
             print("Image base: 0x\(String(report.imageBase, radix: 16, uppercase: true))")
@@ -1182,6 +1203,13 @@ struct PEInspectorTestRunner {
                 )
             }
             print("Real import table: \(realImportBinding.boundCount) bound, \(realImportBinding.unresolvedCount) unresolved, \(realImportBinding.missingIATSlotCount) missing IAT slots.")
+            if isSuppliedScarlettBuild {
+                let slistThunk = try rebasedImage.readUInt64(at: guestImageBase + 0x067942C8)
+                guard slistThunk == X64GuestImportStub.initializeSListHead.guestAddress else {
+                    fatalError("The real Scarlett InitializeSListHead IAT slot did not receive its guest adapter thunk")
+                }
+                print("InitializeSListHead real IAT binding: 0x\(String(slistThunk, radix: 16, uppercase: true))")
+            }
 
             // Run the full loader once and retain each startup-stage result so a real
             // executable failure can be attributed to relocation, TLS, imports, or entry execution.
