@@ -1434,6 +1434,7 @@ struct PEEntryPointExecutionReport {
     let tlsCallbackCount: Int
     let tlsCallbackInstructions: Int
     let importBinding: PEGuestImportBindingReport?
+    let importInvocationCounts: [X64GuestImportStub: Int]
 }
 
 enum PEEntryPointExecutionProbe {
@@ -1665,7 +1666,8 @@ enum PEEntryPointExecutionProbe {
                 relocation: relocationReport,
                 tlsCallbackCount: tlsCallbackCount,
                 tlsCallbackInstructions: tlsCallbackInstructions,
-                importBinding: importBindingReport
+                importBinding: importBindingReport,
+                importInvocationCounts: guestDispatcherToConfigure?.state.invocationCounts ?? [:]
             )
         } catch {
             throw PEEntryPointExecutionProbeError.entryPointFailed(error.localizedDescription)
