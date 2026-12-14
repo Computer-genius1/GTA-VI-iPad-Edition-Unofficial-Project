@@ -105,7 +105,7 @@ enum X64SandboxTests {
 
         // The supplied security-cookie helper reaches InitializeSListHead through
         // an indirect JMP in a thunk; the adapter must tail-return to the caller.
-        var tailJumpMemory = try! X64VirtualMemory(baseAddress: 0x41000, size: 0x1000)
+        var tailJumpMemory = try! X64VirtualMemory(baseAddress: 0x41000, size: 0x3000)
         try! tailJumpMemory.writeUInt64(X64GuestImportStub.initializeSListHead.guestAddress,
                                         at: 0x41000)
         try! tailJumpMemory.writeUInt64(0x1122334455667788, at: 0x41100)
@@ -122,15 +122,16 @@ enum X64SandboxTests {
             ],
             memory: tailJumpMemory,
             programBaseAddress: 0x40000,
+            initialStackPointer: 0x43000,
             importDispatcher: tailJumpDispatcher
         )
         guard let returnedTailJumpMemory = importedTailJump.memory as? X64VirtualMemory else {
             fatalError("Imported tail-jump memory was not returned")
         }
-        require(importedTailJump.stoppedByReturn &&
+        require(importedTailJump.stoppedByReturn && importedTailJump[.rsp] == 0x43000 &&
                 (try! returnedTailJumpMemory.readUInt64(at: 0x41100)) == 0 &&
                 (try! returnedTailJumpMemory.readUInt64(at: 0x41108)) == 0,
-                "Indirect JMP through an imported IAT thunk did not execute and return from the guest frame")
+                "Indirect JMP through an imported IAT thunk did not execute, restore guest RSP, and return")
 
         var unknownTailJumpMemory = tailJumpMemory
         try! unknownTailJumpMemory.writeUInt64(0x0000_7FFF_FF00_FF00, at: 0x41000)
