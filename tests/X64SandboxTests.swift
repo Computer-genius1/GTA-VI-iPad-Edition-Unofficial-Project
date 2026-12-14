@@ -110,21 +110,19 @@ enum X64SandboxTests {
                                         at: 0x41000)
         try! tailJumpMemory.writeUInt64(0x1122334455667788, at: 0x41100)
         try! tailJumpMemory.writeUInt64(0x8877665544332211, at: 0x41108)
-        var tailJumpRegisters = Array(repeating: UInt64.zero, count: 16)
-        tailJumpRegisters[X64Sandbox.Register.rcx.rawValue] = 0x41100
         var tailJumpDispatcher = X64GuestImportDispatcher()
         tailJumpDispatcher.register(.initializeSListHead)
         let importedTailJump = try! X64Sandbox.execute(
             [
                 0xE8,0x01,0,0,0,             // CALL wrapper at offset 6
                 0xC3,                         // caller continuation
-                0xFF,0x25,0xF4,0x0F,0,0,   // JMP [RIP+0xFF4] -> IAT slot 0x41000
+                0x48,0x8D,0x0D,0xF3,0x10,0,0, // LEA RCX,[RIP+0x10F3] -> SLIST at 0x41100
+                0x48,0xFF,0x25,0xEC,0x0F,0,0, // JMP [RIP+0xFEC] -> IAT slot 0x41000
                 0xC3                          // must not be executed after tail dispatch
             ],
             memory: tailJumpMemory,
             programBaseAddress: 0x40000,
-            importDispatcher: tailJumpDispatcher,
-            initialRegisters: tailJumpRegisters
+            importDispatcher: tailJumpDispatcher
         )
         guard let returnedTailJumpMemory = importedTailJump.memory as? X64VirtualMemory else {
             fatalError("Imported tail-jump memory was not returned")
