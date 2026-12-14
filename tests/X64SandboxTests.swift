@@ -1517,6 +1517,23 @@ enum X64SandboxTests {
         require(bitScanMemoryResult[.rax] == 31,
                 "32-bit BSF memory form or zero-extension failed")
 
+        // BSWAP supports both 32-bit zero-extending and 64-bit register forms.
+        let byteSwap32 = try! X64Sandbox.execute([
+            0xB8,0x12,0x34,0x56,0x78, // EAX = 0x78563412
+            0x0F,0xC8,                 // BSWAP EAX -> 0x12345678
+            0xC3
+        ])
+        require(byteSwap32[.rax] == 0x12345678,
+                "32-bit BSWAP did not reverse bytes and zero-extend")
+
+        let byteSwap64 = try! X64Sandbox.execute([
+            0x48,0xB8,0x01,0x23,0x45,0x67,0x89,0xAB,0xCD,0xEF,
+            0x48,0x0F,0xC8,             // BSWAP RAX -> 0xEFCDAB8967452301
+            0xC3
+        ])
+        require(byteSwap64[.rax] == 0xEFCDAB8967452301,
+                "64-bit BSWAP returned an incorrect result")
+
         // MOVZX loads unsigned byte and word values from mapped memory.
         var movzxMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
         try! movzxMemory.write([0xFE,0x34,0x12], at: 0x12000)
