@@ -244,6 +244,8 @@ enum PEInspectorTests {
                             symbols: ["GetCurrentThreadId", "GetCurrentProcessId"], iatSlotRVAs: [0x10C8, 0x10D0]),
             PEImportLibrary(module: "api-ms-win-core-profile-l1-1-0.dll",
                             symbols: ["QueryPerformanceCounter"], iatSlotRVAs: [0x10D8]),
+            PEImportLibrary(module: "api-ms-win-core-interlocked-l1-1-0.dll",
+                            symbols: ["InitializeSListHead"], iatSlotRVAs: [0x10E0]),
             PEImportLibrary(module: "api-ms-win-crt-runtime-l1-1-0.dll",
                             symbols: ["_initterm", "_initterm_e"], iatSlotRVAs: [0x10E8, 0x10F0]),
             PEImportLibrary(module: "api-ms-win-crt-runtime-l1-1-0.dll",
@@ -268,7 +270,7 @@ enum PEInspectorTests {
             PEImportLibrary(module: "api-ms-win-core-libraryloader-l1-2-0.dll",
                             symbols: ["GetModuleHandleW", "GetProcAddress"],
                             iatSlotRVAs: [0x1878, 0x1880]),
-            PEImportLibrary(module: "unknown.dll", symbols: ["UnknownBootstrap"], iatSlotRVAs: [0x10E0])
+            PEImportLibrary(module: "unknown.dll", symbols: ["UnknownBootstrap"], iatSlotRVAs: [0x1888])
         ]
         var importBindingImage = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
         var importDispatcher = X64GuestImportDispatcher()
@@ -277,18 +279,24 @@ enum PEInspectorTests {
             image: &importBindingImage,
             dispatcher: &importDispatcher
         )
-        require(PEImportBindingPlan(libraries: bootstrapLibraries).resolvableStubCount == 27 &&
+        require(PEImportBindingPlan(libraries: bootstrapLibraries).resolvableStubCount == 28 &&
                 PEImportBindingPlan(libraries: bootstrapLibraries).unresolvedResolverCount == 1,
                 "Import plan did not distinguish exact resolver matches from unmatched imports")
-        require(importBinding.boundCount == 27 && importBinding.unresolvedCount == 1 &&
+        require(importBinding.boundCount == 28 && importBinding.unresolvedCount == 1 &&
                 importBinding.missingIATSlotCount == 0,
-                "Guest import binder did not bind all twenty-seven tested bootstrap/CRT/synchronization adapters")
+                "Guest import binder did not bind all twenty-eight tested bootstrap/CRT/synchronization adapters")
         let boundIATBytes = try importBindingImage.read(at: report.imageBase + 0x10D8, count: 8)
         let boundIATAddress = boundIATBytes.enumerated().reduce(UInt64.zero) {
             $0 | (UInt64($1.element) << ($1.offset * 8))
         }
         require(boundIATAddress == X64GuestImportStub.queryPerformanceCounter.guestAddress,
                 "Guest import binder did not write the registered stub address to the IAT")
+        let slistIATBytes = try importBindingImage.read(at: report.imageBase + 0x10E0, count: 8)
+        let slistIATAddress = slistIATBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(slistIATAddress == X64GuestImportStub.initializeSListHead.guestAddress,
+                "Guest import binder did not install InitializeSListHead in the IAT")
         let initterEIATBytes = try importBindingImage.read(at: report.imageBase + 0x10F0, count: 8)
         let initterEIATAddress = initterEIATBytes.enumerated().reduce(UInt64.zero) {
             $0 | (UInt64($1.element) << ($1.offset * 8))
