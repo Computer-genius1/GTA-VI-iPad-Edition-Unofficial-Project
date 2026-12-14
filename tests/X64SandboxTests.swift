@@ -1517,6 +1517,24 @@ enum X64SandboxTests {
         require(bitScanMemoryResult[.rax] == 31,
                 "32-bit BSF memory form or zero-extension failed")
 
+        // MOV r8, imm8 preserves unrelated register bits, supports AH without REX,
+        // and maps B0+rd through REX.B to R8B-R15B.
+        let movImmediateByte = try! X64Sandbox.execute([
+            0x48,0xB8,0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11, // RAX = 0x1122334455667788
+            0xB0,0xAA, // MOV AL, 0xAA
+            0xB4,0xCC, // MOV AH, 0xCC
+            0xC3
+        ])
+        require(movImmediateByte[.rax] == 0x112233445566CCAA,
+                "MOV AL/AH immediate did not preserve surrounding register bits")
+
+        let movImmediateExtendedByte = try! X64Sandbox.execute([
+            0x41,0xB0,0x5A, // MOV R8B, 0x5A
+            0xC3
+        ])
+        require(movImmediateExtendedByte[.r8] == 0x5A,
+                "REX.B MOV R8B immediate failed")
+
         // CMPXCHG: equal accumulator replaces the destination; mismatch loads it into AL/EAX/RAX.
         let cmpxchgByte = try! X64Sandbox.execute([
             0xB8,0x05,0,0,0,       // MOV EAX, 5 (AL = 5)
