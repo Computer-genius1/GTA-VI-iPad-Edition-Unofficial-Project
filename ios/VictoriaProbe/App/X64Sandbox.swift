@@ -835,7 +835,7 @@ struct X64Sandbox {
     static let maximumCallDepth = 64
 
     /// A deliberately limited x86-64 subset for synthetic byte sequences:
-    /// width-specific MOV, MOVSX/MOVZX/MOVSXD, LEA, XCHG, arithmetic/logical,
+    /// width-specific MOV (including imm8 byte registers), MOVSX/MOVZX/MOVSXD, LEA, XCHG, arithmetic/logical,
     /// signed IMUL, INC/DEC, shifts, short/near branches, SETcc/CMOVcc, relative and bounded
     /// indirect CALL/JMP, PUSH/POP, and NOP.
     /// Memory operations use a caller-supplied bounded region with base/SIB,
@@ -1064,6 +1064,15 @@ struct X64Sandbox {
                 } else {
                     registers[index] = UInt64(try readUInt32(bytes, at: &ip))
                 }
+                executed += 1
+                continue
+            }
+
+            // MOV r8, imm8 (B0-B7), including legacy high-byte registers and REX.B extensions.
+            if opcode >= 0xB0 && opcode <= 0xB7 {
+                let index = Int(opcode - 0xB0) + ((rex & 0x01) == 0 ? 0 : 8)
+                let immediate = try readByte(bytes, at: &ip)
+                setByteRegisterValue(immediate, index: index, hasREX: rex != 0, registers: &registers)
                 executed += 1
                 continue
             }
