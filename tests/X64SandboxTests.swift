@@ -1277,6 +1277,21 @@ enum X64SandboxTests {
         require(try! adcMemoryResult.memory!.readUInt64(at: 0x12000) == 2,
                 "64-bit mapped-memory ADC failed")
 
+        var adcSourceMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! adcSourceMemory.writeUInt64(1, at: 0x12000)
+        let adcSourceResult = try! X64Sandbox.execute([
+            0xB8,0,0,0,0,
+            0xB9,0,0,0,0,
+            0xBA,1,0,0,0,
+            0x39,0xD1,             // CMP ECX,EDX -> CF=1
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0x13,0x03,        // ADC RAX,qword [RBX] -> 2
+            0xC3
+        ], memory: adcSourceMemory)
+        require(adcSourceResult[.rax] == 2 &&
+                try! adcSourceResult.memory!.readUInt64(at: 0x12000) == 1,
+                "64-bit register-destination ADC memory source failed")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
