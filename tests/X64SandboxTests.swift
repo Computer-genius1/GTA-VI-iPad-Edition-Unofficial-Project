@@ -14,6 +14,7 @@ enum X64SandboxTests {
             ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentThreadId", .getCurrentThreadId),
             ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentProcessId", .getCurrentProcessId),
             ("api-ms-win-core-profile-l1-1-0.dll", "QueryPerformanceCounter", .queryPerformanceCounter),
+            ("api-ms-win-core-interlocked-l1-1-0.dll", "InitializeSListHead", .initializeSListHead),
             ("api-ms-win-core-synch-l1-1-0.dll", "InitializeCriticalSectionAndSpinCount", .initializeCriticalSectionAndSpinCount),
             ("api-ms-win-core-libraryloader-l1-2-0.dll", "GetModuleHandleW", .getModuleHandleW),
             ("api-ms-win-core-libraryloader-l1-2-0.dll", "GetProcAddress", .getProcAddress),
@@ -325,6 +326,20 @@ enum X64SandboxTests {
         )
         var adapterMemory: (any X64MemoryAccess)? = try! X64VirtualMemory(baseAddress: 0x50000, size: 0x4000)
         var adapterDispatcher = X64GuestImportDispatcher(environment: adapterEnvironment)
+        var slistSeedMemory = adapterMemory as! X64VirtualMemory
+        try! slistSeedMemory.writeUInt64(0x1122334455667788, at: 0x53000)
+        try! slistSeedMemory.writeUInt64(0x8877665544332211, at: 0x53008)
+        adapterMemory = slistSeedMemory
+        _ = try! invokeGuestStub(
+            .initializeSListHead, rcx: 0x53000,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        guard let initializedSListMemory = adapterMemory as? X64VirtualMemory else {
+            fatalError("Guest SLIST adapter memory was not retained")
+        }
+        require(try! initializedSListMemory.readUInt64(at: 0x53000) == 0 &&
+                (try! initializedSListMemory.readUInt64(at: 0x53008)) == 0,
+                "InitializeSListHead did not clear the complete 16-byte guest header")
         var adapterRegisters = try! invokeGuestStub(
             .setAppType, rcx: 2, dispatcher: &adapterDispatcher, memory: &adapterMemory
         )
