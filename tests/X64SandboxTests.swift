@@ -138,7 +138,7 @@ enum X64SandboxTests {
         } catch X64Sandbox.SandboxError.unsupportedInstruction {
             print("PASS: nonzero/unknown AVX vector stores fail closed")
         } catch {
-            fatalError("Unknown AVX store returned an unexpected error: \\(error)")
+            fatalError("Unknown AVX store returned an unexpected error: \(error)")
         }
 
         // The supplied security-cookie helper reaches InitializeSListHead through
