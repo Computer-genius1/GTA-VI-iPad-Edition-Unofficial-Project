@@ -1288,8 +1288,8 @@ enum X64SandboxTests {
             0x48,0x13,0x03,        // ADC RAX,qword [RBX] -> 2
             0xC3
         ], memory: adcSourceMemory)
-        require(adcSourceResult[.rax] == 2 &&
-                try! adcSourceResult.memory!.readUInt64(at: 0x12000) == 1,
+        let adcSourceMemoryAfter = try! adcSourceResult.memory!.readUInt64(at: 0x12000)
+        require(adcSourceResult[.rax] == 2 && adcSourceMemoryAfter == 1,
                 "64-bit register-destination ADC memory source failed")
 
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
