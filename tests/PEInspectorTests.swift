@@ -1135,8 +1135,8 @@ struct PEInspectorTestRunner {
             if isSuppliedScarlettBuild {
                 guard report.imageBase == 0x140000000,
                       report.entryPointRVA == 0x056A1EC8,
-                      report.importBindingPlan.resolvableStubCount == 34,
-                      report.importBindingPlan.unresolvedResolverCount == 553,
+                      report.importBindingPlan.resolvableStubCount == 35,
+                      report.importBindingPlan.unresolvedResolverCount == 552,
                       report.importBindingPlan.implementedAdapterCount == 28,
                       report.importBindingPlan.missingSlotCount == 0,
                       let interlocked = report.importLibraries.first(where: {
@@ -1144,10 +1144,15 @@ struct PEInspectorTestRunner {
                       }),
                       let slistIndex = interlocked.symbols.firstIndex(of: "InitializeSListHead"),
                       interlocked.iatSlotRVAs.indices.contains(slistIndex),
-                      interlocked.iatSlotRVAs[slistIndex] == 0x067942C8 else {
-                    fatalError("The supplied Scarlett build's verified InitializeSListHead import or PE fingerprint changed")
+                      interlocked.iatSlotRVAs[slistIndex] == 0x067942C8,
+                      let xmem = report.importLibraries.first(where: { $0.module.lowercased() == "xmem.dll" }),
+                      let transferIndex = xmem.symbols.firstIndex(of: "XMemTransferMemory"),
+                      xmem.iatSlotRVAs.indices.contains(transferIndex),
+                      xmem.iatSlotRVAs[transferIndex] == 0x06793A50 else {
+                    fatalError("The supplied Scarlett build's verified SList/XMem imports or PE fingerprint changed")
                 }
                 print("Verified supplied-build InitializeSListHead IAT RVA: 0x067942C8")
+                print("Verified supplied-build XMemTransferMemory IAT RVA: 0x06793A50")
             } else {
                 print("Known Scarlett-build fingerprint assertions skipped for this different executable.")
             }
@@ -1216,6 +1221,11 @@ struct PEInspectorTestRunner {
                     fatalError("The real Scarlett InitializeSListHead IAT slot did not receive its guest adapter thunk")
                 }
                 print("InitializeSListHead real IAT binding: 0x\(String(slistThunk, radix: 16, uppercase: true))")
+                let xmemTransferThunk = try rebasedImage.readUInt64(at: guestImageBase + 0x06793A50)
+                guard xmemTransferThunk == X64GuestImportStub.xmemTransferMemory.guestAddress else {
+                    fatalError("The real Scarlett XMemTransferMemory IAT slot did not receive its guest adapter thunk")
+                }
+                print("XMemTransferMemory real IAT binding: 0x\(String(xmemTransferThunk, radix: 16, uppercase: true))")
             }
 
             // Run the full loader once and retain each startup-stage result so a real
