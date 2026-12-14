@@ -90,6 +90,7 @@ enum X64GuestImportStub: CaseIterable, Sendable {
     case getCurrentProcessId
     case queryPerformanceCounter
     case initializeSListHead
+    case xmemTransferMemory
     case initializeCriticalSectionAndSpinCount
     case getModuleHandleW
     case getProcAddress
@@ -129,6 +130,7 @@ enum X64GuestImportStub: CaseIterable, Sendable {
         case .getCurrentProcessId: return 0x0000_7FFF_FF00_0300
         case .queryPerformanceCounter: return 0x0000_7FFF_FF00_0400
         case .initializeSListHead: return 0x0000_7FFF_FF00_2400
+        case .xmemTransferMemory: return 0x0000_7FFF_FF00_2500
         case .initializeCriticalSectionAndSpinCount: return 0x0000_7FFF_FF00_1C00
         case .getModuleHandleW: return 0x0000_7FFF_FF00_1D00
         case .getProcAddress: return 0x0000_7FFF_FF00_1E00
@@ -175,6 +177,8 @@ enum X64GuestImportStub: CaseIterable, Sendable {
             return .queryPerformanceCounter
         case "api-ms-win-core-interlocked-l1-1-0.dll!InitializeSListHead":
             return .initializeSListHead
+        case "xmem.dll!XMemTransferMemory":
+            return .xmemTransferMemory
         case "api-ms-win-core-synch-l1-1-0.dll!InitializeCriticalSectionAndSpinCount":
             return .initializeCriticalSectionAndSpinCount
         case "api-ms-win-core-libraryloader-l1-2-0.dll!GetModuleHandleW":
@@ -407,6 +411,14 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             try guestMemory.writeUInt64(0, at: address)
             try guestMemory.writeUInt64(0, at: secondWordAddress)
             memory = guestMemory
+        case .xmemTransferMemory:
+            // The supplied executable's observed call requests a 16 MiB
+            // title-to-system transfer. The guest model has no separate Xbox
+            // memory partitions, so that exact request is a successful no-op.
+            // Unknown directions/sizes fail rather than fabricating support.
+            let direction = UInt32(truncatingIfNeeded: registers[1])
+            let size = registers[2]
+            registers[0] = (direction == 1 && size == 0x0100_0000) ? 1 : 0
         case .initializeCriticalSectionAndSpinCount:
             let address = registers[1]
             guard address != 0 else {
