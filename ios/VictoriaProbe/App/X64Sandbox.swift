@@ -940,9 +940,47 @@ struct X64Sandbox {
 
             // Do not silently execute 16-bit forms using 32-bit semantics.
             // Only the explicitly implemented MOV forms accept operand-size override.
-            let supportsOperand16 = [UInt8(0x88),0x89,0x8A,0x8B,0xC6,0xC7,0x90,0x0F].contains(opcode) || (opcode >= 0xB8 && opcode <= 0xBF)
+            let supportsOperand16 = [UInt8(0x88),0x89,0x8A,0x8B,0x98,0x99,0xC6,0xC7,0x90,0x0F].contains(opcode) || (opcode >= 0xB8 && opcode <= 0xBF)
             guard !operand16 || supportsOperand16 else {
                 throw SandboxError.unsupportedInstruction("16-bit operand-size override for opcode 0x\(String(format: "%02X", opcode))")
+            }
+
+            // Sign-extension accumulator helpers: CBW/CWDE/CDQE and CWD/CDQ/CQO.
+            // These instructions do not modify arithmetic flags.
+            if opcode == 0x98 {
+                if operand16 && (rex & 0x08) == 0 {
+                    let source = UInt8(truncatingIfNeeded: registers[Register.rax.rawValue])
+                    let value = Int16(Int8(bitPattern: source))
+                    registers[Register.rax.rawValue] =
+                        (registers[Register.rax.rawValue] & ~UInt64(0xFFFF)) |
+                        UInt64(UInt16(bitPattern: value))
+                } else if (rex & 0x08) != 0 {
+                    let source = UInt32(truncatingIfNeeded: registers[Register.rax.rawValue])
+                    let value = Int64(Int32(bitPattern: source))
+                    registers[Register.rax.rawValue] = UInt64(bitPattern: value)
+                } else {
+                    let source = UInt16(truncatingIfNeeded: registers[Register.rax.rawValue])
+                    let value = Int32(Int16(bitPattern: source))
+                    registers[Register.rax.rawValue] = UInt64(UInt32(bitPattern: value))
+                }
+                executed += 1
+                continue
+            }
+            if opcode == 0x99 {
+                if operand16 && (rex & 0x08) == 0 {
+                    let source = UInt16(truncatingIfNeeded: registers[Register.rax.rawValue])
+                    let value: UInt16 = (source & 0x8000) == 0 ? 0 : 0xFFFF
+                    registers[Register.rdx.rawValue] =
+                        (registers[Register.rdx.rawValue] & ~UInt64(0xFFFF)) | UInt64(value)
+                } else if (rex & 0x08) != 0 {
+                    registers[Register.rdx.rawValue] =
+                        (registers[Register.rax.rawValue] & (1 << 63)) == 0 ? 0 : UInt64.max
+                } else {
+                    let source = UInt32(truncatingIfNeeded: registers[Register.rax.rawValue])
+                    registers[Register.rdx.rawValue] = (source & 0x8000_0000) == 0 ? 0 : 0xFFFF_FFFF
+                }
+                executed += 1
+                continue
             }
 
             if opcode == 0x90 && (rex == 0 || (rex & 0x01) == 0) {
