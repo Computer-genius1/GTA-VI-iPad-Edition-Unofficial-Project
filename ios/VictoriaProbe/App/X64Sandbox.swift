@@ -1292,6 +1292,83 @@ struct X64Sandbox {
                     executed += 1
                     continue
                 }
+                // CMPXCHG r/m8/16/32/64, r8/16/32/64.
+                // The guest interpreter is single-threaded; this models the instruction's
+                // register/memory result and flags, but does not claim cross-thread atomicity.
+                if second == 0xB0 || second == 0xB1 {
+                    let modRM = try readByte(bytes, at: &ip)
+                    let mode = modRM >> 6
+                    let sourceIndex = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
+                    let rmLow = Int(modRM & 7)
+                    let destinationIndex = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                    let isByte = second == 0xB0
+                    let width = isByte ? 8 : (operand16 ? 16 : ((rex & 0x08) != 0 ? 64 : 32))
+                    let mask: UInt64 = width == 64 ? UInt64.max : ((UInt64(1) << width) - 1)
+                    let signBit = UInt64(1) << (width - 1)
+                    let accumulator = isByte
+                        ? UInt64(byteRegisterValue(index: 0, hasREX: rex != 0, registers: registers))
+                        : (width == 64 ? registers[0] : (registers[0] & mask))
+                    let destination: UInt64
+                    var mapped = memoryState
+                    let address: UInt64?
+                    if mode == 0b11 {
+                        address = nil
+                        destination = isByte
+                            ? UInt64(byteRegisterValue(index: destinationIndex, hasREX: rex != 0, registers: registers))
+                            : (registers[destinationIndex] & mask)
+                    } else {
+                        guard mapped != nil else { throw SandboxError.memoryNotMapped }
+                        address = try effectiveAddress(
+                            bytes: bytes, ip: &ip, mod: mode, rmLow: rmLow, rex: rex,
+                            registers: registers, programBaseAddress: programBaseAddress,
+                            segmentBase: segmentBase
+                        )
+                        switch width {
+                        case 8: destination = UInt64(try mapped!.readUInt8(at: address!))
+                        case 16: destination = UInt64(try mapped!.readUInt16(at: address!))
+                        case 32: destination = UInt64(try mapped!.readUInt32(at: address!))
+                        default: destination = try mapped!.readUInt64(at: address!)
+                        }
+                    }
+
+                    let difference = (accumulator &- destination) & mask
+                    flags.carry = accumulator < destination
+                    flags.overflow = ((accumulator ^ destination) & (accumulator ^ difference) & signBit) != 0
+                    flags.zero = difference == 0
+                    flags.sign = (difference & signBit) != 0
+
+                    if flags.zero {
+                        let replacement = isByte
+                            ? UInt64(byteRegisterValue(index: sourceIndex, hasREX: rex != 0, registers: registers))
+                            : (registers[sourceIndex] & mask)
+                        if let address {
+                            switch width {
+                            case 8: try mapped!.writeUInt8(UInt8(truncatingIfNeeded: replacement), at: address)
+                            case 16: try mapped!.writeUInt16(UInt16(truncatingIfNeeded: replacement), at: address)
+                            case 32: try mapped!.writeUInt32(UInt32(truncatingIfNeeded: replacement), at: address)
+                            default: try mapped!.writeUInt64(replacement, at: address)
+                            }
+                        } else if isByte {
+                            setByteRegisterValue(UInt8(truncatingIfNeeded: replacement), index: destinationIndex,
+                                                 hasREX: rex != 0, registers: &registers)
+                        } else if width == 16 {
+                            registers[destinationIndex] = (registers[destinationIndex] & ~UInt64(0xFFFF)) | replacement
+                        } else {
+                            registers[destinationIndex] = replacement
+                        }
+                    } else if isByte {
+                        setByteRegisterValue(UInt8(truncatingIfNeeded: destination), index: 0,
+                                             hasREX: rex != 0, registers: &registers)
+                    } else if width == 16 {
+                        registers[0] = (registers[0] & ~UInt64(0xFFFF)) | destination
+                    } else {
+                        registers[0] = destination
+                    }
+                    memoryState = mapped
+                    executed += 1
+                    continue
+                }
+
                 // IMUL r32/r64, r/m32/r/m64. This bounded subset accepts register operands.
                 if second == 0xAF {
                     let modRM = try readByte(bytes, at: &ip)
