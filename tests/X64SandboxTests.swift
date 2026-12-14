@@ -1425,7 +1425,7 @@ enum X64SandboxTests {
                 "CWDE did not sign-extend AX into EAX")
 
         let cdqe = try! X64Sandbox.execute([
-            0xB8,1,0,0x80,           // EAX = 0x80000001
+            0xB8,1,0,0,0x80,         // EAX = 0x80000001 (four-byte immediate)
             0x48,0x98,              // CDQE
             0xC3
         ])
