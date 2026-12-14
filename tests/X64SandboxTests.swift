@@ -340,6 +340,17 @@ enum X64SandboxTests {
         require(try! initializedSListMemory.readUInt64(at: 0x53000) == 0 &&
                 (try! initializedSListMemory.readUInt64(at: 0x53008)) == 0,
                 "InitializeSListHead did not clear the complete 16-byte guest header")
+        do {
+            _ = try invokeGuestStub(
+                .initializeSListHead, rcx: 0x53008,
+                dispatcher: &adapterDispatcher, memory: &adapterMemory
+            )
+            fatalError("InitializeSListHead accepted a misaligned x64 SLIST_HEADER")
+        } catch X64Sandbox.SandboxError.memoryNotMapped {
+            print("PASS: InitializeSListHead rejects a misaligned guest header")
+        } catch {
+            fatalError("InitializeSListHead misalignment returned an unexpected error: \\(error)")
+        }
         var adapterRegisters = try! invokeGuestStub(
             .setAppType, rcx: 2, dispatcher: &adapterDispatcher, memory: &adapterMemory
         )
