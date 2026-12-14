@@ -103,6 +103,44 @@ enum X64SandboxTests {
         require(nopsPreserveFlags.stoppedByReturn && nopsPreserveFlags[.rax] == 42,
                 "Multi-byte NOP modified condition flags")
 
+        var avxZeroMemory = try! X64VirtualMemory(baseAddress: 0x50000, size: 0x1000)
+        for wordIndex in 0..<15 {
+            try! avxZeroMemory.writeUInt64(0xA5A5A5A5A5A5A5A5, at: 0x50100 + UInt64(wordIndex * 8))
+        }
+        var avxRegisters = Array(repeating: UInt64.zero, count: 16)
+        avxRegisters[X64Sandbox.Register.rdx.rawValue] = 0x50100
+        let avxZeroStores = try! X64Sandbox.execute(
+            [
+                0xC5,0xF8,0x57,0xC0,             // VXORPS XMM0,XMM0,XMM0
+                0xC5,0xF8,0x77,                 // VZEROUPPER
+                0xC5,0xFC,0x11,0x42,0x58,       // VMOVUPS [RDX+0x58],YMM0
+                0xC5,0xFC,0x11,0x42,0x40,       // VMOVUPS [RDX+0x40],YMM0
+                0xC5,0xFC,0x11,0x42,0x20,       // VMOVUPS [RDX+0x20],YMM0
+                0xC5,0xFC,0x11,0x02,            // VMOVUPS [RDX],YMM0
+                0xC3
+            ],
+            memory: avxZeroMemory,
+            initialRegisters: avxRegisters
+        )
+        guard let avxResultMemory = avxZeroStores.memory as? X64VirtualMemory else {
+            fatalError("AVX zero-store memory was not returned")
+        }
+        require(avxZeroStores.stoppedByReturn && avxZeroStores.instructionsExecuted == 7 &&
+                (0..<15).allSatisfy { (try! avxResultMemory.readUInt64(at: 0x50100 + UInt64($0 * 8))) == 0 },
+                "Bounded VXORPS/VZEROUPPER/VMOVUPS sequence did not zero the observed 0x78-byte structure")
+        do {
+            _ = try X64Sandbox.execute(
+                [0xC5,0xFC,0x11,0x42,0x58,0xC3],
+                memory: avxZeroMemory,
+                initialRegisters: avxRegisters
+            )
+            fatalError("VMOVUPS store accepted a vector register not proven to be zero")
+        } catch X64Sandbox.SandboxError.unsupportedInstruction {
+            print("PASS: nonzero/unknown AVX vector stores fail closed")
+        } catch {
+            fatalError("Unknown AVX store returned an unexpected error: \\(error)")
+        }
+
         // The supplied security-cookie helper reaches InitializeSListHead through
         // an indirect JMP in a thunk; the adapter must tail-return to the caller.
         var tailJumpMemory = try! X64VirtualMemory(baseAddress: 0x41000, size: 0x3000)
