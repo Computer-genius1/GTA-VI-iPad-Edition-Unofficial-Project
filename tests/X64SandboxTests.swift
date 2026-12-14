@@ -341,12 +341,16 @@ enum X64SandboxTests {
         require(try! initializedSListMemory.readUInt64(at: 0x53000) == 0 &&
                 (try! initializedSListMemory.readUInt64(at: 0x53008)) == 0,
                 "InitializeSListHead did not clear the complete 16-byte guest header")
-        let supportedXMemTransfer = try! invokeGuestStub(
+        let minimumXMemTransfer = try! invokeGuestStub(
+            .xmemTransferMemory, rcx: 1, rdx: 0x0020_0000,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        let maximumXMemTransfer = try! invokeGuestStub(
             .xmemTransferMemory, rcx: 1, rdx: 0x0100_0000,
             dispatcher: &adapterDispatcher, memory: &adapterMemory
         )
-        require(supportedXMemTransfer[0] == 1,
-                "XMemTransferMemory did not accept the observed 16 MiB title-to-system request")
+        require(minimumXMemTransfer[0] == 1 && maximumXMemTransfer[0] == 1,
+                "XMemTransferMemory did not accept the observed 2 MiB-to-16 MiB transfer range")
         let unknownXMemDirection = try! invokeGuestStub(
             .xmemTransferMemory, rcx: 2, rdx: 0x0100_0000,
             dispatcher: &adapterDispatcher, memory: &adapterMemory
@@ -355,7 +359,12 @@ enum X64SandboxTests {
             .xmemTransferMemory, rcx: 1, rdx: 0x0200_0000,
             dispatcher: &adapterDispatcher, memory: &adapterMemory
         )
-        require(unknownXMemDirection[0] == 0 && unknownXMemSize[0] == 0,
+        let misalignedXMemSize = try! invokeGuestStub(
+            .xmemTransferMemory, rcx: 1, rdx: 0x0010_0000,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(unknownXMemDirection[0] == 0 && unknownXMemSize[0] == 0 &&
+                misalignedXMemSize[0] == 0,
                 "XMemTransferMemory fabricated success for an unmeasured direction or size")
         do {
             _ = try invokeGuestStub(
