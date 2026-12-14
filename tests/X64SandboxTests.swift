@@ -1517,6 +1517,41 @@ enum X64SandboxTests {
         require(bitScanMemoryResult[.rax] == 31,
                 "32-bit BSF memory form or zero-extension failed")
 
+        // CMPXCHG: equal accumulator replaces the destination; mismatch loads it into AL/EAX/RAX.
+        let cmpxchgByte = try! X64Sandbox.execute([
+            0xB0,0x05,             // MOV AL, 5
+            0xB3,0x05,             // MOV BL, 5
+            0xB1,0x09,             // MOV CL, 9
+            0x0F,0xB0,0xCB,        // CMPXCHG BL, CL
+            0xC3
+        ])
+        require(cmpxchgByte[.rax] == 5 && (cmpxchgByte[.rbx] & 0xFF) == 9 && cmpxchgByte.flags.zero,
+                "8-bit CMPXCHG equal case failed")
+
+        let cmpxchgMismatch = try! X64Sandbox.execute([
+            0xB8,0x05,0,0,0,       // MOV EAX, 5
+            0xBB,0x07,0,0,0,       // MOV EBX, 7
+            0xB9,0x09,0,0,0,       // MOV ECX, 9
+            0x0F,0xB1,0xCB,        // CMPXCHG EBX, ECX
+            0xC3
+        ])
+        require(cmpxchgMismatch[.rax] == 7 && cmpxchgMismatch[.rbx] == 7 &&
+                !cmpxchgMismatch.flags.zero && cmpxchgMismatch.flags.carry,
+                "32-bit CMPXCHG mismatch case did not load destination into EAX")
+
+        var cmpxchgMemory = try! X64VirtualMemory(baseAddress: 0x22000, size: 8)
+        try! cmpxchgMemory.writeUInt64(5, at: 0x22000)
+        let cmpxchgMemoryResult = try! X64Sandbox.execute([
+            0x48,0xB8,5,0,0,0,0,0,0,0,       // RAX = 5
+            0x48,0xBB,0x00,0x20,0x02,0,0,0,0,0, // RBX = memory address
+            0x48,0xB9,9,0,0,0,0,0,0,0,       // RCX = 9
+            0x48,0x0F,0xB1,0x0B,             // CMPXCHG [RBX], RCX
+            0xC3
+        ], memory: cmpxchgMemory)
+        require(try! cmpxchgMemoryResult.memory!.readUInt64(at: 0x22000) == 9 &&
+                cmpxchgMemoryResult.flags.zero,
+                "64-bit memory CMPXCHG equal case failed")
+
         // BSWAP supports both 32-bit zero-extending and 64-bit register forms.
         let byteSwap32 = try! X64Sandbox.execute([
             0xB8,0x12,0x34,0x56,0x78, // EAX = 0x78563412
