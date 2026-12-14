@@ -132,6 +132,26 @@ enum X64SandboxTests {
                 (try! returnedTailJumpMemory.readUInt64(at: 0x41108)) == 0,
                 "Indirect JMP through an imported IAT thunk did not execute and return from the guest frame")
 
+        var unknownTailJumpMemory = tailJumpMemory
+        try! unknownTailJumpMemory.writeUInt64(0x0000_7FFF_FF00_FF00, at: 0x41000)
+        do {
+            _ = try X64Sandbox.execute(
+                [
+                    0xE8,0x01,0,0,0,0xC3,
+                    0x48,0x8D,0x0D,0xF3,0x10,0,0,
+                    0x48,0xFF,0x25,0xEC,0x0F,0,0,0xC3
+                ],
+                memory: unknownTailJumpMemory,
+                programBaseAddress: 0x40000,
+                importDispatcher: X64GuestImportDispatcher()
+            )
+            fatalError("Indirect JMP accepted an unknown external guest target")
+        } catch X64Sandbox.SandboxError.invalidBranchTarget {
+            print("PASS: unknown indirect tail-jump targets fail closed")
+        } catch {
+            fatalError("Unknown tail-jump target returned an unexpected error: \\(error)")
+        }
+
         // Synthetic version of the supplied entry stub's SUB/CALL/ADD/JMP startup shape.
         let entryStubShape = try! X64Sandbox.execute([
             0x48,0x83,0xEC,0x28,             // SUB RSP, 0x28
