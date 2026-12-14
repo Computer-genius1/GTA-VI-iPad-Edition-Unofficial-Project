@@ -90,7 +90,7 @@ protocol X64ImportDispatch {
     ) throws -> X64ImportDispatchOutcome
 }
 
-enum X64GuestImportStub: CaseIterable, Sendable {
+enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
     case getSystemTimeAsFileTime
     case getCurrentThreadId
     case getCurrentProcessId
@@ -262,6 +262,7 @@ struct X64GuestEvent: Equatable {
 }
 
 final class X64GuestImportState {
+    var invocationCounts: [X64GuestImportStub: Int] = [:]
     var registeredAppStateNotifications: [X64GuestAppNotification] = []
     var registeredAppConstrainedNotifications: [X64GuestAppNotification] = []
     var nextAppNotificationHandle: UInt64 = 0x0000_7FFF_FF00_8000
@@ -388,6 +389,7 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             }
             return .handled
         }
+        state.invocationCounts[stub, default: 0] += 1
         switch stub {
         case .getCurrentThreadId:
             registers[0] = UInt64(environment.threadID)
