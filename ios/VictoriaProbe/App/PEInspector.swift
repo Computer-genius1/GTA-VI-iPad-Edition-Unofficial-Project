@@ -274,7 +274,7 @@ enum PEImportCompatibilityCatalog {
         "api-ms-win-core-interlocked-l1-1-0.dll!InitializeSListHead":
             (.implemented, "Initializes a 16-byte-aligned guest x64 SLIST_HEADER to the empty state; does not claim concurrent lock-free list operations."),
         "xmem.dll!XMemTransferMemory":
-            (.partial, "Supports only the statically observed 16 MiB title-to-system transfer as a no-op because the guest has no separate Xbox memory partitions; unknown requests return FALSE."),
+            (.partial, "Supports direction 1 with the statically observed 2 MiB-granular size range up to 16 MiB as a no-op because the guest has no separate Xbox memory partitions; unknown requests return FALSE."),
         "api-ms-win-crt-runtime-l1-1-0.dll!_initterm":
             (.implemented, "Bounded guest CRT initializer-table dispatcher; invokes each non-null function pointer within the executable window and instruction budget."),
         "api-ms-win-crt-runtime-l1-1-0.dll!_initterm_e":
