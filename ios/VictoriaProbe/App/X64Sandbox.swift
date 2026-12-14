@@ -1763,7 +1763,8 @@ struct X64Sandbox {
             if opcode == 0xF6 {
                 let modRM = try readByte(bytes, at: &ip)
                 let operation = (modRM >> 3) & 7
-                guard operation == 0 || operation == 2 || operation == 3 else {
+                guard operation == 0 || operation == 2 || operation == 3 ||
+                      operation == 4 || operation == 5 else {
                     throw SandboxError.unsupportedInstruction("byte group-3 operation \(operation)")
                 }
                 let mode = modRM >> 6
@@ -1782,29 +1783,52 @@ struct X64Sandbox {
                                                     programBaseAddress: programBaseAddress, segmentBase: segmentBase)
                     original = try mapped!.readUInt8(at: address!)
                 }
-                let result: UInt8
-                switch operation {
-                case 0:
-                    let immediate = try readByte(bytes, at: &ip)
-                    result = original & immediate
-                    flags.carry = false
-                    flags.overflow = false
-                    flags.zero = result == 0
-                    flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
-                    flags.sign = (result & 0x80) != 0
-                case 2:
-                    result = ~original
-                default:
-                    result = 0 &- original
-                    flags.carry = original != 0
-                    flags.overflow = original == 0x80
-                    flags.zero = result == 0
-                    flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
-                    flags.sign = (result & 0x80) != 0
-                }
-                if operation != 0 {
-                    if let address { try mapped!.writeUInt8(result, at: address) }
-                    else { setByteRegisterValue(result, index: destination, hasREX: rex != 0, registers: &registers) }
+                if operation == 4 || operation == 5 {
+                    // MUL/IMUL r/m8 stores the full 16-bit product in AX.
+                    let accumulator = UInt8(truncatingIfNeeded: registers[Register.rax.rawValue])
+                    let product: UInt16
+                    let overflow: Bool
+                    if operation == 4 {
+                        let full = UInt16(accumulator) * UInt16(original)
+                        product = full
+                        overflow = (full >> 8) != 0
+                    } else {
+                        let full = Int16(Int8(bitPattern: accumulator)) *
+                                   Int16(Int8(bitPattern: original))
+                        product = UInt16(truncatingIfNeeded: full)
+                        let low = UInt8(truncatingIfNeeded: full)
+                        overflow = Int8(bitPattern: UInt8(truncatingIfNeeded: full >> 8)) !=
+                                   (low & 0x80 == 0 ? 0 : -1)
+                    }
+                    registers[Register.rax.rawValue] =
+                        (registers[Register.rax.rawValue] & ~UInt64(0xFFFF)) | UInt64(product)
+                    flags.carry = overflow
+                    flags.overflow = overflow
+                } else {
+                    let result: UInt8
+                    switch operation {
+                    case 0:
+                        let immediate = try readByte(bytes, at: &ip)
+                        result = original & immediate
+                        flags.carry = false
+                        flags.overflow = false
+                        flags.zero = result == 0
+                        flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
+                        flags.sign = (result & 0x80) != 0
+                    case 2:
+                        result = ~original
+                    default:
+                        result = 0 &- original
+                        flags.carry = original != 0
+                        flags.overflow = original == 0x80
+                        flags.zero = result == 0
+                        flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
+                        flags.sign = (result & 0x80) != 0
+                    }
+                    if operation != 0 {
+                        if let address { try mapped!.writeUInt8(result, at: address) }
+                        else { setByteRegisterValue(result, index: destination, hasREX: rex != 0, registers: &registers) }
+                    }
                 }
                 memoryState = mapped
                 executed += 1
@@ -1816,7 +1840,8 @@ struct X64Sandbox {
                 guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
                 let modRM = try readByte(bytes, at: &ip)
                 let operation = (modRM >> 3) & 7
-                guard operation == 0 || operation == 2 || operation == 3 else {
+                guard operation == 0 || operation == 2 || operation == 3 ||
+                      operation == 4 || operation == 5 else {
                     throw SandboxError.unsupportedInstruction("group-3 operation \(operation)")
                 }
                 let mode = modRM >> 6
@@ -1839,45 +1864,88 @@ struct X64Sandbox {
                         : UInt64(try mapped!.readUInt32(at: address!))
                 }
 
-                let result: UInt64
-                switch operation {
-                case 0: // TEST r/m, imm32
-                    let raw = try readUInt32(bytes, at: &ip)
-                    let immediate = width64
-                        ? UInt64(bitPattern: Int64(Int32(bitPattern: raw)))
-                        : UInt64(raw)
-                    result = original & immediate
-                    flags.carry = false
-                    flags.overflow = false
-                    flags.zero = result == 0
-                    flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
-                    flags.sign = width64 ? (result >> 63) != 0 : (result >> 31) != 0
-                case 2: // NOT r/m: flags are unchanged.
-                    result = width64 ? ~original : UInt64(~UInt32(truncatingIfNeeded: original))
-                default: // NEG r/m
+                if operation == 4 || operation == 5 {
+                    // One-operand MUL/IMUL writes the double-width product to RDX:RAX or EDX:EAX.
+                    let accumulator = registers[Register.rax.rawValue]
+                    let high: UInt64
+                    let low: UInt64
+                    let overflow: Bool
                     if width64 {
-                        result = 0 &- original
-                        flags.carry = original != 0
-                        flags.overflow = original == 0x8000_0000_0000_0000
-                        flags.sign = (result >> 63) != 0
+                        if operation == 4 {
+                            let full = accumulator.multipliedFullWidth(by: original)
+                            high = full.high
+                            low = full.low
+                            overflow = high != 0
+                        } else {
+                            let full = Int64(bitPattern: accumulator)
+                                .multipliedFullWidth(by: Int64(bitPattern: original))
+                            high = UInt64(bitPattern: full.high)
+                            low = full.low
+                            overflow = full.high != (Int64(bitPattern: full.low) < 0 ? -1 : 0)
+                        }
+                        registers[Register.rax.rawValue] = low
+                        registers[Register.rdx.rawValue] = high
                     } else {
-                        let operand = UInt32(truncatingIfNeeded: original)
-                        let value = UInt32.zero &- operand
-                        result = UInt64(value)
-                        flags.carry = operand != 0
-                        flags.overflow = operand == 0x8000_0000
-                        flags.sign = (value >> 31) != 0
+                        let lhs = UInt32(truncatingIfNeeded: accumulator)
+                        let rhs = UInt32(truncatingIfNeeded: original)
+                        if operation == 4 {
+                            let full = lhs.multipliedFullWidth(by: rhs)
+                            high = UInt64(full.high)
+                            low = UInt64(full.low)
+                            overflow = full.high != 0
+                        } else {
+                            let full = Int32(bitPattern: lhs)
+                                .multipliedFullWidth(by: Int32(bitPattern: rhs))
+                            high = UInt64(UInt32(bitPattern: full.high))
+                            low = UInt64(full.low)
+                            overflow = full.high != (Int32(bitPattern: full.low) < 0 ? -1 : 0)
+                        }
+                        registers[Register.rax.rawValue] = low
+                        registers[Register.rdx.rawValue] = high
                     }
-                    flags.zero = result == 0
-                    flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
-                }
+                    flags.carry = overflow
+                    flags.overflow = overflow
+                } else {
+                    let result: UInt64
+                    switch operation {
+                    case 0: // TEST r/m, imm32
+                        let raw = try readUInt32(bytes, at: &ip)
+                        let immediate = width64
+                            ? UInt64(bitPattern: Int64(Int32(bitPattern: raw)))
+                            : UInt64(raw)
+                        result = original & immediate
+                        flags.carry = false
+                        flags.overflow = false
+                        flags.zero = result == 0
+                        flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
+                        flags.sign = width64 ? (result >> 63) != 0 : (result >> 31) != 0
+                    case 2: // NOT r/m: flags are unchanged.
+                        result = width64 ? ~original : UInt64(~UInt32(truncatingIfNeeded: original))
+                    default: // NEG r/m
+                        if width64 {
+                            result = 0 &- original
+                            flags.carry = original != 0
+                            flags.overflow = original == 0x8000_0000_0000_0000
+                            flags.sign = (result >> 63) != 0
+                        } else {
+                            let operand = UInt32(truncatingIfNeeded: original)
+                            let value = UInt32.zero &- operand
+                            result = UInt64(value)
+                            flags.carry = operand != 0
+                            flags.overflow = operand == 0x8000_0000
+                            flags.sign = (value >> 31) != 0
+                        }
+                        flags.zero = result == 0
+                        flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
+                    }
 
-                if operation != 0 {
-                    if let address {
-                        if width64 { try mapped!.writeUInt64(result, at: address) }
-                        else { try mapped!.writeUInt32(UInt32(truncatingIfNeeded: result), at: address) }
-                    } else {
-                        registers[destination] = width64 ? result : UInt64(UInt32(truncatingIfNeeded: result))
+                    if operation != 0 {
+                        if let address {
+                            if width64 { try mapped!.writeUInt64(result, at: address) }
+                            else { try mapped!.writeUInt32(UInt32(truncatingIfNeeded: result), at: address) }
+                        } else {
+                            registers[destination] = width64 ? result : UInt64(UInt32(truncatingIfNeeded: result))
+                        }
                     }
                 }
                 memoryState = mapped
