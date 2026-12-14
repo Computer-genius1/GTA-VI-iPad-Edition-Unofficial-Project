@@ -123,26 +123,25 @@ The PE32+ load-configuration directory is present at RVA `0x06158D20`, size `0x1
 
 The inspector now converts these image VAs to RVAs and validates that the referenced locations lie within mapped image sections. The security-cookie storage must also reside in writable section memory. This is metadata validation only; it does not initialize the cookie or implement CFG.
 
-## Current verification status (2026-12-13)
+## Current verification status (2026-12-14)
 
-- The supplied executable's SHA-256 and PE metadata were rechecked directly from the user-provided 120,181,760-byte file.
+- The supplied executable was recovered from the user's Library and rechecked byte-for-byte: 120,181,760 bytes, SHA-256 `e95020b2fa4a721db3df59fdecf75621730ac559d8835252f6c3b658d5a08993`, PE32+ AMD64, 68 import descriptors, and 587 imported symbols. Static import parsing confirms 34 exact resolver matches and 553 unmatched symbols. `InitializeSListHead` is imported from `api-ms-win-core-interlocked-l1-1-0.dll` at IAT RVA `0x067942C8`.
 - Static relocation parsing validated 2,763 blocks, 599,676 entries, and 598,282 unique DIR64 targets. A separate byte-level rebasing audit applied a `0x01000000` delta to every DIR64 value: all 598,282 targets mapped to file-backed image bytes and none overflowed. The first relocation targets include both TLS callback pointers, and the audited values rebase to the expected guest addresses. This independent audit is not yet a successful Swift relocation-loader run against the complete file.
 - The exact process-attach byte paths of TLS callbacks at RVAs `0x055DD4F4` and `0x055E2EBC` are now regression-tested in the interpreter. The tests verify the first callback returns after its attach guard and the second restores RBX/RBP/RSI/RDI/R14 and RSP before returning. Detach/thread-attach branches are not covered by this test.
 - The iPad build now maintains security-scoped file access across inspection and startup-probe reads. Probe errors are annotated with the failing loader/TLS/entry-point stage.
-- The test runner supports a real-image opt-in: `SCARLETT_EXECUTABLE_PATH=/path/to/game_scarlett_master.exe build/pe-inspector-tests`. The complete real-image execution mode has not yet been run in this session.
+- The test runner supports a real-image opt-in: `SCARLETT_EXECUTABLE_PATH=/path/to/game_scarlett_master.exe build/pe-inspector-tests`. The opt-in test now checks the supplied build's fingerprint, the `InitializeSListHead` IAT RVA, resolver counts, and the guest thunk written into that real IAT slot. The complete Swift real-image execution mode has not yet been run in this session. The new SList adapter and its alignment/memory regression tests are committed; the full iPad workflow is pending.
 
 ## What this means for execution
 
 The next real milestones are:
 
-1. Complete a sparse PE image loader that validates and materializes only bounded pages/segments.
-2. Implement a bounded, page-oriented relocation overlay capable of handling the actual relocation volume without a huge per-byte dictionary.
-3. Resolve imports into an explicit module/symbol table. Unknown symbols must fail closed; they must not be replaced by fake success stubs.
-4. Implement the minimum safe Windows ABI/runtime needed for a controlled synthetic startup program.
-5. Build and test platform adapters one family at a time, beginning with basic process/thread, memory, synchronization, file, and timing services.
-6. Only after the non-graphics startup path is understood should graphics, audio, input, networking, and Xbox-specific subsystems be tackled.
+1. Run the opt-in Swift real-image integration path against the recovered executable and diagnose the first actual relocation, TLS-callback, import, or entry-point failure. Static Python parsing is not a substitute for this run.
+2. Trace the next startup helper beyond security-cookie initialization and implement only the exact early memory/runtime imports it reaches, starting with the Xbox memory-allocation-hook path. Keep unknown imports unresolved.
+3. Expand the Windows x64 guest ABI carefully: stack arguments, shadow space, nonvolatile-register rules, exception/unwind behavior, and bounded nested calls.
+4. Prototype the Xbox D3D12.X-to-Metal boundary and shader translation independently with synthetic API/command tests; do not claim game rendering until the real executable reaches it.
+5. Add Xbox storage, audio, input, networking, and service adapters only as their startup call paths and contracts are established.
 
-The current repository has a bounded x86-64 interpreter, a 16 MiB-window PE entry-point probe, sparse guest image/stack/TLS memory, a page-oriented DIR64 relocation overlay, bounded multi-window guest CALL/initializer fetching, a TLS callback runner, and thirty-three deterministic guest import stubs (four bootstrap, nineteen CRT, four synchronization/library-loader, four app-notification, and two dynamically resolved condition-variable adapters). The relocation path is capped at a 2 MiB directory, 1,000,000 entries, and 8 MiB of patched bytes. The actual file's relocation directory (`0x12A350` bytes, 599,676 entries) is within those limits, and static parsing verified 598,282 unique DIR64 targets. The two real TLS callbacks' process-attach paths are now exercised in isolation by regression tests, but the full relocation pass, callback sequence, and entry-point probe have not yet been run against the complete supplied executable. There is no complete PE process loader, full x86-64 execution engine, Windows/Xbox ABI, broad import coverage (556 of 587 imports remain unresolved), or D3D12-to-Metal backend. The supplied executable is not currently runnable by the iPad app.
+The current repository has a bounded x86-64 interpreter, a 16 MiB-window PE entry-point probe, sparse guest image/stack/TLS memory, a page-oriented DIR64 relocation overlay, bounded multi-window guest CALL/initializer fetching, a TLS callback runner, and thirty-four deterministic guest import stub behaviors with regression tests (five bootstrap, nineteen CRT, four synchronization/library-loader, four app-notification, and two dynamically resolved condition-variable adapters). The relocation path is capped at a 2 MiB directory, 1,000,000 entries, and 8 MiB of patched bytes. The actual file's relocation directory (`0x12A350` bytes, 599,676 entries) is within those limits, and static parsing verified 598,282 unique DIR64 targets. The two real TLS callbacks' process-attach paths are now exercised in isolation by regression tests, but the full relocation pass, callback sequence, and entry-point probe have not yet been run against the complete supplied executable. There is no complete PE process loader, full x86-64 execution engine, Windows/Xbox ABI, broad import coverage (553 of 587 imports have no exact resolver match), or D3D12-to-Metal backend. The supplied executable is not currently runnable by the iPad app.
 
 ## Safety and distribution
 
