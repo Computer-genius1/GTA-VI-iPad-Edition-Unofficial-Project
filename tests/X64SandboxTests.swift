@@ -1407,6 +1407,56 @@ enum X64SandboxTests {
                 !imul64.flags.carry && !imul64.flags.overflow,
                 "64-bit signed IMUL full-width result or flags were incorrect")
 
+        // CBW, CWDE, and CDQE sign-extend AL/AX/EAX into the accumulator.
+        let cbw = try! X64Sandbox.execute([
+            0x48,0xB8,0x80,0x00,0x66,0x55,0x44,0x33,0x22,0x11,
+            0x66,0x98,              // CBW: AX = FFFF:FF80
+            0xC3
+        ])
+        require(cbw[.rax] == 0x112233445566FF80,
+                "CBW did not sign-extend AL into AX while preserving upper bits")
+
+        let cwde = try! X64Sandbox.execute([
+            0x48,0xB8,0x01,0x80,0,0,0,0,0,0,
+            0x98,                   // CWDE: EAX = FFFF8001, then zero-extend RAX
+            0xC3
+        ])
+        require(cwde[.rax] == 0x00000000FFFF8001,
+                "CWDE did not sign-extend AX into EAX")
+
+        let cdqe = try! X64Sandbox.execute([
+            0xB8,1,0,0x80,           // EAX = 0x80000001
+            0x48,0x98,              // CDQE
+            0xC3
+        ])
+        require(cdqe[.rax] == 0xFFFFFFFF80000001,
+                "CDQE did not sign-extend EAX into RAX")
+
+        // CWD, CDQ, and CQO create the high half of a signed dividend.
+        let cwd = try! X64Sandbox.execute([
+            0x48,0xB8,0x00,0x80,0x66,0x55,0x44,0x33,0x22,0x11,
+            0x66,0x99,              // CWD: DX = FFFF
+            0xC3
+        ])
+        require(cwd[.rdx] == 0x112233445566FFFF,
+                "CWD did not sign-extend AX into DX")
+
+        let cdq = try! X64Sandbox.execute([
+            0xB8,0,0,0,0x80,        // EAX = 0x80000000
+            0x99,                   // CDQ: EDX = FFFFFFFF
+            0xC3
+        ])
+        require(cdq[.rdx] == 0xFFFF_FFFF,
+                "CDQ did not sign-extend EAX into EDX")
+
+        let cqo = try! X64Sandbox.execute([
+            0x48,0xB8,0,0,0,0,0,0,0,0x80,
+            0x48,0x99,              // CQO: RDX = FFFFFFFFFFFFFFFF
+            0xC3
+        ])
+        require(cqo[.rdx] == UInt64.max,
+                "CQO did not sign-extend RAX into RDX")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
