@@ -270,8 +270,10 @@ enum PEInspectorTests {
             PEImportLibrary(module: "api-ms-win-core-libraryloader-l1-2-0.dll",
                             symbols: ["GetModuleHandleW", "GetProcAddress"],
                             iatSlotRVAs: [0x1878, 0x1880]),
-            PEImportLibrary(module: "xmem.dll", symbols: ["XMemTransferMemory"], iatSlotRVAs: [0x1888]),
-            PEImportLibrary(module: "unknown.dll", symbols: ["UnknownBootstrap"], iatSlotRVAs: [0x1890])
+            PEImportLibrary(module: "xmem.dll",
+                            symbols: ["XMemTransferMemory", "XMemGetWorkingSetStatistics", "XMemIsToolsMemAvailable"],
+                            iatSlotRVAs: [0x1888, 0x1890, 0x1898]),
+            PEImportLibrary(module: "unknown.dll", symbols: ["UnknownBootstrap"], iatSlotRVAs: [0x18A0])
         ]
         var importBindingImage = PEGuestAddressSpace(url: url, report: report, maximumCachedPages: 2)
         var importDispatcher = X64GuestImportDispatcher()
@@ -280,12 +282,12 @@ enum PEInspectorTests {
             image: &importBindingImage,
             dispatcher: &importDispatcher
         )
-        require(PEImportBindingPlan(libraries: bootstrapLibraries).resolvableStubCount == 29 &&
+        require(PEImportBindingPlan(libraries: bootstrapLibraries).resolvableStubCount == 31 &&
                 PEImportBindingPlan(libraries: bootstrapLibraries).unresolvedResolverCount == 1,
                 "Import plan did not distinguish exact resolver matches from unmatched imports")
-        require(importBinding.boundCount == 29 && importBinding.unresolvedCount == 1 &&
+        require(importBinding.boundCount == 31 && importBinding.unresolvedCount == 1 &&
                 importBinding.missingIATSlotCount == 0,
-                "Guest import binder did not bind all twenty-nine tested bootstrap/CRT/synchronization/XMem adapters")
+                "Guest import binder did not bind all thirty-one tested bootstrap/CRT/synchronization/XMem adapters")
         let boundIATBytes = try importBindingImage.read(at: report.imageBase + 0x10D8, count: 8)
         let boundIATAddress = boundIATBytes.enumerated().reduce(UInt64.zero) {
             $0 | (UInt64($1.element) << ($1.offset * 8))
@@ -304,6 +306,18 @@ enum PEInspectorTests {
         }
         require(xmemIATAddress == X64GuestImportStub.xmemTransferMemory.guestAddress,
                 "Guest import binder did not install XMemTransferMemory in the IAT")
+        let workingSetIATBytes = try importBindingImage.read(at: report.imageBase + 0x1890, count: 8)
+        let workingSetIATAddress = workingSetIATBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(workingSetIATAddress == X64GuestImportStub.xmemGetWorkingSetStatistics.guestAddress,
+                "Guest import binder did not install XMemGetWorkingSetStatistics in the IAT")
+        let toolsAvailableIATBytes = try importBindingImage.read(at: report.imageBase + 0x1898, count: 8)
+        let toolsAvailableIATAddress = toolsAvailableIATBytes.enumerated().reduce(UInt64.zero) {
+            $0 | (UInt64($1.element) << ($1.offset * 8))
+        }
+        require(toolsAvailableIATAddress == X64GuestImportStub.xmemIsToolsMemAvailable.guestAddress,
+                "Guest import binder did not install XMemIsToolsMemAvailable in the IAT")
         let initterEIATBytes = try importBindingImage.read(at: report.imageBase + 0x10F0, count: 8)
         let initterEIATAddress = initterEIATBytes.enumerated().reduce(UInt64.zero) {
             $0 | (UInt64($1.element) << ($1.offset * 8))
