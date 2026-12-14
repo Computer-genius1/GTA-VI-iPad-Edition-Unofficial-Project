@@ -2123,7 +2123,13 @@ struct X64Sandbox {
                 let outcome = try applyArithmetic(operation, lhs: lhs, rhs: rhs,
                                                   width64: width64, flags: &flags)
                 if outcome.writes {
-                    if width64 {
+                    if opcode == 0x13 || opcode == 0x1B {
+                        // ADC/SBB register-destination encodings read from memory
+                        // but write the arithmetic result back to the ModRM.reg register.
+                        registers[reg] = width64
+                            ? outcome.value
+                            : UInt64(UInt32(truncatingIfNeeded: outcome.value))
+                    } else if width64 {
                         try mapped.writeUInt64(outcome.value, at: address)
                     } else {
                         try mapped.writeUInt32(UInt32(truncatingIfNeeded: outcome.value), at: address)
