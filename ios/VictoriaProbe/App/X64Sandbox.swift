@@ -1203,6 +1203,50 @@ struct X64Sandbox {
                     continue
                 }
 
+                // BSF/BSR locate the least/most significant set bit in a 16/32/64-bit operand.
+                // The zero-source case sets ZF and leaves the destination unchanged.
+                if second == 0xBC || second == 0xBD {
+                    guard !operand16 else {
+                        throw SandboxError.unsupportedInstruction("16-bit BSF/BSR")
+                    }
+                    let modRM = try readByte(bytes, at: &ip)
+                    let mode = modRM >> 6
+                    let destination = Int((modRM >> 3) & 7) + ((rex & 0x04) == 0 ? 0 : 8)
+                    let rmLow = Int(modRM & 7)
+                    let width64 = (rex & 0x08) != 0
+                    let source: UInt64
+                    if mode == 0b11 {
+                        let sourceRegister = rmLow + ((rex & 0x01) == 0 ? 0 : 8)
+                        source = width64 ? registers[sourceRegister]
+                                         : UInt64(UInt32(truncatingIfNeeded: registers[sourceRegister]))
+                    } else {
+                        guard let mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                        let address = try effectiveAddress(
+                            bytes: bytes, ip: &ip, mod: mode, rmLow: rmLow, rex: rex,
+                            registers: registers, programBaseAddress: programBaseAddress,
+                            segmentBase: segmentBase
+                        )
+                        source = width64 ? try mapped.readUInt64(at: address)
+                                         : UInt64(try mapped.readUInt32(at: address))
+                    }
+                    flags.zero = source == 0
+                    if source != 0 {
+                        let bitIndex: UInt64
+                        if second == 0xBC {
+                            bitIndex = UInt64(source.trailingZeroBitCount)
+                        } else {
+                            bitIndex = UInt64((width64 ? 63 : 31) -
+                                (width64 ? source.leadingZeroBitCount
+                                         : UInt32(truncatingIfNeeded: source).leadingZeroBitCount))
+                        }
+                        registers[destination] = width64
+                            ? bitIndex
+                            : UInt64(UInt32(truncatingIfNeeded: bitIndex))
+                    }
+                    executed += 1
+                    continue
+                }
+
                 if [UInt8(0xB6),0xB7,0xBE,0xBF].contains(second) {
                     let modRM = try readByte(bytes, at: &ip)
                     let mode = modRM >> 6
