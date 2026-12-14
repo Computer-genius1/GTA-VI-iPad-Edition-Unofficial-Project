@@ -16,6 +16,8 @@ enum X64SandboxTests {
             ("api-ms-win-core-profile-l1-1-0.dll", "QueryPerformanceCounter", .queryPerformanceCounter),
             ("api-ms-win-core-interlocked-l1-1-0.dll", "InitializeSListHead", .initializeSListHead),
             ("xmem.dll", "XMemTransferMemory", .xmemTransferMemory),
+            ("xmem.dll", "XMemGetWorkingSetStatistics", .xmemGetWorkingSetStatistics),
+            ("xmem.dll", "XMemIsToolsMemAvailable", .xmemIsToolsMemAvailable),
             ("api-ms-win-core-synch-l1-1-0.dll", "InitializeCriticalSectionAndSpinCount", .initializeCriticalSectionAndSpinCount),
             ("api-ms-win-core-libraryloader-l1-2-0.dll", "GetModuleHandleW", .getModuleHandleW),
             ("api-ms-win-core-libraryloader-l1-2-0.dll", "GetProcAddress", .getProcAddress),
@@ -455,6 +457,42 @@ enum X64SandboxTests {
         require(unknownXMemDirection[0] == 0 && unknownXMemSize[0] == 0 &&
                 misalignedXMemSize[0] == 0,
                 "XMemTransferMemory fabricated success for an unmeasured direction or size")
+        let toolsMemoryAvailable = try! invokeGuestStub(
+            .xmemIsToolsMemAvailable, dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(toolsMemoryAvailable[0] == 1,
+                "XMemIsToolsMemAvailable did not satisfy the observed startup capability check")
+        var workingSetSeed = adapterMemory as! X64VirtualMemory
+        for wordIndex in 0..<15 {
+            try! workingSetSeed.writeUInt64(0xDEADBEEFCAFEBABE,
+                                            at: 0x53100 + UInt64(wordIndex * 8))
+        }
+        adapterMemory = workingSetSeed
+        let workingSet = try! invokeGuestStub(
+            .xmemGetWorkingSetStatistics, rcx: 0x2000_000A, rdx: 0x53100,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        guard let workingSetMemory = adapterMemory as? X64VirtualMemory else {
+            fatalError("XMemGetWorkingSetStatistics memory was not retained")
+        }
+        require(workingSet[0] == 1 &&
+                (0..<15).allSatisfy {
+                    (try! workingSetMemory.readUInt64(at: 0x53100 + UInt64($0 * 8))) == 0
+                },
+                "XMemGetWorkingSetStatistics did not return the bounded 0x78-byte empty snapshot")
+        var unsupportedStatsMemory = workingSetMemory
+        try! unsupportedStatsMemory.writeUInt64(0x123456789ABCDEF0, at: 0x53100)
+        adapterMemory = unsupportedStatsMemory
+        let unsupportedWorkingSet = try! invokeGuestStub(
+            .xmemGetWorkingSetStatistics, rcx: 0x2000_000B, rdx: 0x53100,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        guard let preservedStatsMemory = adapterMemory as? X64VirtualMemory else {
+            fatalError("Unsupported working-set request memory was not retained")
+        }
+        require(unsupportedWorkingSet[0] == 0 &&
+                (try! preservedStatsMemory.readUInt64(at: 0x53100)) == 0x123456789ABCDEF0,
+                "XMemGetWorkingSetStatistics fabricated support for an unknown flag")
         do {
             _ = try invokeGuestStub(
                 .initializeSListHead, rcx: 0x53008,
