@@ -1307,6 +1307,32 @@ enum X64SandboxTests {
         require(sbbSourceResult[.rax] == 1 && sbbSourceMemoryAfter == 1,
                 "64-bit register-destination SBB memory source failed")
 
+        // LEAVE restores the saved frame pointer and discards local/pushed frame contents.
+        let leaveInternal = try! X64Sandbox.execute([
+            0x48,0xBD,0x77,0x07,0,0,0,0,0,0, // RBP = 0x777
+            0x55,                         // PUSH RBP
+            0x48,0x8B,0xEC,                // MOV RBP,RSP
+            0x48,0x83,0xEC,0x20,           // SUB RSP,0x20
+            0x53,                         // PUSH RBX (discarded by LEAVE)
+            0xC9,                         // LEAVE
+            0xC3
+        ])
+        require(leaveInternal[.rbp] == 0x777 && leaveInternal[.rsp] == 2048,
+                "LEAVE internal-stack frame restoration failed")
+
+        var leaveMemory = try! X64VirtualMemory(baseAddress: 0x1000, size: 0x1000)
+        let leaveGuest = try! X64Sandbox.execute([
+            0x48,0xBD,0x77,0x07,0,0,0,0,0,0,
+            0x55,
+            0x48,0x8B,0xEC,
+            0x48,0x83,0xEC,0x20,
+            0x53,
+            0xC9,
+            0xC3
+        ], memory: leaveMemory, initialStackPointer: 0x1800)
+        require(leaveGuest[.rbp] == 0x777 && leaveGuest[.rsp] == 0x1800,
+                "LEAVE guest-memory frame restoration failed")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
