@@ -15,6 +15,7 @@ enum X64SandboxTests {
             ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentProcessId", .getCurrentProcessId),
             ("api-ms-win-core-profile-l1-1-0.dll", "QueryPerformanceCounter", .queryPerformanceCounter),
             ("api-ms-win-core-interlocked-l1-1-0.dll", "InitializeSListHead", .initializeSListHead),
+            ("xmem.dll", "XMemTransferMemory", .xmemTransferMemory),
             ("api-ms-win-core-synch-l1-1-0.dll", "InitializeCriticalSectionAndSpinCount", .initializeCriticalSectionAndSpinCount),
             ("api-ms-win-core-libraryloader-l1-2-0.dll", "GetModuleHandleW", .getModuleHandleW),
             ("api-ms-win-core-libraryloader-l1-2-0.dll", "GetProcAddress", .getProcAddress),
@@ -340,6 +341,22 @@ enum X64SandboxTests {
         require(try! initializedSListMemory.readUInt64(at: 0x53000) == 0 &&
                 (try! initializedSListMemory.readUInt64(at: 0x53008)) == 0,
                 "InitializeSListHead did not clear the complete 16-byte guest header")
+        let supportedXMemTransfer = try! invokeGuestStub(
+            .xmemTransferMemory, rcx: 1, rdx: 0x0100_0000,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(supportedXMemTransfer[0] == 1,
+                "XMemTransferMemory did not accept the observed 16 MiB title-to-system request")
+        let unknownXMemDirection = try! invokeGuestStub(
+            .xmemTransferMemory, rcx: 2, rdx: 0x0100_0000,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        let unknownXMemSize = try! invokeGuestStub(
+            .xmemTransferMemory, rcx: 1, rdx: 0x0200_0000,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(unknownXMemDirection[0] == 0 && unknownXMemSize[0] == 0,
+                "XMemTransferMemory fabricated success for an unmeasured direction or size")
         do {
             _ = try invokeGuestStub(
                 .initializeSListHead, rcx: 0x53008,
