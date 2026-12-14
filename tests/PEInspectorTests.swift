@@ -1149,8 +1149,8 @@ struct PEInspectorTestRunner {
             if isSuppliedScarlettBuild {
                 guard report.imageBase == 0x140000000,
                       report.entryPointRVA == 0x056A1EC8,
-                      report.importBindingPlan.resolvableStubCount == 35,
-                      report.importBindingPlan.unresolvedResolverCount == 552,
+                      report.importBindingPlan.resolvableStubCount == 37,
+                      report.importBindingPlan.unresolvedResolverCount == 550,
                       report.importBindingPlan.implementedAdapterCount == 28,
                       report.importBindingPlan.missingSlotCount == 0,
                       let interlocked = report.importLibraries.first(where: {
@@ -1162,7 +1162,13 @@ struct PEInspectorTestRunner {
                       let xmem = report.importLibraries.first(where: { $0.module.lowercased() == "xmem.dll" }),
                       let transferIndex = xmem.symbols.firstIndex(of: "XMemTransferMemory"),
                       xmem.iatSlotRVAs.indices.contains(transferIndex),
-                      xmem.iatSlotRVAs[transferIndex] == 0x06793A50 else {
+                      xmem.iatSlotRVAs[transferIndex] == 0x06793A50,
+                      let workingSetIndex = xmem.symbols.firstIndex(of: "XMemGetWorkingSetStatistics"),
+                      xmem.iatSlotRVAs.indices.contains(workingSetIndex),
+                      xmem.iatSlotRVAs[workingSetIndex] == 0x06793A30,
+                      let toolsAvailableIndex = xmem.symbols.firstIndex(of: "XMemIsToolsMemAvailable"),
+                      xmem.iatSlotRVAs.indices.contains(toolsAvailableIndex),
+                      xmem.iatSlotRVAs[toolsAvailableIndex] == 0x06793A38 else {
                     fatalError("The supplied Scarlett build's verified SList/XMem imports or PE fingerprint changed")
                 }
                 print("Verified supplied-build InitializeSListHead IAT RVA: 0x067942C8")
@@ -1214,6 +1220,23 @@ struct PEInspectorTestRunner {
                     fatalError("The supplied executable's observed XMemTransferMemory argument calculation changed")
                 }
                 print("Verified XMemTransferMemory direction/size calculation at RVA 0x0221606E")
+                let toolsAvailableCall = try preferredImage.read(
+                    at: report.imageBase + 0x02215FD7, count: 5
+                )
+                guard toolsAvailableCall == [0xE8,0x24,0x9D,0xD2,0x03] else {
+                    fatalError("The supplied XMemIsToolsMemAvailable callsite changed")
+                }
+                let workingSetFlags = try preferredImage.read(
+                    at: report.imageBase + 0x02215FED, count: 5
+                )
+                let workingSetCall = try preferredImage.read(
+                    at: report.imageBase + 0x02216008, count: 5
+                )
+                guard workingSetFlags == [0xB9,0x0A,0x00,0x00,0x20],
+                      workingSetCall == [0xE8,0xE3,0x9C,0xD2,0x03] else {
+                    fatalError("The supplied XMemGetWorkingSetStatistics flags or callsite changed")
+                }
+                print("Verified XMem tools-memory and working-set startup callsites")
             }
             var rebasedImage = PEGuestAddressSpace(
                 url: executableURL, report: report,
@@ -1270,6 +1293,13 @@ struct PEInspectorTestRunner {
                     fatalError("The real Scarlett XMemTransferMemory IAT slot did not receive its guest adapter thunk")
                 }
                 print("XMemTransferMemory real IAT binding: 0x\(String(xmemTransferThunk, radix: 16, uppercase: true))")
+                let workingSetThunk = try rebasedImage.readUInt64(at: guestImageBase + 0x06793A30)
+                let toolsAvailableThunk = try rebasedImage.readUInt64(at: guestImageBase + 0x06793A38)
+                guard workingSetThunk == X64GuestImportStub.xmemGetWorkingSetStatistics.guestAddress,
+                      toolsAvailableThunk == X64GuestImportStub.xmemIsToolsMemAvailable.guestAddress else {
+                    fatalError("The real Scarlett XMem working-set/tool-memory IAT slots were not bound")
+                }
+                print("XMemGetWorkingSetStatistics and XMemIsToolsMemAvailable real IAT bindings verified")
             }
 
             // Run the full loader once and retain each startup-stage result so a real
