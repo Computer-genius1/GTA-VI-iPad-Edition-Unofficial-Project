@@ -380,7 +380,7 @@ enum PEGuestImportBindingError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .duplicateIATSlot(let rva):
-            return "Multiple imported symbols claim the same IAT slot at RVA 0x\\(String(rva, radix: 16, uppercase: true))."
+            return "Multiple imported symbols claim the same IAT slot at RVA 0x\(String(rva, radix: 16, uppercase: true))."
         }
     }
 }
