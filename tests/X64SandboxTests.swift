@@ -855,7 +855,7 @@ enum X64SandboxTests {
         require(nestedCalls[.rax] == 42, "Nested CALL/RET sequence failed; RAX=\(nestedCalls[.rax]), instructions=\(nestedCalls.instructionsExecuted)")
 
         // Signed two-operand IMUL in 64-bit and 32-bit modes.
-        let imul64 = try! X64Sandbox.execute([
+        let oneOperandIMUL64 = try! X64Sandbox.execute([
             0x48,0xB8,0xFE,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF, // RAX = -2
             0x48,0xBB,3,0,0,0,0,0,0,0,                       // RBX = 3
             0x48,0x0F,0xAF,0xC3,0xC3                           // IMUL RAX, RBX = -6
@@ -1403,8 +1403,8 @@ enum X64SandboxTests {
             0x48,0xF7,0xEB,        // IMUL RBX
             0xC3
         ])
-        require(imul64[.rax] == UInt64.max - 5 && imul64[.rdx] == UInt64.max &&
-                !imul64.flags.carry && !imul64.flags.overflow,
+        require(oneOperandIMUL64[.rax] == UInt64.max - 5 && oneOperandIMUL64[.rdx] == UInt64.max &&
+                !oneOperandIMUL64.flags.carry && !oneOperandIMUL64.flags.overflow,
                 "64-bit signed IMUL full-width result or flags were incorrect")
 
         // CBW, CWDE, and CDQE sign-extend AL/AX/EAX into the accumulator.
