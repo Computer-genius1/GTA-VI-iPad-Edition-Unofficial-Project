@@ -1291,10 +1291,52 @@ enum X64SandboxTests {
             if case X64Sandbox.SandboxError.callStackOverflow = error { return true }
             return false
         }
-        expectFailure("unsupported parity branch", bytes: [0x0F,0x8A,0,0,0,0,0xC3]) { error in
-            if case X64Sandbox.SandboxError.unsupportedInstruction = error { return true }
-            return false
-        }
+        // PF is even parity of the low result byte and drives short/near Jcc.
+        let parityShortTaken = try! X64Sandbox.execute([
+            0x31,0xC0,             // XOR EAX,EAX -> PF=1
+            0x7A,0x05,             // JP over MOV EAX,1
+            0xB8,1,0,0,0,
+            0xC3
+        ])
+        require(parityShortTaken[.rax] == 0 && parityShortTaken.flags.parity,
+                "JP did not take the even-parity short branch")
+
+        let parityShortNotTaken = try! X64Sandbox.execute([
+            0xB8,1,0,0,0,
+            0x83,0xE0,0x01,        // AND EAX,1 -> PF=0
+            0x7B,0x05,             // JNP over MOV EAX,2
+            0xB8,2,0,0,0,
+            0xC3
+        ])
+        require(parityShortNotTaken[.rax] == 1 && !parityShortNotTaken.flags.parity,
+                "JNP did not take the odd-parity short branch")
+
+        let parityNearTaken = try! X64Sandbox.execute([
+            0x31,0xC0,
+            0x0F,0x8A,0x05,0,0,0, // JP over MOV EAX,3
+            0xB8,3,0,0,0,
+            0xC3
+        ])
+        require(parityNearTaken[.rax] == 0, "JP near branch did not honor PF")
+
+        let paritySet = try! X64Sandbox.execute([
+            0x31,0xC0,
+            0x0F,0x9B,0xC3,       // SETNP BL -> 0
+            0xC3
+        ])
+        require((paritySet[.rbx] & 0xFF) == 0,
+                "SETNP did not report the inverse parity condition")
+
+        let parityConditionalMove = try! X64Sandbox.execute([
+            0xB8,0,0,0,0,
+            0xBB,7,0,0,0,
+            0x31,0xC9,             // XOR ECX,ECX -> PF=1
+            0x0F,0x4A,0xCB,       // CMOVP ECX,EBX
+            0xC3
+        ])
+        require(parityConditionalMove[.rcx] == 7,
+                "CMOVP did not move on even parity")
+
         expectFailure("truncated near branch", bytes: [0x0F,0x84,0x01,0x00]) { error in
             if case X64Sandbox.SandboxError.truncatedInstruction = error { return true }
             return false
