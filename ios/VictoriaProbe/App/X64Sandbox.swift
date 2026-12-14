@@ -412,13 +412,17 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             try guestMemory.writeUInt64(0, at: secondWordAddress)
             memory = guestMemory
         case .xmemTransferMemory:
-            // The supplied executable's observed call requests a 16 MiB
-            // title-to-system transfer. The guest model has no separate Xbox
-            // memory partitions, so that exact request is a successful no-op.
-            // Unknown directions/sizes fail rather than fabricating support.
+            // The supplied call site uses direction 1 and computes size as
+            // min(16 MiB, roundUp(delta, 2 MiB)). The guest has no separate
+            // Xbox memory partitions, so observed-range requests are no-op success.
+            // Unknown directions, sizes, or granularity fail closed.
             let direction = UInt32(truncatingIfNeeded: registers[1])
             let size = registers[2]
-            registers[0] = (direction == 1 && size == 0x0100_0000) ? 1 : 0
+            let maximumObservedSize: UInt64 = 0x0100_0000
+            let observedGranularity: UInt64 = 0x0020_0000
+            let supportedSize = size <= maximumObservedSize &&
+                size % observedGranularity == 0
+            registers[0] = (direction == 1 && supportedSize) ? 1 : 0
         case .initializeCriticalSectionAndSpinCount:
             let address = registers[1]
             guard address != 0 else {
