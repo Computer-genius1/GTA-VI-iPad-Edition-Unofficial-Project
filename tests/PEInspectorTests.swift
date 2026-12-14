@@ -1171,6 +1171,20 @@ struct PEInspectorTestRunner {
             var preferredImage = PEGuestAddressSpace(
                 url: executableURL, report: report, maximumCachedPages: 4_096
             )
+            if isSuppliedScarlettBuild {
+                let sListCallsite = try preferredImage.read(
+                    at: report.imageBase + 0x056A1F90, count: 14
+                )
+                let expectedSListCallsite: [UInt8] = [
+                    0x48,0x8D,0x0D,0xD9,0x53,0xA8,0x01,
+                    0x48,0xFF,0x25,0x2A,0x23,0x0F,0x01
+                ]
+                guard sListCallsite == expectedSListCallsite,
+                      ((report.imageBase + 0x07127370) & 0x0F) == 0 else {
+                    fatalError("The supplied startup helper's InitializeSListHead tail-jump or header alignment changed")
+                }
+                print("Verified startup helper tail-jump to InitializeSListHead at RVA 0x056A1F90")
+            }
             var rebasedImage = PEGuestAddressSpace(
                 url: executableURL, report: report,
                 guestImageBase: guestImageBase, maximumCachedPages: 4_096
