@@ -1144,6 +1144,18 @@ struct X64Sandbox {
                     continue
                 }
 
+                // BSWAP r32/r64. The 32-bit form zero-extends into the full register.
+                if second >= 0xC8 && second <= 0xCF {
+                    let registerIndex = Int(second & 0x07) + ((rex & 0x01) == 0 ? 0 : 8)
+                    if (rex & 0x08) != 0 {
+                        registers[registerIndex] = registers[registerIndex].byteSwapped
+                    } else {
+                        registers[registerIndex] = UInt64(UInt32(truncatingIfNeeded: registers[registerIndex]).byteSwapped)
+                    }
+                    executed += 1
+                    continue
+                }
+
                 // CMOVcc r16/32/64, r/m16/32/64 (selected conditions).
                 if second >= 0x40 && second <= 0x4F {
                     guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
