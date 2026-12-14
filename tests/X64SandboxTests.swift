@@ -1557,6 +1557,30 @@ enum X64SandboxTests {
                 !cmpxchgMismatch.flags.zero && cmpxchgMismatch.flags.carry,
                 "32-bit CMPXCHG mismatch case did not load destination into EAX")
 
+        // 16-bit CMPXCHG preserves upper register bits on both success and mismatch.
+        let cmpxchgWord = try! X64Sandbox.execute([
+            0xB8,0x05,0x00,0xCD,0xAB, // EAX = 0xABCD0005 (AX = 5)
+            0xBB,0x05,0x00,0x34,0x12, // EBX = 0x12340005 (BX = 5)
+            0xB9,0x09,0x00,0x65,0x87, // ECX = 0x87650009 (CX = 9)
+            0x66,0x0F,0xB1,0xCB,      // CMPXCHG BX, CX
+            0xC3
+        ])
+        require(cmpxchgWord[.rax] == 0xABCD0005 && cmpxchgWord[.rbx] == 0x12340009 &&
+                cmpxchgWord.flags.zero,
+                "16-bit CMPXCHG equal case did not preserve upper register bits")
+
+        let cmpxchgWordMismatch = try! X64Sandbox.execute([
+            0xB8,0x05,0x00,0xCD,0xAB, // AX = 5
+            0xBB,0x07,0x00,0x34,0x12, // BX = 7
+            0xB9,0x09,0x00,0x65,0x87, // CX = 9
+            0x66,0x0F,0xB1,0xCB,      // CMPXCHG BX, CX
+            0xC3
+        ])
+        require(cmpxchgWordMismatch[.rax] == 0xABCD0007 &&
+                cmpxchgWordMismatch[.rbx] == 0x12340007 &&
+                !cmpxchgWordMismatch.flags.zero && cmpxchgWordMismatch.flags.carry,
+                "16-bit CMPXCHG mismatch did not update AX or preserve upper bits")
+
         var cmpxchgMemory = try! X64VirtualMemory(baseAddress: 0x22000, size: 8)
         try! cmpxchgMemory.writeUInt64(5, at: 0x22000)
         let cmpxchgMemoryResult = try! X64Sandbox.execute([
@@ -1569,6 +1593,20 @@ enum X64SandboxTests {
         require(try! cmpxchgMemoryResult.memory!.readUInt64(at: 0x22000) == 9 &&
                 cmpxchgMemoryResult.flags.zero,
                 "64-bit memory CMPXCHG equal case failed")
+
+
+        var cmpxchgWordMemory = try! X64VirtualMemory(baseAddress: 0x23000, size: 8)
+        try! cmpxchgWordMemory.writeUInt16(5, at: 0x23000)
+        let cmpxchgWordMemoryResult = try! X64Sandbox.execute([
+            0xB8,0x05,0,0,0,                 // AX = 5
+            0xBB,0x00,0x30,0x02,0,           // RBX = 0x23000
+            0xB9,0x09,0,0,0,                 // CX = 9
+            0x66,0x0F,0xB1,0x0B,             // CMPXCHG word [RBX], CX
+            0xC3
+        ], memory: cmpxchgWordMemory)
+        require(try! cmpxchgWordMemoryResult.memory!.readUInt16(at: 0x23000) == 9 &&
+                cmpxchgWordMemoryResult.flags.zero,
+                "16-bit memory CMPXCHG equal case failed")
 
         // BSWAP supports both 32-bit zero-extending and 64-bit register forms.
         let byteSwap32 = try! X64Sandbox.execute([
