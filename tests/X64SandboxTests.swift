@@ -349,7 +349,7 @@ enum X64SandboxTests {
         } catch X64Sandbox.SandboxError.memoryNotMapped {
             print("PASS: InitializeSListHead rejects a misaligned guest header")
         } catch {
-            fatalError("InitializeSListHead misalignment returned an unexpected error: \\(error)")
+            fatalError("InitializeSListHead misalignment returned an unexpected error: \(error)")
         }
         var adapterRegisters = try! invokeGuestStub(
             .setAppType, rcx: 2, dispatcher: &adapterDispatcher, memory: &adapterMemory
