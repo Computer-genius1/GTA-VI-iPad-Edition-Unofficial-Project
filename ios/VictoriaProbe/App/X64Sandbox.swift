@@ -96,6 +96,8 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
     case getCurrentProcessId
     case queryPerformanceCounter
     case initializeSListHead
+    case xmemGetWorkingSetStatistics
+    case xmemIsToolsMemAvailable
     case xmemTransferMemory
     case initializeCriticalSectionAndSpinCount
     case getModuleHandleW
@@ -136,6 +138,8 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
         case .getCurrentProcessId: return 0x0000_7FFF_FF00_0300
         case .queryPerformanceCounter: return 0x0000_7FFF_FF00_0400
         case .initializeSListHead: return 0x0000_7FFF_FF00_2400
+        case .xmemGetWorkingSetStatistics: return 0x0000_7FFF_FF00_2600
+        case .xmemIsToolsMemAvailable: return 0x0000_7FFF_FF00_2700
         case .xmemTransferMemory: return 0x0000_7FFF_FF00_2500
         case .initializeCriticalSectionAndSpinCount: return 0x0000_7FFF_FF00_1C00
         case .getModuleHandleW: return 0x0000_7FFF_FF00_1D00
@@ -183,6 +187,10 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
             return .queryPerformanceCounter
         case "api-ms-win-core-interlocked-l1-1-0.dll!InitializeSListHead":
             return .initializeSListHead
+        case "xmem.dll!XMemGetWorkingSetStatistics":
+            return .xmemGetWorkingSetStatistics
+        case "xmem.dll!XMemIsToolsMemAvailable":
+            return .xmemIsToolsMemAvailable
         case "xmem.dll!XMemTransferMemory":
             return .xmemTransferMemory
         case "api-ms-win-core-synch-l1-1-0.dll!InitializeCriticalSectionAndSpinCount":
@@ -419,6 +427,35 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             try guestMemory.writeUInt64(0, at: address)
             try guestMemory.writeUInt64(0, at: secondWordAddress)
             memory = guestMemory
+        case .xmemIsToolsMemAvailable:
+            // Virtualize the observed startup capability check. This does not
+            // provide a real Xbox tools-memory partition on the host.
+            registers[0] = 1
+        case .xmemGetWorkingSetStatistics:
+            // The observed startup path requests flag 0x2000000A and uses a
+            // 0x78-byte snapshot buffer. Return a deterministic empty snapshot;
+            // other flags/arguments remain unsupported.
+            let flags = UInt32(truncatingIfNeeded: registers[1])
+            let address = registers[2]
+            guard flags == 0x2000_000A, address != 0, (address & 0x07) == 0 else {
+                registers[0] = 0
+                break
+            }
+            guard var guestMemory = memory else {
+                registers[0] = 0
+                break
+            }
+            do {
+                for wordIndex in 0..<15 {
+                    let (wordAddress, overflow) = address.addingReportingOverflow(UInt64(wordIndex * 8))
+                    guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+                    try guestMemory.writeUInt64(0, at: wordAddress)
+                }
+                memory = guestMemory
+                registers[0] = 1
+            } catch {
+                registers[0] = 0
+            }
         case .xmemTransferMemory:
             // The supplied call site uses direction 1 and computes size as
             // min(16 MiB, roundUp(delta, 2 MiB)). The guest has no separate
