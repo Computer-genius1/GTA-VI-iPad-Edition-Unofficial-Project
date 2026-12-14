@@ -837,7 +837,7 @@ struct X64Sandbox {
 
     /// A deliberately limited x86-64 subset for synthetic byte sequences:
     /// width-specific MOV (including imm8 byte registers), MOVSX/MOVZX/MOVSXD, LEA, XCHG, arithmetic/logical,
-    /// signed IMUL, INC/DEC, shifts, short/near branches, SETcc/CMOVcc, relative and bounded
+    /// signed IMUL, INC/DEC, shifts, parity-aware short/near branches, SETcc/CMOVcc, relative and bounded
     /// indirect CALL/JMP, PUSH/POP, and NOP.
     /// Memory operations use a caller-supplied bounded region with base/SIB,
     /// displacement, and RIP-relative addressing. Unsupported encodings fail closed.
