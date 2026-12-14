@@ -89,6 +89,7 @@ enum X64GuestImportStub: CaseIterable, Sendable {
     case getCurrentThreadId
     case getCurrentProcessId
     case queryPerformanceCounter
+    case initializeSListHead
     case initializeCriticalSectionAndSpinCount
     case getModuleHandleW
     case getProcAddress
@@ -127,6 +128,7 @@ enum X64GuestImportStub: CaseIterable, Sendable {
         case .getCurrentThreadId: return 0x0000_7FFF_FF00_0200
         case .getCurrentProcessId: return 0x0000_7FFF_FF00_0300
         case .queryPerformanceCounter: return 0x0000_7FFF_FF00_0400
+        case .initializeSListHead: return 0x0000_7FFF_FF00_2400
         case .initializeCriticalSectionAndSpinCount: return 0x0000_7FFF_FF00_1C00
         case .getModuleHandleW: return 0x0000_7FFF_FF00_1D00
         case .getProcAddress: return 0x0000_7FFF_FF00_1E00
@@ -171,6 +173,8 @@ enum X64GuestImportStub: CaseIterable, Sendable {
             return .getCurrentProcessId
         case "api-ms-win-core-profile-l1-1-0.dll!QueryPerformanceCounter":
             return .queryPerformanceCounter
+        case "api-ms-win-core-interlocked-l1-1-0.dll!InitializeSListHead":
+            return .initializeSListHead
         case "api-ms-win-core-synch-l1-1-0.dll!InitializeCriticalSectionAndSpinCount":
             return .initializeCriticalSectionAndSpinCount
         case "api-ms-win-core-libraryloader-l1-2-0.dll!GetModuleHandleW":
@@ -389,6 +393,20 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             try guestMemory.writeUInt64(environment.performanceCounter, at: registers[1])
             memory = guestMemory
             registers[0] = 1
+        case .initializeSListHead:
+            // x64 SLIST_HEADER occupies 16 bytes and must be 16-byte aligned.
+            // The bounded single-guest-thread model initializes an empty header only;
+            // it does not claim lock-free concurrent push/pop semantics.
+            let address = registers[1]
+            guard address != 0, (address & 0x0F) == 0 else {
+                throw X64Sandbox.SandboxError.memoryNotMapped
+            }
+            guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+            let (secondWordAddress, overflow) = address.addingReportingOverflow(8)
+            guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+            try guestMemory.writeUInt64(0, at: address)
+            try guestMemory.writeUInt64(0, at: secondWordAddress)
+            memory = guestMemory
         case .initializeCriticalSectionAndSpinCount:
             let address = registers[1]
             guard address != 0 else {
