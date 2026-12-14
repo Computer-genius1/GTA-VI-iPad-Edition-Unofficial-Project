@@ -129,9 +129,10 @@ enum X64SandboxTests {
             fatalError("Imported tail-jump memory was not returned")
         }
         require(importedTailJump.stoppedByReturn && importedTailJump[.rsp] == 0x43000 &&
+                tailJumpDispatcher.state.invocationCounts[.initializeSListHead] == 1 &&
                 (try! returnedTailJumpMemory.readUInt64(at: 0x41100)) == 0 &&
                 (try! returnedTailJumpMemory.readUInt64(at: 0x41108)) == 0,
-                "Indirect JMP through an imported IAT thunk did not execute, restore guest RSP, and return")
+                "Indirect JMP through an imported IAT thunk did not execute once, restore guest RSP, and return")
 
         var unknownTailJumpMemory = tailJumpMemory
         try! unknownTailJumpMemory.writeUInt64(0x0000_7FFF_FF00_FF00, at: 0x41000)
