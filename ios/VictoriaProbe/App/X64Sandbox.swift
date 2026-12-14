@@ -4,6 +4,7 @@ import Foundation
 /// It accepts bounded instruction windows, including multi-page executable windows fetched from a sparse PE guest image.
 /// Current tested coverage includes one-operand MUL/IMUL, CBW/CWDE/CDQE, CWD/CDQ/CQO, LEAVE,
 /// ADC/SBB, parity-aware conditional execution, and the previously implemented PE startup subset.
+/// Full-width multiply and accumulator sign-extension paths are covered by register and mapped-memory tests.
 protocol X64MemoryAccess {
     var gsBaseAddress: UInt64? { get }
     func readUInt8(at address: UInt64) throws -> UInt8
