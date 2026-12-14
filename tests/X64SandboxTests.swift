@@ -1333,6 +1333,80 @@ enum X64SandboxTests {
         require(leaveGuest[.rbp] == 0x777 && leaveGuest[.rsp] == 0x1800,
                 "LEAVE guest-memory frame restoration failed")
 
+        // One-operand byte MUL writes the complete product to AX.
+        let mul8 = try! X64Sandbox.execute([
+            0xB8,0x10,0,0,0,
+            0xB3,0x10,
+            0xF6,0xE3,             // MUL BL
+            0xC3
+        ])
+        require((mul8[.rax] & 0xFFFF) == 0x0100 && mul8.flags.carry && mul8.flags.overflow,
+                "8-bit unsigned MUL did not write AX or report overflow")
+
+        let imul8 = try! X64Sandbox.execute([
+            0xB8,0xFE,0,0,0,
+            0xB3,3,
+            0xF6,0xEB,             // IMUL BL
+            0xC3
+        ])
+        require((imul8[.rax] & 0xFFFF) == 0xFFFA &&
+                !imul8.flags.carry && !imul8.flags.overflow,
+                "8-bit signed IMUL result or overflow flags were incorrect")
+
+        // 32-bit unsigned and signed products populate EDX:EAX.
+        let mul32 = try! X64Sandbox.execute([
+            0xB8,0xFF,0xFF,0xFF,0xFF,
+            0xBB,2,0,0,0,
+            0xF7,0xE3,             // MUL EBX
+            0xC3
+        ])
+        require(mul32[.rax] == 0xFFFF_FFFE && mul32[.rdx] == 1 &&
+                mul32.flags.carry && mul32.flags.overflow,
+                "32-bit unsigned MUL did not populate EDX:EAX")
+
+        let imul32 = try! X64Sandbox.execute([
+            0xB8,0xFF,0xFF,0xFF,0x7F,
+            0xBB,2,0,0,0,
+            0xF7,0xEB,             // IMUL EBX
+            0xC3
+        ])
+        require(imul32[.rax] == 0xFFFF_FFFE && imul32[.rdx] == 0 &&
+                imul32.flags.carry && imul32.flags.overflow,
+                "32-bit signed IMUL overflow or high-half result was incorrect")
+
+        // A memory source is decoded through the same bounded guest address space.
+        var mulMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! mulMemory.writeUInt32(7, at: 0x12000)
+        let mulMemoryResult = try! X64Sandbox.execute([
+            0xB8,3,0,0,0,
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0xF7,0x23,             // MUL dword [RBX]
+            0xC3
+        ], memory: mulMemory)
+        require(mulMemoryResult[.rax] == 21 && mulMemoryResult[.rdx] == 0,
+                "32-bit MUL with mapped-memory source failed")
+
+        // 64-bit full-width multiply supports unsigned and signed operands.
+        let mul64 = try! X64Sandbox.execute([
+            0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,
+            0xBB,2,0,0,0,
+            0x48,0xF7,0xE3,        // MUL RBX
+            0xC3
+        ])
+        require(mul64[.rax] == UInt64.max - 1 && mul64[.rdx] == 1 &&
+                mul64.flags.carry && mul64.flags.overflow,
+                "64-bit unsigned MUL full-width result was incorrect")
+
+        let imul64 = try! X64Sandbox.execute([
+            0x48,0xC7,0xC0,0xFE,0xFF,0xFF,0xFF, // RAX = -2
+            0xBB,3,0,0,0,
+            0x48,0xF7,0xEB,        // IMUL RBX
+            0xC3
+        ])
+        require(imul64[.rax] == UInt64.max - 5 && imul64[.rdx] == UInt64.max &&
+                !imul64.flags.carry && !imul64.flags.overflow,
+                "64-bit signed IMUL full-width result or flags were incorrect")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
