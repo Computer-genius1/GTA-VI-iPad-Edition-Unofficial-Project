@@ -785,6 +785,7 @@ struct X64Sandbox {
         var zero = false
         var sign = false
         var overflow = false
+        var parity = false
     }
 
     struct Result {
@@ -1350,6 +1351,7 @@ struct X64Sandbox {
                     flags.carry = accumulator < destination
                     flags.overflow = ((accumulator ^ destination) & (accumulator ^ difference) & signBit) != 0
                     flags.zero = difference == 0
+                    flags.parity = UInt8(truncatingIfNeeded: difference).nonzeroBitCount % 2 == 0
                     flags.sign = (difference & signBit) != 0
 
                     if flags.zero {
@@ -1494,6 +1496,7 @@ struct X64Sandbox {
                 let value = operation == 0 ? original &+ 1 : original &- 1
                 flags.overflow = operation == 0 ? original == 0x7F : original == 0x80
                 flags.zero = value == 0
+                flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
                 flags.sign = (value & 0x80) != 0
                 if let address { try mapped!.writeUInt8(value, at: address) }
                 else { setByteRegisterValue(value, index: destination, hasREX: rex != 0, registers: &registers) }
@@ -1603,6 +1606,7 @@ struct X64Sandbox {
                     flags.sign = (result >> 31) != 0
                 }
                 flags.zero = value == 0
+                flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
                 // INC/DEC preserve CF by architectural definition.
                 if let address {
                     if width64 { try mapped!.writeUInt64(value, at: address) }
@@ -1653,6 +1657,7 @@ struct X64Sandbox {
                     registers[destination] = width64 ? value : UInt64(UInt32(truncatingIfNeeded: value))
                     flags.carry = carry
                     flags.zero = value == 0
+                    flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
                     flags.sign = ((value >> (width - 1)) & 1) != 0
                 }
                 executed += 1
@@ -1761,6 +1766,7 @@ struct X64Sandbox {
                     flags.carry = false
                     flags.overflow = false
                     flags.zero = result == 0
+                    flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
                     flags.sign = (result & 0x80) != 0
                 case 2:
                     result = ~original
@@ -1769,6 +1775,7 @@ struct X64Sandbox {
                     flags.carry = original != 0
                     flags.overflow = original == 0x80
                     flags.zero = result == 0
+                    flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
                     flags.sign = (result & 0x80) != 0
                 }
                 if operation != 0 {
@@ -1819,6 +1826,7 @@ struct X64Sandbox {
                     flags.carry = false
                     flags.overflow = false
                     flags.zero = result == 0
+                    flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
                     flags.sign = width64 ? (result >> 63) != 0 : (result >> 31) != 0
                 case 2: // NOT r/m: flags are unchanged.
                     result = width64 ? ~original : UInt64(~UInt32(truncatingIfNeeded: original))
@@ -1837,6 +1845,7 @@ struct X64Sandbox {
                         flags.sign = (value >> 31) != 0
                     }
                     flags.zero = result == 0
+                    flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
                 }
 
                 if operation != 0 {
@@ -1939,6 +1948,7 @@ struct X64Sandbox {
                 flags.carry = false
                 flags.overflow = false
                 flags.zero = value == 0
+                flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
                 flags.sign = (value & 0x80) != 0
                 if opcode == 0x32 {
                     setByteRegisterValue(value, index: reg, hasREX: rex != 0, registers: &registers)
@@ -2236,6 +2246,7 @@ struct X64Sandbox {
                 flags.carry = carry
                 flags.overflow = ((~(lhs ^ rhs) & (lhs ^ value)) >> 63) != 0
                 flags.zero = value == 0
+                flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
                 flags.sign = (value >> 63) != 0
                 return (value, true)
             case 1, 4, 6, 8:
@@ -2248,6 +2259,7 @@ struct X64Sandbox {
                 flags.carry = false
                 flags.overflow = false
                 flags.zero = value == 0
+                flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
                 flags.sign = (value >> 63) != 0
                 return (value, operation != 8)
             case 5, 7:
@@ -2255,6 +2267,7 @@ struct X64Sandbox {
                 flags.carry = borrow
                 flags.overflow = (((lhs ^ rhs) & (lhs ^ value)) >> 63) != 0
                 flags.zero = value == 0
+                flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
                 flags.sign = (value >> 63) != 0
                 return (value, operation == 5)
             case 9:
@@ -2264,6 +2277,7 @@ struct X64Sandbox {
                 flags.carry = borrow1 || borrow2
                 flags.overflow = (((lhs ^ rhs) & (lhs ^ value)) >> 63) != 0
                 flags.zero = value == 0
+                flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
                 flags.sign = (value >> 63) != 0
                 return (value, true)
             default:
@@ -2279,6 +2293,7 @@ struct X64Sandbox {
             flags.carry = carry
             flags.overflow = ((~(a ^ b) & (a ^ value)) >> 31) != 0
             flags.zero = value == 0
+            flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
             flags.sign = (value >> 31) != 0
             return (UInt64(value), true)
         case 1, 4, 6, 8:
@@ -2291,6 +2306,7 @@ struct X64Sandbox {
             flags.carry = false
             flags.overflow = false
             flags.zero = value == 0
+            flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
             flags.sign = (value >> 31) != 0
             return (UInt64(value), operation != 8)
         case 5, 7:
@@ -2298,6 +2314,7 @@ struct X64Sandbox {
             flags.carry = borrow
             flags.overflow = (((a ^ b) & (a ^ value)) >> 31) != 0
             flags.zero = value == 0
+            flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
             flags.sign = (value >> 31) != 0
             return (UInt64(value), operation == 5)
         case 9:
@@ -2307,6 +2324,7 @@ struct X64Sandbox {
             flags.carry = borrow1 || borrow2
             flags.overflow = (((a ^ b) & (a ^ value)) >> 31) != 0
             flags.zero = value == 0
+            flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
             flags.sign = (value >> 31) != 0
             return (UInt64(value), true)
         default:
@@ -2324,6 +2342,8 @@ struct X64Sandbox {
         case 0x5: return !flags.zero
         case 0x6: return flags.carry || flags.zero
         case 0x7: return !flags.carry && !flags.zero
+        case 0xA: return flags.parity
+        case 0xB: return !flags.parity
         case 0xC: return flags.sign != flags.overflow
         case 0xD: return flags.sign == flags.overflow
         case 0xE: return flags.zero || (flags.sign != flags.overflow)
