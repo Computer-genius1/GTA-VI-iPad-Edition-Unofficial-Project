@@ -939,7 +939,7 @@ struct X64Sandbox {
 
             // Do not silently execute 16-bit forms using 32-bit semantics.
             // Only the explicitly implemented MOV forms accept operand-size override.
-            let supportsOperand16 = [UInt8(0x88),0x89,0x8A,0x8B,0xC6,0xC7,0x90].contains(opcode) || (opcode >= 0xB8 && opcode <= 0xBF)
+            let supportsOperand16 = [UInt8(0x88),0x89,0x8A,0x8B,0xC6,0xC7,0x90,0x0F].contains(opcode) || (opcode >= 0xB8 && opcode <= 0xBF)
             guard !operand16 || supportsOperand16 else {
                 throw SandboxError.unsupportedInstruction("16-bit operand-size override for opcode 0x\(String(format: "%02X", opcode))")
             }
@@ -1104,6 +1104,12 @@ struct X64Sandbox {
             // 0F-prefixed instructions: MOVZX from mapped memory or near Jcc rel32.
             if opcode == 0x0F {
                 let second = try readByte(bytes, at: &ip)
+                // Only CMPXCHG currently consumes the 0x66 override in the 0F map.
+                guard !operand16 || second == 0xB0 || second == 0xB1 else {
+                    throw SandboxError.unsupportedInstruction(
+                        "16-bit operand-size override for 0F opcode 0x\(String(format: "%02X", second))"
+                    )
+                }
                 if second == 0xA2 { // CPUID
                     let values = cpuid(
                         leaf: UInt32(truncatingIfNeeded: registers[Register.rax.rawValue]),
