@@ -1918,7 +1918,7 @@ struct X64Sandbox {
             let isXCHG = opcode == 0x86 || opcode == 0x87
             let isLEA = opcode == 0x8D
             let isMOVSXD = opcode == 0x63 && (rex & 0x08) != 0
-            let isArithmetic = opcode == 0x01 || opcode == 0x09 || opcode == 0x21 ||
+            let isArithmetic = opcode == 0x01 || opcode == 0x09 || opcode == 0x11 || opcode == 0x13 || opcode == 0x21 ||
                                opcode == 0x19 || opcode == 0x1B || opcode == 0x29 || opcode == 0x31 || opcode == 0x39 ||
                                opcode == 0x3B || opcode == 0x85
             guard isMove || isByteMove || isByteLogic || isXCHG || isLEA || isMOVSXD || isArithmetic else {
@@ -2107,6 +2107,7 @@ struct X64Sandbox {
                 let operation: UInt8
                 switch opcode {
                 case 0x01: operation = 0       // ADD r/m, reg
+                case 0x11, 0x13: operation = 10 // ADC
                 case 0x09: operation = 1       // OR r/m, reg
                 case 0x21: operation = 4       // AND r/m, reg
                 case 0x19, 0x1B: operation = 9 // SBB
@@ -2116,8 +2117,9 @@ struct X64Sandbox {
                 case 0x85: operation = 8       // TEST
                 default: throw SandboxError.unsupportedInstruction("memory arithmetic opcode")
                 }
-                let lhs = (opcode == 0x3B || opcode == 0x1B) ? registers[reg] : memoryValue
-                let rhs = (opcode == 0x3B || opcode == 0x1B) ? memoryValue : registers[reg]
+                let registerIsDestination = opcode == 0x13 || opcode == 0x3B || opcode == 0x1B
+                let lhs = registerIsDestination ? registers[reg] : memoryValue
+                let rhs = registerIsDestination ? memoryValue : registers[reg]
                 let outcome = try applyArithmetic(operation, lhs: lhs, rhs: rhs,
                                                   width64: width64, flags: &flags)
                 if outcome.writes {
@@ -2151,6 +2153,8 @@ struct X64Sandbox {
                 let rhs: UInt64
                 switch opcode {
                 case 0x01: operation = 0; lhs = left; rhs = right
+                case 0x11: operation = 10; lhs = left; rhs = right
+                case 0x13: operation = 10; lhs = right; rhs = left
                 case 0x09: operation = 1; lhs = left; rhs = right
                 case 0x21: operation = 4; lhs = left; rhs = right
                 case 0x19: operation = 9; lhs = left; rhs = right
@@ -2165,7 +2169,7 @@ struct X64Sandbox {
                 let outcome = try applyArithmetic(operation, lhs: lhs, rhs: rhs,
                                                   width64: (rex & 0x08) != 0, flags: &flags)
                 if outcome.writes {
-                    let destination = (opcode == 0x3B || opcode == 0x1B) ? reg : rm
+                    let destination = (opcode == 0x13 || opcode == 0x3B || opcode == 0x1B) ? reg : rm
                     registers[destination] = outcome.value
                 }
             }
@@ -2270,6 +2274,16 @@ struct X64Sandbox {
                 flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
                 flags.sign = (value >> 63) != 0
                 return (value, operation == 5)
+            case 10:
+                let carryIn: UInt64 = flags.carry ? 1 : 0
+                let (partial, carry1) = lhs.addingReportingOverflow(rhs)
+                let (value, carry2) = partial.addingReportingOverflow(carryIn)
+                flags.carry = carry1 || carry2
+                flags.overflow = ((~(lhs ^ rhs) & (lhs ^ value)) >> 63) != 0
+                flags.zero = value == 0
+                flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
+                flags.sign = (value >> 63) != 0
+                return (value, true)
             case 9:
                 let borrowIn: UInt64 = flags.carry ? 1 : 0
                 let (first, borrow1) = lhs.subtractingReportingOverflow(rhs)
@@ -2317,6 +2331,16 @@ struct X64Sandbox {
             flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
             flags.sign = (value >> 31) != 0
             return (UInt64(value), operation == 5)
+        case 10:
+            let carryIn: UInt32 = flags.carry ? 1 : 0
+            let (partial, carry1) = a.addingReportingOverflow(b)
+            let (value, carry2) = partial.addingReportingOverflow(carryIn)
+            flags.carry = carry1 || carry2
+            flags.overflow = ((~(a ^ b) & (a ^ value)) >> 31) != 0
+            flags.zero = value == 0
+            flags.parity = UInt8(truncatingIfNeeded: value).nonzeroBitCount % 2 == 0
+            flags.sign = (value >> 31) != 0
+            return (UInt64(value), true)
         case 9:
             let borrowIn: UInt32 = flags.carry ? 1 : 0
             let (first, borrow1) = a.subtractingReportingOverflow(b)
