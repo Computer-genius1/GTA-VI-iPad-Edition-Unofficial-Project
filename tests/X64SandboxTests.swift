@@ -493,6 +493,12 @@ enum X64SandboxTests {
         require(unsupportedWorkingSet[0] == 0 &&
                 (try! preservedStatsMemory.readUInt64(at: 0x53100)) == 0x123456789ABCDEF0,
                 "XMemGetWorkingSetStatistics fabricated support for an unknown flag")
+        let unimplementedWorkingSetMode = try! invokeGuestStub(
+            .xmemGetWorkingSetStatistics, rcx: 0x2000_0001, rdx: 0x53100,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(unimplementedWorkingSetMode[0] == 0,
+                "XMemGetWorkingSetStatistics fabricated working-set data for the unimplemented 0x20000001 mode")
         do {
             _ = try invokeGuestStub(
                 .initializeSListHead, rcx: 0x53008,
