@@ -1271,12 +1271,18 @@ struct PEInspectorTestRunner {
                   startupReport.importBinding?.boundCount == realImportBinding.boundCount,
                   startupReport.importBinding?.unresolvedCount == realImportBinding.unresolvedCount,
                   startupReport.importBinding?.missingIATSlotCount == realImportBinding.missingIATSlotCount,
-                  startupReport.importBinding?.missingIATSlotCount == 0 else {
+                  startupReport.importBinding?.missingIATSlotCount == 0,
+                  !isSuppliedScarlettBuild ||
+                    (startupReport.importInvocationCounts[.initializeSListHead] ?? 0) >= 1 else {
                 fatalError("The real-image startup report did not preserve the validated relocation, TLS, and import stages")
             }
             print("Full startup relocation patches: \(startupRelocation.dir64Applied)")
             print("Full startup TLS callbacks: \(startupReport.tlsCallbackCount), instructions: \(startupReport.tlsCallbackInstructions)")
             print("Full startup imports: \(startupReport.importBinding?.boundCount ?? 0) bound, \(startupReport.importBinding?.unresolvedCount ?? 0) unresolved")
+            let executedSListCalls = startupReport.importInvocationCounts[.initializeSListHead] ?? 0
+            print("InitializeSListHead calls reached by startup: \(executedSListCalls)")
+            let executedXMemTransferCalls = startupReport.importInvocationCounts[.xmemTransferMemory] ?? 0
+            print("XMemTransferMemory calls reached by startup: \(executedXMemTransferCalls)")
             print("Real-image entry-point probe returned: \(startup.stoppedByReturn)")
             print("Guest instructions executed: \(startup.instructionsExecuted)")
             print("Guest RAX: 0x\(String(startup[.rax], radix: 16, uppercase: true))")
