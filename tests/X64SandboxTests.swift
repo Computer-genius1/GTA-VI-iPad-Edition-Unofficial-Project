@@ -1231,6 +1231,52 @@ enum X64SandboxTests {
         require(try! setccMemoryResult.memory!.readUInt8(at: 0x12000) == 1,
                 "SETB mapped-memory write failed")
 
+        // ADC consumes the incoming carry for register and mapped-memory operands.
+        let adc32 = try! X64Sandbox.execute([
+            0xB8,0,0,0,0,          // EAX = 0
+            0xBB,1,0,0,0,          // EBX = 1
+            0x39,0xD8,             // CMP EAX,EBX -> CF=1
+            0x11,0xD8,             // ADC EAX,EBX -> 2
+            0xC3
+        ])
+        require(adc32[.rax] == 2 && !adc32.flags.carry && !adc32.flags.zero,
+                "32-bit register ADC did not consume carry-in")
+
+        let adc64 = try! X64Sandbox.execute([
+            0x48,0xB8,0,0,0,0,0,0,0,0,
+            0x48,0xBB,1,0,0,0,0,0,0,0,
+            0x48,0x39,0xD8,       // CMP RAX,RBX -> CF=1
+            0x48,0x13,0xC3,       // ADC RAX,RBX -> 2
+            0xC3
+        ])
+        require(adc64[.rax] == 2, "64-bit register-destination ADC failed")
+
+        let adcOverflow = try! X64Sandbox.execute([
+            0xB8,0xFF,0xFF,0xFF,0x7F, // EAX = INT32_MAX
+            0xBB,0,0,0,0,
+            0xB9,0,0,0,0,
+            0xBA,1,0,0,0,
+            0x39,0xD1,             // CMP ECX,EDX -> CF=1
+            0x11,0xD8,             // ADC EAX,EBX -> INT32_MIN
+            0xC3
+        ])
+        require(adcOverflow[.rax] == 0x80000000 && adcOverflow.flags.overflow &&
+                adcOverflow.flags.sign && !adcOverflow.flags.carry,
+                "32-bit ADC signed overflow or flags failed")
+
+        var adcMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! adcMemory.writeUInt64(1, at: 0x12000)
+        let adcMemoryResult = try! X64Sandbox.execute([
+            0xB8,0,0,0,0,
+            0xB9,1,0,0,0,
+            0x39,0xC8,             // CMP EAX,ECX -> CF=1
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x48,0x11,0x03,        // ADC qword [RBX],RAX -> 2
+            0xC3
+        ], memory: adcMemory)
+        require(try! adcMemoryResult.memory!.readUInt64(at: 0x12000) == 2,
+                "64-bit mapped-memory ADC failed")
+
         // Signed overflow: INT64_MAX + 1 wraps to INT64_MIN.
         let signedOverflow = try! X64Sandbox.execute([
             0x48,0xB8,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0x7F,
