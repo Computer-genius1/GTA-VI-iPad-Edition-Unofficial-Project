@@ -273,6 +273,10 @@ enum PEImportCompatibilityCatalog {
             (.implemented, "Bounded guest performance-counter write adapter; exercised through the x64 import-call dispatcher."),
         "api-ms-win-core-interlocked-l1-1-0.dll!InitializeSListHead":
             (.implemented, "Initializes a 16-byte-aligned guest x64 SLIST_HEADER to the empty state; does not claim concurrent lock-free list operations."),
+        "xmem.dll!XMemIsToolsMemAvailable":
+            (.partial, "Virtualizes the observed startup capability check as available; this does not provide a real Xbox tools-memory partition."),
+        "xmem.dll!XMemGetWorkingSetStatistics":
+            (.partial, "Supports only the observed 0x2000000A flag and 0x78-byte output range as a deterministic zero snapshot; it does not report real host working-set statistics."),
         "xmem.dll!XMemTransferMemory":
             (.partial, "Supports direction 1 with the statically observed 2 MiB-granular size range up to 16 MiB as a no-op because the guest has no separate Xbox memory partitions; unknown requests return FALSE."),
         "api-ms-win-crt-runtime-l1-1-0.dll!_initterm":
