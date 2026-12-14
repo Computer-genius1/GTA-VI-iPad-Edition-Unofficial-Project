@@ -149,7 +149,7 @@ enum X64SandboxTests {
         } catch X64Sandbox.SandboxError.invalidBranchTarget {
             print("PASS: unknown indirect tail-jump targets fail closed")
         } catch {
-            fatalError("Unknown tail-jump target returned an unexpected error: \\(error)")
+            fatalError("Unknown tail-jump target returned an unexpected error: \(error)")
         }
 
         // Synthetic version of the supplied entry stub's SUB/CALL/ADD/JMP startup shape.
