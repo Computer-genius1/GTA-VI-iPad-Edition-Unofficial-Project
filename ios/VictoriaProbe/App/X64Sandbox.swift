@@ -2,6 +2,8 @@ import Foundation
 
 /// A bounded interpreter for a deliberately small x86-64 subset.
 /// It accepts bounded instruction windows, including multi-page executable windows fetched from a sparse PE guest image.
+/// Current tested coverage includes one-operand MUL/IMUL, CBW/CWDE/CDQE, CWD/CDQ/CQO, LEAVE,
+/// ADC/SBB, parity-aware conditional execution, and the previously implemented PE startup subset.
 protocol X64MemoryAccess {
     var gsBaseAddress: UInt64? { get }
     func readUInt8(at address: UInt64) throws -> UInt8
