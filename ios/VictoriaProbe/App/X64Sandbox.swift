@@ -838,7 +838,7 @@ struct X64Sandbox {
     /// A deliberately limited x86-64 subset for synthetic byte sequences:
     /// width-specific MOV (including imm8 byte registers), MOVSX/MOVZX/MOVSXD, LEA, XCHG, arithmetic/logical,
     /// signed IMUL, INC/DEC, shifts, parity-aware short/near branches, SETcc/CMOVcc, relative and bounded
-    /// indirect CALL/JMP, PUSH/POP, and NOP.
+    /// indirect CALL/JMP, PUSH/POP/LEAVE, and NOP.
     /// Memory operations use a caller-supplied bounded region with base/SIB,
     /// displacement, and RIP-relative addressing. Unsupported encodings fail closed.
     /// This is not a PE loader, JIT, ABI, operating-system, or Xbox runtime.
@@ -949,6 +949,30 @@ struct X64Sandbox {
                 executed += 1
                 continue
             }
+            // LEAVE restores RSP from RBP, discards the active frame, then pops saved RBP.
+            if opcode == 0xC9 && rex == 0 {
+                let framePointer = registers[Register.rbp.rawValue]
+                if usesGuestStack {
+                    registers[Register.rsp.rawValue] = framePointer
+                } else {
+                    guard framePointer % 8 == 0,
+                          framePointer <= UInt64(Self.maximumStackEntries * 8) else {
+                        throw SandboxError.stackUnderflow
+                    }
+                    let frameDepth = Self.maximumStackEntries - Int(framePointer / 8)
+                    guard frameDepth > 0, frameDepth <= stack.count else {
+                        throw SandboxError.stackUnderflow
+                    }
+                    if stack.count > frameDepth {
+                        stack.removeLast(stack.count - frameDepth)
+                    }
+                    registers[Register.rsp.rawValue] = framePointer
+                }
+                registers[Register.rbp.rawValue] = try popStackValue()
+                executed += 1
+                continue
+            }
+
             if opcode == 0xC3 && rex == 0 {
                 executed += 1
                 if let returnAddress = callStack.popLast() {
