@@ -1184,6 +1184,22 @@ struct PEInspectorTestRunner {
                     fatalError("The supplied startup helper's InitializeSListHead tail-jump or header alignment changed")
                 }
                 print("Verified startup helper tail-jump to InitializeSListHead at RVA 0x056A1F90")
+                let xmemTransferCallsite = try preferredImage.read(
+                    at: report.imageBase + 0x0221606E, count: 37
+                )
+                let expectedXMemTransferCallsite: [UInt8] = [
+                    0xBA,0x00,0x00,0x00,0x01,
+                    0xB9,0x01,0x00,0x00,0x00,
+                    0x48,0x05,0xFF,0xFF,0x1F,0x00,
+                    0x48,0x25,0x00,0x00,0xE0,0xFF,
+                    0x48,0x3D,0x00,0x00,0x00,0x01,
+                    0x48,0x0F,0x42,0xD0,
+                    0xE8,0xDD,0x9C,0xD2,0x03
+                ]
+                guard xmemTransferCallsite == expectedXMemTransferCallsite else {
+                    fatalError("The supplied executable's observed XMemTransferMemory argument calculation changed")
+                }
+                print("Verified XMemTransferMemory direction/size calculation at RVA 0x0221606E")
             }
             var rebasedImage = PEGuestAddressSpace(
                 url: executableURL, report: report,
