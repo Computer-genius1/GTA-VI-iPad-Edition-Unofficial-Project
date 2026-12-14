@@ -1519,9 +1519,9 @@ enum X64SandboxTests {
 
         // CMPXCHG: equal accumulator replaces the destination; mismatch loads it into AL/EAX/RAX.
         let cmpxchgByte = try! X64Sandbox.execute([
-            0xB0,0x05,             // MOV AL, 5
-            0xB3,0x05,             // MOV BL, 5
-            0xB1,0x09,             // MOV CL, 9
+            0xB8,0x05,0,0,0,       // MOV EAX, 5 (AL = 5)
+            0xBB,0x05,0,0,0,       // MOV EBX, 5 (BL = 5)
+            0xB9,0x09,0,0,0,       // MOV ECX, 9 (CL = 9)
             0x0F,0xB0,0xCB,        // CMPXCHG BL, CL
             0xC3
         ])
