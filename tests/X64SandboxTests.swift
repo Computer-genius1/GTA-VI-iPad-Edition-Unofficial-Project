@@ -89,6 +89,17 @@ enum X64SandboxTests {
         require(multiByteNops.stoppedByReturn && multiByteNops[.rax] == 42 &&
                 multiByteNops.instructionsExecuted == 7,
                 "Multi-byte NOP decoding consumed the wrong bytes or changed guest state")
+        let nopsPreserveFlags = try! X64Sandbox.execute([
+            0xB8,5,0,0,0,                 // EAX = 5
+            0xBB,5,0,0,0,                 // EBX = 5
+            0x39,0xD8,                    // CMP EAX, EBX -> ZF = 1
+            0x0F,0x1F,0xC0,               // Multi-byte NOP
+            0x74,0x06,                    // JZ over the failure path
+            0xB8,1,0,0,0,0xC3,           // Failure path
+            0xB8,42,0,0,0,0xC3           // Success path
+        ])
+        require(nopsPreserveFlags.stoppedByReturn && nopsPreserveFlags[.rax] == 42,
+                "Multi-byte NOP modified condition flags")
 
         // Exercise the real supplied executable's two TLS callback process-attach
         // paths using their exact entry bytes and branch/cleanup sequences.
