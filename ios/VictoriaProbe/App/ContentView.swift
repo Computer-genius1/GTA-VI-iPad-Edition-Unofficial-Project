@@ -227,6 +227,13 @@ struct ContentView: View {
                     let imports = probe.importBinding.map {
                         "Imports: \($0.boundCount) bound, \($0.unresolvedCount) unresolved, \($0.missingIATSlotCount) missing IAT slots"
                     } ?? "Import binding: not run"
+                    let importCalls = probe.importInvocationCounts
+                        .sorted { String(describing: $0.key) < String(describing: $1.key) }
+                        .map { "\(String(describing: $0.key)): \($0.value)" }
+                        .joined(separator: ", ")
+                    let importCallSummary = importCalls.isEmpty
+                        ? "Guest import calls: none reached"
+                        : "Guest import calls: \(importCalls)"
                     return """
                     Guest entry point: 0x\(String(probe.entryPointAddress, radix: 16, uppercase: true))
                     Guest image base: 0x\(String(probe.guestImageBase, radix: 16, uppercase: true))
@@ -234,6 +241,7 @@ struct ContentView: View {
                     \(relocation)
                     TLS callbacks returned: \(probe.tlsCallbackCount) (\(probe.tlsCallbackInstructions) instructions)
                     \(imports)
+                    \(importCallSummary)
                     Interpreter executed \(probe.execution.instructionsExecuted) instructions; entry point returned: \(probe.execution.stoppedByReturn). RAX=0x\(String(probe.execution[.rax], radix: 16, uppercase: true)).
                     This is not yet proof of a playable game.
                     """
