@@ -76,6 +76,20 @@ enum X64SandboxTests {
         require(seededRegisters[.rcx] == 0x1234,
                 "Interpreter did not preserve a supplied initial guest register file")
 
+        // Multi-byte NOPs must consume ModRM/SIB/displacement bytes without touching memory.
+        let multiByteNops = try! X64Sandbox.execute([
+            0x48,0xB8,42,0,0,0,0,0,0,0,
+            0x0F,0x1F,0xC0,                         // NOP rax
+            0x0F,0x1F,0x40,0x00,                    // NOP [rax+0] (disp8)
+            0x0F,0x1F,0x04,0x00,                    // NOP [rax+rax] (SIB)
+            0x0F,0x1F,0x84,0x00,0,0,0,0,           // NOP [rax+rax+disp32]
+            0x66,0x0F,0x1F,0x44,0x00,0x00,        // 66-prefixed NOP [rax+0]
+            0xC3
+        ])
+        require(multiByteNops.stoppedByReturn && multiByteNops[.rax] == 42 &&
+                multiByteNops.instructionsExecuted == 7,
+                "Multi-byte NOP decoding consumed the wrong bytes or changed guest state")
+
         // Exercise the real supplied executable's two TLS callback process-attach
         // paths using their exact entry bytes and branch/cleanup sequences.
         let tlsAttachStack = try! X64VirtualMemory(baseAddress: 0x60000, size: 0x10000)
