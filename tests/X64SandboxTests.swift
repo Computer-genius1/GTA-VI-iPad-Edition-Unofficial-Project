@@ -101,6 +101,20 @@ enum X64SandboxTests {
         require(nopsPreserveFlags.stoppedByReturn && nopsPreserveFlags[.rax] == 42,
                 "Multi-byte NOP modified condition flags")
 
+        // Synthetic version of the supplied entry stub's SUB/CALL/ADD/JMP startup shape.
+        let entryStubShape = try! X64Sandbox.execute([
+            0x48,0x83,0xEC,0x28,             // SUB RSP, 0x28
+            0xE8,0x0B,0,0,0,                // CALL helper at offset 20
+            0x48,0x83,0xC4,0x28,             // ADD RSP, 0x28
+            0xE9,0x08,0,0,0,                // JMP to continuation at offset 26
+            0x90,0x90,                       // alignment padding
+            0xB8,42,0,0,0,0xC3,             // Synthetic helper: return 42
+            0xC3                             // Startup continuation returns
+        ])
+        require(entryStubShape.stoppedByReturn && entryStubShape[.rax] == 42 &&
+                entryStubShape[.rsp] == 0,
+                "Entry-stub stack reservation, helper call, restoration, or continuation jump failed")
+
         // Exercise the real supplied executable's two TLS callback process-attach
         // paths using their exact entry bytes and branch/cleanup sequences.
         let tlsAttachStack = try! X64VirtualMemory(baseAddress: 0x60000, size: 0x10000)
