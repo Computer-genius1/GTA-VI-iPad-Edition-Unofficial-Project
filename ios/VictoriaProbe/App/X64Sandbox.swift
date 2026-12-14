@@ -908,6 +908,8 @@ struct X64Sandbox {
         var registers = initialRegisters ?? Array(repeating: UInt64.zero, count: 16)
         var stack: [UInt64] = []
         var callStack: [Int] = []
+        // The bounded AVX subset tracks only vector registers proven to be all-zero.
+        var zeroVectorRegisters = Set<Int>()
         var ip = entryOffset
         var executed = 0
         var flags = Flags()
@@ -984,6 +986,69 @@ struct X64Sandbox {
 
             let opcode = bytes[ip]
             ip += 1
+
+            // Bounded VEX2 subset for the supplied startup path: zeroing VXORPS,
+            // VZEROUPPER, and 256-bit VMOVUPS stores from a proven-zero YMM register.
+            if opcode == 0xC5 {
+                guard rex == 0, !operand16, !useGS else {
+                    throw SandboxError.unsupportedInstruction("legacy prefix before VEX2")
+                }
+                let vex = try readByte(bytes, at: &ip)
+                let vexOpcode = try readByte(bytes, at: &ip)
+                let vexR = (vex & 0x80) == 0 ? 8 : 0
+                let vexV = Int((~(vex >> 3)) & 0x0F)
+                let vexL = (vex & 0x04) != 0
+                let vexPP = vex & 0x03
+
+                if vexOpcode == 0x77 {
+                    guard vexR == 0, vexV == 0, !vexL, vexPP == 0 else {
+                        throw SandboxError.unsupportedInstruction("VEX2 VZEROUPPER variant")
+                    }
+                    executed += 1
+                    continue
+                }
+
+                if vexOpcode == 0x57 {
+                    let modRM = try readByte(bytes, at: &ip)
+                    let mode = modRM >> 6
+                    let destination = Int((modRM >> 3) & 7) + vexR
+                    let source2 = Int(modRM & 7)
+                    guard !vexL, vexPP == 0, mode == 0b11,
+                          destination == vexV, destination == source2 else {
+                        throw SandboxError.unsupportedInstruction("VEX2 VXORPS outside zero-self form")
+                    }
+                    zeroVectorRegisters.insert(destination)
+                    executed += 1
+                    continue
+                }
+
+                if vexOpcode == 0x11 {
+                    let modRM = try readByte(bytes, at: &ip)
+                    let mode = modRM >> 6
+                    let source = Int((modRM >> 3) & 7) + vexR
+                    let rmLow = Int(modRM & 7)
+                    guard vexL, vexPP == 0, vexV == 0, mode != 0b11,
+                          zeroVectorRegisters.contains(source) else {
+                        throw SandboxError.unsupportedInstruction("VEX2 VMOVUPS store requires a proven-zero YMM source")
+                    }
+                    let address = try effectiveAddress(
+                        bytes: bytes, ip: &ip, mod: mode, rmLow: rmLow, rex: 0,
+                        registers: registers, programBaseAddress: programBaseAddress,
+                        segmentBase: segmentBase
+                    )
+                    guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                    for wordIndex in 0..<4 {
+                        let (wordAddress, overflow) = address.addingReportingOverflow(UInt64(wordIndex * 8))
+                        guard !overflow else { throw SandboxError.effectiveAddressOverflow }
+                        try mapped.writeUInt64(0, at: wordAddress)
+                    }
+                    memoryState = mapped
+                    executed += 1
+                    continue
+                }
+
+                throw SandboxError.unsupportedInstruction(String(format: "VEX2 opcode %02X", vexOpcode))
+            }
 
             // Do not silently execute 16-bit forms using 32-bit semantics.
             // Only the explicitly implemented MOV forms accept operand-size override.
