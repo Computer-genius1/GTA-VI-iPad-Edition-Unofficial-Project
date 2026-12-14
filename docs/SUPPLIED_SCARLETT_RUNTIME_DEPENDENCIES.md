@@ -139,7 +139,7 @@ The inspector now converts these image VAs to RVAs and validates that the refere
 The next real milestones are:
 
 1. Run the opt-in Swift real-image integration path against the recovered executable and diagnose the first actual relocation, TLS-callback, import, or entry-point failure. Static Python parsing is not a substitute for this run.
-2. Trace the next startup helper beyond security-cookie initialization and implement only the exact early memory/runtime imports it reaches, starting with the Xbox memory-allocation-hook path. Keep unknown imports unresolved.
+2. Implement real bounded guest working-set accounting for `XMemGetWorkingSetStatistics` flag `0x20000001` and a guest heap for `XMemAlloc`/`XMemVirtualAlloc`. The current synthetic snapshot supports only `0x2000000A`; the other mode stays fail-closed because fabricated/too-small statistics route the supplied code to an `int3` path. Keep unknown imports unresolved.
 3. Expand the Windows x64 guest ABI carefully: stack arguments, shadow space, nonvolatile-register rules, exception/unwind behavior, and bounded nested calls.
 4. Prototype the Xbox D3D12.X-to-Metal boundary and shader translation independently with synthetic API/command tests; do not claim game rendering until the real executable reaches it.
 5. Add Xbox storage, audio, input, networking, and service adapters only as their startup call paths and contracts are established.
