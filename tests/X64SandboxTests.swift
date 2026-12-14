@@ -103,6 +103,37 @@ enum X64SandboxTests {
         require(nopsPreserveFlags.stoppedByReturn && nopsPreserveFlags[.rax] == 42,
                 "Multi-byte NOP modified condition flags")
 
+        // The supplied security-cookie helper reaches InitializeSListHead through
+        // an indirect JMP in a thunk; the adapter must tail-return to the caller.
+        var tailJumpMemory = try! X64VirtualMemory(baseAddress: 0x41000, size: 0x1000)
+        try! tailJumpMemory.writeUInt64(X64GuestImportStub.initializeSListHead.guestAddress,
+                                        at: 0x41000)
+        try! tailJumpMemory.writeUInt64(0x1122334455667788, at: 0x41100)
+        try! tailJumpMemory.writeUInt64(0x8877665544332211, at: 0x41108)
+        var tailJumpRegisters = Array(repeating: UInt64.zero, count: 16)
+        tailJumpRegisters[X64Sandbox.Register.rcx.rawValue] = 0x41100
+        var tailJumpDispatcher = X64GuestImportDispatcher()
+        tailJumpDispatcher.register(.initializeSListHead)
+        let importedTailJump = try! X64Sandbox.execute(
+            [
+                0xE8,0x01,0,0,0,             // CALL wrapper at offset 6
+                0xC3,                         // caller continuation
+                0xFF,0x25,0xF4,0x0F,0,0,   // JMP [RIP+0xFF4] -> IAT slot 0x41000
+                0xC3                          // must not be executed after tail dispatch
+            ],
+            memory: tailJumpMemory,
+            programBaseAddress: 0x40000,
+            importDispatcher: tailJumpDispatcher,
+            initialRegisters: tailJumpRegisters
+        )
+        guard let returnedTailJumpMemory = importedTailJump.memory as? X64VirtualMemory else {
+            fatalError("Imported tail-jump memory was not returned")
+        }
+        require(importedTailJump.stoppedByReturn &&
+                (try! returnedTailJumpMemory.readUInt64(at: 0x41100)) == 0 &&
+                (try! returnedTailJumpMemory.readUInt64(at: 0x41108)) == 0,
+                "Indirect JMP through an imported IAT thunk did not execute and return from the guest frame")
+
         // Synthetic version of the supplied entry stub's SUB/CALL/ADD/JMP startup shape.
         let entryStubShape = try! X64Sandbox.execute([
             0x48,0x83,0xEC,0x28,             // SUB RSP, 0x28
