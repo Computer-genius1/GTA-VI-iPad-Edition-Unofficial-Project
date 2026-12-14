@@ -420,6 +420,28 @@ enum PEInspectorTests {
         )
         require(unresolvedInstall.boundCount == 0 && unresolvedInstall.unresolvedCount == 1,
                 "Unknown guest imports must remain unresolved rather than receive guessed stubs")
+
+        // Duplicate IAT locations are rejected before any import thunk is written.
+        var duplicateIATImage = PEGuestAddressSpace(url: url, report: report)
+        var duplicateIATDispatcher = X64GuestImportDispatcher()
+        do {
+            _ = try PEGuestImportBinder.bind(
+                libraries: [
+                    PEImportLibrary(module: "api-ms-win-core-sysinfo-l1-1-0.dll",
+                                    symbols: ["GetSystemTimeAsFileTime"], iatSlotRVAs: [0x10C0]),
+                    PEImportLibrary(module: "unknown.dll", symbols: ["UnknownExport"],
+                                    iatSlotRVAs: [0x10C0])
+                ],
+                image: &duplicateIATImage,
+                dispatcher: &duplicateIATDispatcher
+            )
+            fatalError("Guest import binder accepted duplicate IAT slot ownership")
+        } catch PEGuestImportBindingError.duplicateIATSlot(let rva) {
+            require(rva == 0x10C0, "Duplicate IAT diagnostic reported the wrong RVA")
+        } catch {
+            fatalError("Duplicate IAT validation returned an unexpected error: \\(error)")
+        }
+
         let interpretedEntryPoint = try PEEntryPointExecutionProbe.run(url: url, report: report)
         require(interpretedEntryPoint.stoppedByReturn &&
                 interpretedEntryPoint[.rax] == PEGuestBootstrapEnvironment.testEnvironment.fileTime,
