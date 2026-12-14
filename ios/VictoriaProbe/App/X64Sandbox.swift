@@ -74,6 +74,12 @@ struct PEGuestBootstrapEnvironment: Sendable {
     )
 }
 
+enum X64ImportDispatchOutcome: Equatable {
+    case notHandled
+    case handled
+    case tailReturn
+}
+
 protocol X64ImportDispatch {
     mutating func invoke(
         target: UInt64,
@@ -81,7 +87,7 @@ protocol X64ImportDispatch {
         returnAddress: UInt64?,
         registers: inout [UInt64],
         memory: inout (any X64MemoryAccess)?
-    ) throws -> Bool
+    ) throws -> X64ImportDispatchOutcome
 }
 
 enum X64GuestImportStub: CaseIterable, Sendable {
@@ -329,9 +335,9 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
         returnAddress: UInt64?,
         registers: inout [UInt64],
         memory: inout (any X64MemoryAccess)?
-    ) throws -> Bool {
+    ) throws -> X64ImportDispatchOutcome {
         guard let stub = registered[target] else {
-            guard isCall, let codeWindowProvider else { return false }
+            guard isCall, let codeWindowProvider else { return .notHandled }
             guard state.nestedGuestCallDepth < Self.maximumNestedGuestCallDepth,
                   state.nestedGuestCallCount < Self.maximumNestedGuestCallCount else {
                 throw X64Sandbox.SandboxError.importDispatchDepthExceeded
@@ -380,7 +386,7 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             guard state.nestedGuestInstructions <= Self.maximumNestedGuestInstructions else {
                 throw X64Sandbox.SandboxError.instructionLimit
             }
-            return true
+            return .handled
         }
         switch stub {
         case .getCurrentThreadId:
@@ -670,7 +676,9 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
                 registers[0] = state.registeredAppConstrainedNotifications.count < count ? 0 : 0x8007_0057
             }
         }
-        return true
+        // An indirect JMP through an import thunk is a tail call. After the
+        // adapter runs, the interpreter must return from the current guest frame.
+        return isCall ? .handled : .tailReturn
     }
 
     private func readGuestUTF16String(
@@ -1089,14 +1097,17 @@ struct X64Sandbox {
                         guard !underflow else { throw SandboxError.invalidBranchTarget }
                         targetAddress = value
                     }
-                    guard var dispatcher = importDispatcherState,
-                          try dispatcher.invoke(
-                            target: targetAddress,
-                            isCall: true,
-                            returnAddress: nextAddress,
-                            registers: &registers,
-                            memory: &memoryState
-                          ) else {
+                    guard var dispatcher = importDispatcherState else {
+                        throw SandboxError.invalidBranchTarget
+                    }
+                    let outcome = try dispatcher.invoke(
+                        target: targetAddress,
+                        isCall: true,
+                        returnAddress: nextAddress,
+                        registers: &registers,
+                        memory: &memoryState
+                    )
+                    guard outcome == .handled else {
                         throw SandboxError.invalidBranchTarget
                     }
                     importDispatcherState = dispatcher
@@ -1659,7 +1670,7 @@ struct X64Sandbox {
                                 callStack.append(ip)
                             }
                             ip = Int(targetOffset)
-                        } else if operation == 2, var dispatcher = importDispatcherState {
+                        } else if (operation == 2 || operation == 4), var dispatcher = importDispatcherState {
                             let returnAddress: UInt64?
                             if operation == 2 {
                                 let (address, overflow) = programBaseAddress.addingReportingOverflow(UInt64(ip))
@@ -1668,16 +1679,32 @@ struct X64Sandbox {
                             } else {
                                 returnAddress = nil
                             }
-                            if try dispatcher.invoke(
+                            let outcome = try dispatcher.invoke(
                                 target: operand,
                                 isCall: operation == 2,
                                 returnAddress: returnAddress,
                                 registers: &registers,
                                 memory: &memoryState
-                            ) {
-                                importDispatcherState = dispatcher
-                            } else {
+                            )
+                            guard outcome != .notHandled else {
                                 throw SandboxError.invalidBranchTarget
+                            }
+                            importDispatcherState = dispatcher
+                            if outcome == .tailReturn {
+                                executed += 1
+                                if let returnOffset = callStack.popLast() {
+                                    if usesGuestStack {
+                                        let storedReturn = try popStackValue()
+                                        let (expectedReturn, overflow) = programBaseAddress.addingReportingOverflow(UInt64(returnOffset))
+                                        guard !overflow, storedReturn == expectedReturn else {
+                                            throw SandboxError.invalidBranchTarget
+                                        }
+                                    }
+                                    ip = returnOffset
+                                    continue
+                                }
+                                return Result(registers: registers, instructionsExecuted: executed,
+                                              stoppedByReturn: true, flags: flags, memory: memoryState)
                             }
                         } else {
                             throw SandboxError.invalidBranchTarget
