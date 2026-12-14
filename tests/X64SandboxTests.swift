@@ -1488,6 +1488,35 @@ enum X64SandboxTests {
                 (try! immediateByteSIB.memory!.readUInt8(at: 0x12010)) == 0xAB,
                 "C6 immediate with SIB/displacement decoded the immediate at the wrong offset")
 
+        // BSF/BSR register and memory forms, including zero-source destination preservation.
+        let bitScanRegisters = try! X64Sandbox.execute([
+            0x48,0xB8,0x00,0x01,0,0,0,0,0,0, // RAX = 0x100
+            0x48,0x0F,0xBC,0xC8,               // BSF RCX, RAX -> 8
+            0x48,0x0F,0xBD,0xD0,               // BSR RDX, RAX -> 8
+            0xC3
+        ])
+        require(bitScanRegisters[.rcx] == 8 && bitScanRegisters[.rdx] == 8,
+                "64-bit BSF/BSR register forms failed")
+
+        let bitScanZero = try! X64Sandbox.execute([
+            0x48,0xB9,0x55,0,0,0,0,0,0,0,     // RCX = sentinel
+            0x48,0x31,0xC0,                    // XOR RAX, RAX
+            0x48,0x0F,0xBC,0xC8,               // BSF RCX, RAX -> ZF=1, RCX unchanged
+            0xC3
+        ])
+        require(bitScanZero.zeroFlag && bitScanZero[.rcx] == 0x55,
+                "BSF zero-source semantics failed")
+
+        var bitScanMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 16)
+        try! bitScanMemory.writeUInt32(0x8000_0000, at: 0x12000)
+        let bitScanMemoryResult = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x20,0x01,0,0,0,0,0,
+            0x0F,0xBC,0x03, // BSF EAX, dword [RBX] -> 31
+            0xC3
+        ], memory: bitScanMemory)
+        require(bitScanMemoryResult[.rax] == 31,
+                "32-bit BSF memory form or zero-extension failed")
+
         // MOVZX loads unsigned byte and word values from mapped memory.
         var movzxMemory = try! X64VirtualMemory(baseAddress: 0x12000, size: 32)
         try! movzxMemory.write([0xFE,0x34,0x12], at: 0x12000)
