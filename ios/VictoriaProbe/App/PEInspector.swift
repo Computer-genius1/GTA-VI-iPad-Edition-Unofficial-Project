@@ -271,6 +271,8 @@ enum PEImportCompatibilityCatalog {
             (.implemented, "Single-guest-process identity adapter; returns a stable guest process ID."),
         "api-ms-win-core-profile-l1-1-0.dll!QueryPerformanceCounter":
             (.implemented, "Bounded guest performance-counter write adapter; exercised through the x64 import-call dispatcher."),
+        "api-ms-win-core-interlocked-l1-1-0.dll!InitializeSListHead":
+            (.implemented, "Initializes a 16-byte-aligned guest x64 SLIST_HEADER to the empty state; does not claim concurrent lock-free list operations."),
         "api-ms-win-crt-runtime-l1-1-0.dll!_initterm":
             (.implemented, "Bounded guest CRT initializer-table dispatcher; invokes each non-null function pointer within the executable window and instruction budget."),
         "api-ms-win-crt-runtime-l1-1-0.dll!_initterm_e":
