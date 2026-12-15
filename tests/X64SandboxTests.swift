@@ -2290,6 +2290,23 @@ enum X64SandboxTests {
             try readOnly.write([1], at: 0x3000)
         }
 
+        // Supplied-startup VEX2 subset: VEX.128 self-XOR proves the full YMM register zero,
+        // VZEROUPPER is accepted, and a VEX.256 VMOVUPS store writes all 32 zero bytes.
+        var vexMemory = try! X64VirtualMemory(baseAddress: 0x24000, size: 64)
+        try! vexMemory.write(Array(repeating: 0xA5, count: 32), at: 0x24000)
+        let vexStartupSequence = try! X64Sandbox.execute([
+            0x48,0xBB,0x00,0x40,0x02,0,0,0,0,0, // RBX = 0x24000
+            0xC5,0xF8,0x57,0xC0,                 // VXORPS XMM0, XMM0, XMM0 (also zeros YMM upper half)
+            0xC5,0xF8,0x77,                       // VZEROUPPER
+            0xC5,0xFC,0x11,0x03,                 // VMOVUPS YMMWORD PTR [RBX], YMM0
+            0xC3
+        ], memory: vexMemory)
+        require(try! vexStartupSequence.memory!.read(at: 0x24000, count: 32) == Array(repeating: 0, count: 32),
+                "VEX2 zeroing/store sequence did not clear all 256 bits")
+        expectFailure("VEX2 VMOVUPS rejects an unproven-zero YMM source",
+                      bytes: [0x48,0xBB,0x00,0x40,0x02,0,0,0,0,0, 0xC5,0xFC,0x11,0x03,0xC3],
+                      memory: vexMemory) { if case .unsupportedInstruction = $0 { return true }; return false }
+
         print("All x86-64 sandbox tests passed.")
     }
 
