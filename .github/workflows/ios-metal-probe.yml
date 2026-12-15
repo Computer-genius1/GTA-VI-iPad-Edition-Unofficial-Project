@@ -6,6 +6,8 @@ on:
       - 'ios/VictoriaProbe/**'
       - 'tests/X64SandboxTests.swift'
       - 'tests/PEInspectorTests.swift'
+      - 'tests/test_aot_translator.py'
+      - 'tools/x64_to_arm64_aot.py'
       - '.github/workflows/ios-metal-probe.yml'
   pull_request:
     paths:
@@ -25,6 +27,7 @@ jobs:
       - name: Run interpreter and PE inspector tests
         run: |
           mkdir -p build
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
           swiftc ios/VictoriaProbe/App/X64Sandbox.swift tests/X64SandboxTests.swift -o build/x64-sandbox-tests
           build/x64-sandbox-tests
           swiftc ios/VictoriaProbe/App/X64Sandbox.swift ios/VictoriaProbe/App/PEInspector.swift tests/PEInspectorTests.swift -o build/pe-inspector-tests
