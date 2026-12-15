@@ -22,7 +22,7 @@ class AOTTranslatorTests(unittest.TestCase):
 
     def test_add_immediate_uses_scratch_register(self):
         result = aot.translate(bytes.fromhex("B8 01 00 00 00 05 02 00 00 00 C3"))
-        self.assertEqual(result.words[-4:], (0x52800021, 0x72A00001, 0x0B010000, 0xD65F03C0))
+        self.assertEqual(result.words[-4:], (0x52800041, 0x72A00001, 0x0B010000, 0xD65F03C0))
 
     def test_xor_zero_return(self):
         result = aot.translate(bytes.fromhex("31 C0 C3"))
