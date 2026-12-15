@@ -1199,7 +1199,7 @@ struct PEInspectorTestRunner {
                     0x48,0x8D,0x0D,0xD9,0x53,0xA8,0x01,
                     0x48,0xFF,0x25,0x2A,0x23,0x0F,0x01
                 ]
-                guard sListCallsite == expectedSListCallsite,
+                guard sListCallsite == Data(expectedSListCallsite),
                       ((report.imageBase + 0x07127370) & 0x0F) == 0 else {
                     fatalError("The supplied startup helper's InitializeSListHead tail-jump or header alignment changed")
                 }
@@ -1216,14 +1216,14 @@ struct PEInspectorTestRunner {
                     0x48,0x0F,0x42,0xD0,
                     0xE8,0xDD,0x9C,0xD2,0x03
                 ]
-                guard xmemTransferCallsite == expectedXMemTransferCallsite else {
+                guard xmemTransferCallsite == Data(expectedXMemTransferCallsite) else {
                     fatalError("The supplied executable's observed XMemTransferMemory argument calculation changed")
                 }
                 print("Verified XMemTransferMemory direction/size calculation at RVA 0x0221606E")
                 let toolsAvailableCall = try preferredImage.read(
                     at: report.imageBase + 0x02215FD7, count: 5
                 )
-                guard toolsAvailableCall == [0xE8,0x24,0x9D,0xD2,0x03] else {
+                guard toolsAvailableCall == Data([0xE8,0x24,0x9D,0xD2,0x03]) else {
                     fatalError("The supplied XMemIsToolsMemAvailable callsite changed")
                 }
                 let workingSetFlags = try preferredImage.read(
@@ -1232,8 +1232,8 @@ struct PEInspectorTestRunner {
                 let workingSetCall = try preferredImage.read(
                     at: report.imageBase + 0x02216008, count: 5
                 )
-                guard workingSetFlags == [0xB9,0x0A,0x00,0x00,0x20],
-                      workingSetCall == [0xE8,0xE3,0x9C,0xD2,0x03] else {
+                guard workingSetFlags == Data([0xB9,0x0A,0x00,0x00,0x20]),
+                      workingSetCall == Data([0xE8,0xE3,0x9C,0xD2,0x03]) else {
                     fatalError("The supplied XMemGetWorkingSetStatistics flags or callsite changed")
                 }
                 print("Verified XMem tools-memory and working-set startup callsites")
