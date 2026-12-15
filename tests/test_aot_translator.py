@@ -58,6 +58,64 @@ class AOTTranslatorTests(unittest.TestCase):
         with self.assertRaisesRegex(aot.TranslationError, "4096"):
             aot.translate(b"\x90" * 4097)
 
+    def test_randomized_scalar_results_match_x86_reference(self):
+        import random
+
+        def run_x86_reference(code):
+            cursor = 0
+            eax = 0
+            while cursor < len(code):
+                opcode = code[cursor]
+                cursor += 1
+                if opcode == 0xB8:
+                    eax = int.from_bytes(code[cursor:cursor + 4], "little")
+                    cursor += 4
+                elif opcode == 0x05:
+                    value = int.from_bytes(code[cursor:cursor + 4], "little")
+                    cursor += 4
+                    eax = (eax + value) & 0xFFFFFFFF
+                elif opcode == 0xC3:
+                    return eax
+                else:
+                    raise AssertionError(f"unexpected fixture opcode {opcode:#x}")
+            raise AssertionError("fixture did not return")
+
+        def run_arm64_subset(words):
+            regs = [0] * 32
+            for word in words:
+                masked = word & 0x7F800000
+                if masked == 0x52800000:  # MOVZ Wd,imm16
+                    regs[word & 31] = (word >> 5) & 0xFFFF
+                elif masked == 0x72800000:  # MOVK Wd,imm16,LSL #16
+                    rd = word & 31
+                    regs[rd] = (regs[rd] & 0xFFFF) | (((word >> 5) & 0xFFFF) << 16)
+                elif (word & 0xFFE0FC00) == 0x0B000000:  # ADD Wd,Wn,Wm
+                    rd = word & 31
+                    rn = (word >> 5) & 31
+                    rm = (word >> 16) & 31
+                    regs[rd] = (regs[rn] + regs[rm]) & 0xFFFFFFFF
+                elif word == 0xD503201F:  # NOP
+                    continue
+                elif word == 0xD65F03C0:  # RET
+                    return regs[0]
+                else:
+                    raise AssertionError(f"unexpected AArch64 word {word:#010x}")
+            raise AssertionError("AArch64 fixture did not return")
+
+        rng = random.Random(0xA07)
+        for _ in range(200):
+            initial = rng.getrandbits(32)
+            additions = [rng.getrandbits(32) for _ in range(rng.randrange(1, 5))]
+            x86 = bytearray((0xB8,))
+            x86.extend(initial.to_bytes(4, "little"))
+            for value in additions:
+                x86.append(0x05)
+                x86.extend(value.to_bytes(4, "little"))
+            x86.append(0xC3)
+
+            translated = aot.translate(bytes(x86))
+            self.assertEqual(run_arm64_subset(translated.words), run_x86_reference(bytes(x86)))
+
 
 if __name__ == "__main__":
     unittest.main()
