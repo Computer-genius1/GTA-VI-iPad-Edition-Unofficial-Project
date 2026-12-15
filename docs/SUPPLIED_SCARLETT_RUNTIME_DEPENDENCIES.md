@@ -148,6 +148,27 @@ At these observed sites, the evidence supports a two-argument shape of `XMemAllo
 
 The `0x0247454E` working-set call occurs immediately before the 128-byte allocation. It requests flag `0x20000001`, subtracts the second qword of the returned 0x78-byte statistics structure from the first, and requires the difference to be at least `0x06400001` (about 100 MiB) before proceeding. A zero-filled or guessed snapshot would enter the failure branch. This strengthens the case for a real, bounded guest-memory accounting model rather than a fabricated statistics response. No `XMemAlloc` adapter or guest heap is implemented yet.
 
+## XMemVirtualAlloc call-site evidence (static disassembly)
+
+The import table places `xmem.dll!XMemVirtualAlloc` at IAT RVA `0x06793A58`; its import thunk is at image RVA `0x05F3FCC0`. Static scanning finds 23 direct calls to that thunk in the executable's `.text` section. The call sites consistently set RCX to zero for the requested base address, pass a byte count in RDX, an allocation-type-like value in R8, and a protection-like value in R9. They also write a fifth 32-bit argument at the Win64 stack home/argument slot `[RSP+0x20]` before calling.
+
+Representative observed calls:
+
+| Call-site RVA | Requested bytes (RDX) | R8 | R9 | Fifth argument |
+|---|---:|---:|---:|---:|
+| `0x0193E220` | Runtime value from R8 before setup | `0x20003000` | `0x283` | `0x2004` |
+| `0x01D6E64F` | Runtime value from RCX | `0x20403000` | `0x181` | `0x4` |
+| `0x01E1D00A` | Runtime value from RSI | `0x20402000` | `0x21` | `0x4` |
+| `0x01E1D039` | Same saved size | `0x20402000` | `0x3` | `0x801` |
+| `0x022163AD` | Runtime value from RCX | `0x20402000` | `0x21` | `0x4` |
+| `0x024786B9` | `0x10000` | `0x20401000` | `0x283` | `0x42404` |
+| `0x05BA6C30` | `0x01400000` | `0x20403000` | `0x181` | `0x4` |
+| `0x05EB1FBD` | Runtime value from RCX | `0x20402000` | `0x23` | `0x2404` |
+
+These observations establish a five-argument Win64 call shape at the sampled sites, with the return pointer tested in RAX. They do not yet establish the exact semantics of the XMem-specific R8/R9/fifth-argument bitfields, alignment rules, address constraints, page accounting, or deallocation contract. The repeated null requested-base argument suggests the observed allocations request runtime-selected guest addresses, so a correct adapter needs a bounded guest virtual-address allocator and mapped-page lifetime tracking—not a fabricated pointer into the host process.
+
+The XMemVirtualAlloc thunk is statically distinct from the ordinary Windows `VirtualAlloc` import. Treating its flags as Win32 constants without verifying the Xbox contract would be unsafe. No `XMemVirtualAlloc` adapter is implemented. The 23 call sites, mixed protection-like values, and fifth-argument flags are now recorded as concrete reverse-engineering targets for a future guest virtual-memory subsystem.
+
 ## What this means for execution
 
 The next real milestones are:
