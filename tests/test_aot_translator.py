@@ -1,10 +1,12 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import sys
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "tools" / "x64_to_arm64_aot.py"
 SPEC = importlib.util.spec_from_file_location("x64_to_arm64_aot", MODULE_PATH)
 aot = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = aot
 assert SPEC.loader is not None
 SPEC.loader.exec_module(aot)
 
