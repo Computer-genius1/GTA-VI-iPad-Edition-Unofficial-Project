@@ -2301,8 +2301,10 @@ enum X64SandboxTests {
             0xC5,0xFC,0x11,0x03,                 // VMOVUPS YMMWORD PTR [RBX], YMM0
             0xC3
         ], memory: vexMemory)
-        require(try! vexStartupSequence.memory!.read(at: 0x24000, count: 32) == Array(repeating: 0, count: 32),
-                "VEX2 zeroing/store sequence did not clear all 256 bits")
+        let vexResultMemory = vexStartupSequence.memory!
+        require((0..<4).allSatisfy { word in
+            (try? vexResultMemory.readUInt64(at: 0x24000 + UInt64(word * 8))) == 0
+        }, "VEX2 zeroing/store sequence did not clear all 256 bits")
         expectFailure("VEX2 VMOVUPS rejects an unproven-zero YMM source",
                       bytes: [0x48,0xBB,0x00,0x40,0x02,0,0,0,0,0, 0xC5,0xFC,0x11,0x03,0xC3],
                       memory: vexMemory) { if case .unsupportedInstruction = $0 { return true }; return false }
