@@ -134,6 +134,20 @@ The inspector now converts these image VAs to RVAs and validates that the refere
 - The iPad build now maintains security-scoped file access across inspection and startup-probe reads. Probe errors are annotated with the failing loader/TLS/entry-point stage.
 - The test runner supports a real-image opt-in: `SCARLETT_EXECUTABLE_PATH=/path/to/game_scarlett_master.exe build/pe-inspector-tests`. The opt-in test now checks the supplied build's fingerprint, both `InitializeSListHead` and `XMemTransferMemory` IAT RVAs, resolver counts, and the guest thunks written into those real IAT slots. The complete Swift real-image execution mode has not yet been run in this session. The `InitializeSListHead` and partial `XMemTransferMemory` adapters are committed with alignment, memory, observed-range, and fail-closed tests. The interpreter now dispatches an indirect JMP through a registered IAT thunk and returns from the current guest frame, matching the supplied startup helper's tail-jump form; a synthetic LEA-plus-IAT-to-SList test covers that control flow and verifies guest RSP is restored. The startup report and iPad diagnostic screen now count and display the import stubs actually reached, not merely the IAT entries bound. The opt-in real-image test requires the supplied startup path to reach `InitializeSListHead` at least once if entry-point execution returns. The full iPad workflow for these latest changes is pending.
 
+## XMem allocation call-site evidence (static disassembly)
+
+A follow-up disassembly traced three direct calls through the executable's XMem allocation thunk. The thunk at VA `0x145F3FD90` performs an indirect jump through IAT RVA `0x06793A00`, which resolves to the `xmem.dll!XMemAlloc` import. The observed call sites provide useful ABI evidence:
+
+| Call-site RVA | RCX (size) | RDX (attributes) | Observed use |
+|---|---:|---:|---|
+| `0x01D6BE29` | `0x60000` | `0xF0814000` or `0` | Stores returned RAX at object offset `+0x490`; subsequent code uses the allocation as a base pointer and initializes two 4 KiB regions. |
+| `0x02474572` | `0x80` | Loaded from global VA `0x1475E7A08` (RVA `0x075E7A08`) | Stores returned RAX in global VA `0x1475E7A00` (RVA `0x075E7A00`); subsequent AVX stores initialize fields within the allocation. |
+| `0x05B52570` | Loaded from global VA `0x149AEA510` (RVA `0x09AEA510`) | `0xF0814000` or `0` | Stores returned RAX in global VA `0x149AEA500` (RVA `0x09AEA500`). |
+
+At these observed sites, the evidence supports a two-argument shape of `XMemAlloc(size, attributes)` with the returned guest pointer in RAX. It does not establish the full attributes contract, alignment guarantees, physical-memory behavior, allocation lifetime rules, or how every XMem allocation family interacts. The first site demonstrates a 384 KiB request; the second is a small 128-byte request. These observations are not sufficient to safely emulate physical-page allocation or the separate `XMemVirtualAlloc` API.
+
+The `0x0247454E` working-set call occurs immediately before the 128-byte allocation. It requests flag `0x20000001`, subtracts the second qword of the returned 0x78-byte statistics structure from the first, and requires the difference to be at least `0x06400001` (about 100 MiB) before proceeding. A zero-filled or guessed snapshot would enter the failure branch. This strengthens the case for a real, bounded guest-memory accounting model rather than a fabricated statistics response. No `XMemAlloc` adapter or guest heap is implemented yet.
+
 ## What this means for execution
 
 The next real milestones are:
