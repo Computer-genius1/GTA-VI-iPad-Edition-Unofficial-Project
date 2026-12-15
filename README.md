@@ -40,7 +40,7 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [x] Statically identify and document all 23 direct `XMemVirtualAlloc` call sites, their Win64 five-argument call shape, representative allocation/protection values, and the missing guest virtual-address allocator requirements; no allocation adapter is claimed until the Xbox-specific flag and lifetime semantics are validated.
 - [x] Validate newly implemented one-operand 8-/32-/64-bit MUL/IMUL and CBW/CWDE/CDQE/CWD/CDQ/CQO instructions with the expanded regression suite and full iPad workflow (run 626).
 - [x] Validate the synthetic entry-stub SUB/CALL/ADD/JMP sequence test in the full iPad workflow (run 626).
-- [ ] Prove a viable x86-64 execution strategy for real workloads under iPadOS. A host-side AOT x86-64-to-ARM64 path is now the leading proposal; no translator or on-device execution proof exists yet. See [iPadOS gameplay execution strategy](docs/IPADOS_GAMEPLAY_EXECUTION_STRATEGY.md).
+- [ ] Prove a viable x86-64 execution strategy for real workloads under iPadOS. A tiny fail-closed host-side x86-64-to-AArch64 AOT spike now translates a narrow scalar-return subset and passes randomized differential tests; it is not a general translator and is not integrated into the iPad app. See [AOT translator spike](docs/AOT_TRANSLATOR_SPIKE.md) and [iPadOS gameplay execution strategy](docs/IPADOS_GAMEPLAY_EXECUTION_STRATEGY.md).
 - [ ] Research Xbox runtime, graphics, memory, storage and audio interfaces.
 - [ ] Demonstrate any game execution on physical iPad hardware.
 
@@ -59,6 +59,10 @@ The stages below track engineering work, not a prediction that the supplied game
 7. **Graphics translation — not started.** `d3d12_xs.dll`, `XboxBvhBuilder.dll`, `xg_xs.dll`, and the Xbox FidelityFX loader are categorized, but there is no Xbox D3D12/GDK-to-Metal translation layer.
 8. **Peripheral and media services — not started.** `xapu.dll`, `AcpHal.dll`, `Bink2Scarlett.dll`, `GameInput.dll`, Winsock, WinHTTP, and GDK HTTP dependencies are cataloged but not adapted.
 9. **Integrated startup and gameplay — not reached.** No full executable startup, game boot, or playable session has been demonstrated.
+
+### AOT translation experiment checkpoint
+
+A first constrained host-side AOT spike now exists in `tools/x64_to_arm64_aot.py`. It accepts only straight-line `MOV EAX,imm32`, `ADD EAX,imm32`, `XOR EAX,EAX`, `NOP`, and terminal `RET`, emitting AArch64 scalar-return machine-code words. It rejects unsupported or malformed bytes with an offset. The PE-inspector workflow passed with the new translator tests in [run 49662290578](https://github.com/Computer-genius1/GTA-VI-iPad-Edition-Unofficial-Project/actions/runs/49662290578), including 200 deterministic randomized comparisons between the supported x86 reference subset and a small executor for the emitted AArch64 subset. This is a genuine first AOT code-generation experiment, but it is not yet validated by an independent assembler/disassembler, does not parse PE functions, does not preserve the general Win64 ABI or flags, is not integrated into the iPad app, and has not executed any game code. The full iPad build including this test lane is queued separately.
 
 ### Latest verified engineering checkpoint
 
