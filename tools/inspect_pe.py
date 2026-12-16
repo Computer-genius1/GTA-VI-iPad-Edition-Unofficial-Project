@@ -95,7 +95,7 @@ def inspect_pe(path: str | Path) -> dict[str, Any]:
         })
 
     def rva_to_offset(rva: int, length: int = 1) -> int:
-        if rva < size_of_headers and rva + length <= len(data):
+        if rva < size_of_headers and rva + length <= size_of_headers and rva + length <= len(data):
             return rva
         for section in sections:
             start = section["virtual_address"]
@@ -223,7 +223,6 @@ def extract_runtime_function(path: str | Path, function_rva: int, max_function_s
         raise PEFormatError(f"Could not map RVA range 0x{rva:x}+0x{length:x}")
 
     table_offset, _ = rva_to_offset(exception_rva, exception_size)
-    begins: list[int] = []
     selected: tuple[int, int, int] | None = None
     previous_begin = -1
     for index in range(entry_count):
@@ -233,7 +232,6 @@ def extract_runtime_function(path: str | Path, function_rva: int, max_function_s
         if begin < previous_begin:
             raise PEFormatError("AMD64 runtime-function table is not sorted by begin RVA")
         previous_begin = begin
-        begins.append(begin)
         if begin <= function_rva < end:
             selected = (begin, end, unwind)
 
