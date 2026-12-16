@@ -137,6 +137,18 @@ class InspectPETests(unittest.TestCase):
             "0x72A00001", "0x0B010000", "0xD503201F", "0xD65F03C0",
         ])
         self.assertEqual(result["translated_size"], 28)
+        self.assertEqual(
+            result["source_map"],
+            [
+                {"x64_offset": 0, "arm64_offset": 0},
+                {"x64_offset": 0, "arm64_offset": 4},
+                {"x64_offset": 5, "arm64_offset": 8},
+                {"x64_offset": 5, "arm64_offset": 12},
+                {"x64_offset": 5, "arm64_offset": 16},
+                {"x64_offset": 10, "arm64_offset": 20},
+                {"x64_offset": 11, "arm64_offset": 24},
+            ],
+        )
         self.assertEqual(len(result["translated_sha256"]), 64)
 
 
