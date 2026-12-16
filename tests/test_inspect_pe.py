@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.inspect_pe import PEFormatError, inspect_pe
+from tools.inspect_pe import PEFormatError, extract_runtime_function, inspect_pe
 
 
 def make_test_pe() -> bytes:
@@ -30,6 +30,33 @@ def make_test_pe() -> bytes:
     struct.pack_into("<IIIII", data, 0x240, 0, 0, 0, 0x1080, 0)
     # Null import descriptor follows at 0x254.
     data[0x280:0x28C] = b"kernel32.dll\0"
+    return bytes(data)
+
+
+def make_runtime_pe() -> bytes:
+    data = bytearray(0x800)
+    data[:2] = b"MZ"
+    struct.pack_into("<I", data, 0x3C, 0x80)
+    data[0x80:0x84] = b"PE\\0\\0"
+    coff = 0x84
+    struct.pack_into("<HHIIIHH", data, coff, 0x8664, 2, 0x12345678, 0, 0, 0xF0, 0x22)
+    optional = coff + 20
+    struct.pack_into("<H", data, optional, 0x20B)
+    struct.pack_into("<I", data, optional + 56, 0x3000)
+    struct.pack_into("<I", data, optional + 60, 0x200)
+    struct.pack_into("<I", data, optional + 108, 16)
+    struct.pack_into("<II", data, optional + 112 + 3 * 8, 0x2000, 12)
+    section = optional + 0xF0
+    data[section:section + 8] = b".text\\0\\0\\0"
+    struct.pack_into("<IIII", data, section + 8, 0x200, 0x1000, 0x200, 0x200)
+    struct.pack_into("<I", data, section + 36, 0x60000020)
+    section += 40
+    data[section:section + 8] = b".pdata\\0\\0"
+    struct.pack_into("<IIII", data, section + 8, 0x200, 0x2000, 0x200, 0x400)
+    struct.pack_into("<I", data, section + 36, 0x40000040)
+    struct.pack_into("<III", data, 0x400, 0x1010, 0x1020, 0x2010)
+    data[0x410:0x414] = bytes.fromhex("01 00 00 00")
+    data[0x210:0x220] = bytes.fromhex("B8 78 56 34 12 05 02 00 00 00 90 C3 90 90 90 90")
     return bytes(data)
 
 
@@ -60,6 +87,34 @@ class InspectPETests(unittest.TestCase):
             path.write_bytes(data)
             with self.assertRaises(PEFormatError):
                 inspect_pe(path)
+
+
+    def test_extracts_runtime_function_by_pdata_range(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "runtime.exe"
+            path.write_bytes(make_runtime_pe())
+            result = extract_runtime_function(path, 0x1012)
+        self.assertEqual(result["begin_rva"], "0x1010")
+        self.assertEqual(result["end_rva"], "0x1020")
+        self.assertEqual(result["unwind_info_rva"], "0x2010")
+        self.assertEqual(result["size"], 16)
+        self.assertEqual(result["code"], bytes.fromhex("B8 78 56 34 12 05 02 00 00 00 90 C3 90 90 90 90"))
+
+    def test_rejects_rva_outside_runtime_function(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "runtime.exe"
+            path.write_bytes(make_runtime_pe())
+            with self.assertRaisesRegex(PEFormatError, "No .pdata"):
+                extract_runtime_function(path, 0x1030)
+
+    def test_rejects_non_executable_runtime_function_range(self):
+        data = bytearray(make_runtime_pe())
+        struct.pack_into("<I", data, 0x188 + 36, 0x40000040)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "runtime.exe"
+            path.write_bytes(data)
+            with self.assertRaisesRegex(PEFormatError, "not in an executable"):
+                extract_runtime_function(path, 0x1012)
 
 
 if __name__ == "__main__":
