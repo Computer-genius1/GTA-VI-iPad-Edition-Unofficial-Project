@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from tools.inspect_pe import PEFormatError, extract_runtime_function, inspect_pe
+from tools.pe_aot_pipeline import translate_pe_function
 
 
 def make_test_pe() -> bytes:
@@ -54,9 +55,9 @@ def make_runtime_pe() -> bytes:
     data[section:section + 8] = b".pdata\0\0"
     struct.pack_into("<IIII", data, section + 8, 0x200, 0x2000, 0x200, 0x400)
     struct.pack_into("<I", data, section + 36, 0x40000040)
-    struct.pack_into("<III", data, 0x400, 0x1010, 0x1020, 0x2010)
+    struct.pack_into("<III", data, 0x400, 0x1010, 0x101C, 0x2010)
     data[0x410:0x414] = bytes.fromhex("01 00 00 00")
-    data[0x210:0x220] = bytes.fromhex("B8 78 56 34 12 05 02 00 00 00 90 C3 90 90 90 90")
+    data[0x210:0x21C] = bytes.fromhex("B8 78 56 34 12 05 02 00 00 00 90 C3")
     return bytes(data)
 
 
@@ -95,10 +96,10 @@ class InspectPETests(unittest.TestCase):
             path.write_bytes(make_runtime_pe())
             result = extract_runtime_function(path, 0x1012)
         self.assertEqual(result["begin_rva"], "0x1010")
-        self.assertEqual(result["end_rva"], "0x1020")
+        self.assertEqual(result["end_rva"], "0x101c")
         self.assertEqual(result["unwind_info_rva"], "0x2010")
-        self.assertEqual(result["size"], 16)
-        self.assertEqual(result["code"], bytes.fromhex("B8 78 56 34 12 05 02 00 00 00 90 C3 90 90 90 90"))
+        self.assertEqual(result["size"], 12)
+        self.assertEqual(result["code"], bytes.fromhex("B8 78 56 34 12 05 02 00 00 00 90 C3"))
 
     def test_rejects_rva_outside_runtime_function(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -123,6 +124,20 @@ class InspectPETests(unittest.TestCase):
             path.write_bytes(make_runtime_pe())
             with self.assertRaisesRegex(PEFormatError, "exceeds the 8-byte extraction limit"):
                 extract_runtime_function(path, 0x1010, max_function_size=8)
+
+
+    def test_pe_function_pipeline_translates_extracted_code(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "runtime.exe"
+            path.write_bytes(make_runtime_pe())
+            result = translate_pe_function(path, 0x1012)
+        self.assertEqual(result["begin_rva"], "0x1010")
+        self.assertEqual(result["translated_words"], [
+            "0x528ACF00", "0x72A24680", "0x52800041",
+            "0x72A00001", "0x0B010000", "0xD503201F", "0xD65F03C0",
+        ])
+        self.assertEqual(result["translated_size"], 28)
+        self.assertEqual(len(result["translated_sha256"]), 64)
 
 
 if __name__ == "__main__":
