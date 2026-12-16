@@ -165,7 +165,7 @@ def extract_runtime_function(path: str | Path, function_rva: int, max_function_s
     if len(data) < 0x40 or data[:2] != b"MZ":
         raise PEFormatError("Missing DOS MZ signature")
     pe_offset = _unpack("<I", data, 0x3C)[0]
-    if pe_offset + 24 > len(data) or data[pe_offset:pe_offset + 4] != b"PE\\0\\0":
+    if pe_offset + 24 > len(data) or data[pe_offset:pe_offset + 4] != b"PE\0\0":
         raise PEFormatError("Missing PE signature")
 
     coff = pe_offset + 4
