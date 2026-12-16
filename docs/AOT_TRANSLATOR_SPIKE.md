@@ -29,6 +29,10 @@ checks for the supported scalar-return subset. It does not
 parse PE files, discover functions, preserve general x86 flags/register state,
 handle Win64 ABI calls, exceptions, SIMD, indirect branches, or Xbox APIs. It
 does not execute the emitted code, integrate it into the iPad app, or run the
-game. The next engineering gate is independent validation of emitted words
-against an AArch64 assembler/disassembler and a trusted x86 reference, followed
-by a real PE function extraction path.
+game. The macOS iPad-build workflow now assembles the emitted words into a Mach-O
+object with Apple's Clang and disassembles that object with LLVM's AArch64
+disassembler, checking that the expected instruction families decode and that
+no word is unknown. This validates encoding recognition independently of the
+small in-repository decoder; it still does not execute the generated function.
+The next engineering gate is a PE function extraction path and differential
+execution against a trusted native x86-64 reference.
