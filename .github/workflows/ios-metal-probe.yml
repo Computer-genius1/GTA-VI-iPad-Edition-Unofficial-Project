@@ -7,6 +7,7 @@ on:
       - 'tests/X64SandboxTests.swift'
       - 'tests/PEInspectorTests.swift'
       - 'tests/test_aot_translator.py'
+      - 'tools/validate_aarch64_output.py'
       - 'tools/x64_to_arm64_aot.py'
       - '.github/workflows/ios-metal-probe.yml'
   pull_request:
@@ -14,6 +15,9 @@ on:
       - 'ios/VictoriaProbe/**'
       - 'tests/X64SandboxTests.swift'
       - 'tests/PEInspectorTests.swift'
+      - 'tests/test_aot_translator.py'
+      - 'tools/x64_to_arm64_aot.py'
+      - 'tools/validate_aarch64_output.py'
       - '.github/workflows/ios-metal-probe.yml'
   workflow_dispatch:
 
@@ -28,6 +32,9 @@ jobs:
         run: |
           mkdir -p build
           python3 -m unittest discover -s tests -p 'test_*.py' -v
+          CLANG=$(xcrun --find clang)
+          OBJDUMP=$(xcrun --find llvm-objdump)
+          PYTHONPATH=tools python3 tools/validate_aarch64_output.py --clang "$CLANG" --objdump "$OBJDUMP"
           swiftc ios/VictoriaProbe/App/X64Sandbox.swift tests/X64SandboxTests.swift -o build/x64-sandbox-tests
           build/x64-sandbox-tests
           swiftc ios/VictoriaProbe/App/X64Sandbox.swift ios/VictoriaProbe/App/PEInspector.swift tests/PEInspectorTests.swift -o build/pe-inspector-tests
