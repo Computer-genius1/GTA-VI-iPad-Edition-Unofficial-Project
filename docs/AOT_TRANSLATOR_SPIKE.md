@@ -41,7 +41,7 @@ rebasing, import resolution, relocation application, decryption, or execution.
 The AOT translator still rejects functions larger than its 4 KiB input cap
 or containing any unsupported instruction. The combined pipeline is covered by
 a synthetic PE fixture that extracts a function through `.pdata` and translates
-it into AArch64 words; the pipeline does not execute the output. This bridge has synthetic PE tests;
+it into AArch64 words and emits an x86-byte-offset to ARM64-byte-offset source map; the pipeline does not execute the output. This bridge has synthetic PE tests;
 the actual supplied executable still needs to be present for a real extraction
 run.
 
