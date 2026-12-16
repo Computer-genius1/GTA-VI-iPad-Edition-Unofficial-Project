@@ -31,6 +31,10 @@ def translate_pe_function(
         "translated_size": len(translated.machine_code),
         "translated_sha256": hashlib.sha256(translated.machine_code).hexdigest(),
         "translated_words": [f"0x{word:08X}" for word in translated.words],
+        "source_map": [
+            {"x64_offset": source_offset, "arm64_offset": index * 4}
+            for index, source_offset in enumerate(translated.source_offsets)
+        ],
         "machine_code": translated.machine_code,
         "inspection_mode": "read-only PE extraction and bounded AOT translation; output not executed",
     }
