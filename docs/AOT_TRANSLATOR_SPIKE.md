@@ -21,6 +21,29 @@ python tools/x64_to_arm64_aot.py function.bin -o function.arm64.bin
 python -m unittest discover -s tests -v
 ```
 
+## PE function extraction bridge
+
+The PE inspector can now extract one AMD64 function using the PE exception
+directory's `RUNTIME_FUNCTION` (`.pdata`) table:
+
+```bash
+python tools/inspect_pe.py game_scarlett_master.exe \
+  --extract-function-rva 0x056A1EC8 \
+  --extract-to entry-function.bin
+python tools/x64_to_arm64_aot.py entry-function.bin -o entry-function.arm64.bin
+```
+
+The extractor validates the PE32+ AMD64 header, exception-table bounds and
+12-byte record layout, sorted function starts, the selected function range,
+its executable-section permissions, raw-file backing, and the associated
+aligned `UNWIND_INFO` location. Extraction is capped at 1 MiB by default and
+can be lowered with `--max-function-size`. It writes raw bytes only: no image
+rebasing, import resolution, relocation application, decryption, or execution.
+The AOT translator will still reject functions larger than its 4 KiB input cap
+or containing any unsupported instruction. This bridge has synthetic PE tests;
+the actual supplied executable still needs to be present for a real extraction
+run.
+
 ## What this proves — and does not prove
 
 This proves only that the repository has a small, deterministic AOT translation
