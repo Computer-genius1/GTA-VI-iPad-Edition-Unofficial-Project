@@ -149,12 +149,141 @@ def inspect_pe(path: str | Path) -> dict[str, Any]:
     }
 
 
+def extract_runtime_function(path: str | Path, function_rva: int, max_function_size: int = 1 << 20) -> dict[str, Any]:
+    """Extract one file-backed AMD64 function using its .pdata runtime-function entry.
+
+    This is read-only metadata-guided extraction. It does not relocate, decode,
+    translate, or execute the bytes.
+    """
+    if function_rva < 0 or function_rva > 0xFFFFFFFF:
+        raise PEFormatError("Function RVA must be a 32-bit unsigned value")
+    if max_function_size <= 0:
+        raise PEFormatError("Maximum function size must be positive")
+
+    file_path = Path(path)
+    data = file_path.read_bytes()
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        raise PEFormatError("Missing DOS MZ signature")
+    pe_offset = _unpack("<I", data, 0x3C)[0]
+    if pe_offset + 24 > len(data) or data[pe_offset:pe_offset + 4] != b"PE\\0\\0":
+        raise PEFormatError("Missing PE signature")
+
+    coff = pe_offset + 4
+    machine, section_count, _, _, _, optional_size, _ = _unpack("<HHIIIHH", data, coff)
+    if machine != 0x8664:
+        raise PEFormatError("Runtime-function extraction currently requires AMD64 PE32+")
+    optional = coff + 20
+    if _unpack("<H", data, optional)[0] != 0x20B:
+        raise PEFormatError("Expected PE32+ optional header")
+    if optional_size < 112:
+        raise PEFormatError("Optional header is too small for PE32+")
+    directory_count = _unpack("<I", data, optional + 108)[0]
+    if directory_count <= 3 or optional_size < 112 + 4 * 8:
+        raise PEFormatError("PE has no exception data-directory entry")
+    exception_rva, exception_size = _unpack("<II", data, optional + 112 + 3 * 8)
+    if not exception_rva or not exception_size:
+        raise PEFormatError("PE has no AMD64 exception directory")
+    if exception_size % 12:
+        raise PEFormatError("AMD64 exception directory size is not a multiple of 12")
+    entry_count = exception_size // 12
+    if entry_count > 1_000_000:
+        raise PEFormatError("AMD64 exception directory exceeds the one-million-entry limit")
+
+    section_offset = optional + optional_size
+    sections: list[dict[str, int]] = []
+    for index in range(section_count):
+        offset = section_offset + index * 40
+        if offset + 40 > len(data):
+            raise PEFormatError("Truncated section table")
+        virtual_size, virtual_address, raw_size, raw_pointer = _unpack("<IIII", data, offset + 8)
+        characteristics = _unpack("<I", data, offset + 36)[0]
+        sections.append({
+            "virtual_size": virtual_size,
+            "virtual_address": virtual_address,
+            "raw_size": raw_size,
+            "raw_pointer": raw_pointer,
+            "characteristics": characteristics,
+        })
+
+    size_of_headers = _unpack("<I", data, optional + 60)[0]
+
+    def rva_to_offset(rva: int, length: int) -> tuple[int, dict[str, int] | None]:
+        if rva < size_of_headers and rva + length <= len(data):
+            return rva, None
+        for section in sections:
+            start = section["virtual_address"]
+            if start <= rva < start + max(section["virtual_size"], section["raw_size"]):
+                delta = rva - start
+                if delta + length > section["raw_size"]:
+                    raise PEFormatError("Requested RVA range extends beyond file-backed section data")
+                file_offset = section["raw_pointer"] + delta
+                if file_offset + length > len(data):
+                    raise PEFormatError("Requested RVA range extends beyond end of file")
+                return file_offset, section
+        raise PEFormatError(f"Could not map RVA range 0x{rva:x}+0x{length:x}")
+
+    table_offset, _ = rva_to_offset(exception_rva, exception_size)
+    begins: list[int] = []
+    selected: tuple[int, int, int] | None = None
+    previous_begin = -1
+    for index in range(entry_count):
+        begin, end, unwind = _unpack("<III", data, table_offset + index * 12)
+        if begin >= end:
+            raise PEFormatError(f"Invalid runtime-function range at entry {index}")
+        if begin < previous_begin:
+            raise PEFormatError("AMD64 runtime-function table is not sorted by begin RVA")
+        previous_begin = begin
+        begins.append(begin)
+        if begin <= function_rva < end:
+            selected = (begin, end, unwind)
+
+    if selected is None:
+        raise PEFormatError(f"No .pdata runtime-function entry contains RVA 0x{function_rva:x}")
+    begin, end, unwind = selected
+    function_size = end - begin
+    if function_size > max_function_size:
+        raise PEFormatError(
+            f"Function size {function_size} exceeds the {max_function_size}-byte extraction limit"
+        )
+    if not unwind or unwind & 3:
+        raise PEFormatError("Runtime-function entry has an invalid UNWIND_INFO RVA")
+    rva_to_offset(unwind, 4)
+
+    code_offset, code_section = rva_to_offset(begin, function_size)
+    if code_section is None or not (code_section["characteristics"] & 0x20000000):
+        raise PEFormatError("Runtime-function range is not in an executable section")
+    code = data[code_offset:code_offset + function_size]
+    return {
+        "file": file_path.name,
+        "requested_rva": f"0x{function_rva:x}",
+        "begin_rva": f"0x{begin:x}",
+        "end_rva": f"0x{end:x}",
+        "unwind_info_rva": f"0x{unwind:x}",
+        "file_offset": f"0x{code_offset:x}",
+        "size": function_size,
+        "sha256": hashlib.sha256(code).hexdigest(),
+        "code": code,
+        "inspection_mode": "read-only .pdata-guided function-byte extraction; not relocated or executed",
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path, help="PE file to inspect (read-only)")
     parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    parser.add_argument("--extract-function-rva", type=lambda value: int(value, 0), help="Extract the .pdata function containing this RVA")
+    parser.add_argument("--extract-to", type=Path, help="Write extracted raw function bytes to this file")
+    parser.add_argument("--max-function-size", type=int, default=1 << 20, help="Maximum extracted function size (default: 1 MiB)")
     args = parser.parse_args()
+    if (args.extract_function_rva is None) != (args.extract_to is None):
+        parser.error("--extract-function-rva and --extract-to must be supplied together")
     try:
+        if args.extract_function_rva is not None:
+            result = extract_runtime_function(args.executable, args.extract_function_rva, args.max_function_size)
+            args.extract_to.write_bytes(result.pop("code"))
+            print(json.dumps(result, indent=2))
+            print(f"Raw function bytes written to {args.extract_to}")
+            return 0
         result = inspect_pe(args.executable)
     except (OSError, PEFormatError) as error:
         parser.error(str(error))
