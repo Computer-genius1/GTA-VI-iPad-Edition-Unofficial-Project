@@ -9,6 +9,9 @@ on:
       - 'tests/test_aot_translator.py'
       - 'tools/validate_aarch64_output.py'
       - 'tools/x64_to_arm64_aot.py'
+      - 'tools/inspect_pe.py'
+      - 'tools/pe_aot_pipeline.py'
+      - 'tests/test_inspect_pe.py'
       - '.github/workflows/ios-metal-probe.yml'
   pull_request:
     paths:
