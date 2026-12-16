@@ -27,10 +27,9 @@ The PE inspector can now extract one AMD64 function using the PE exception
 directory's `RUNTIME_FUNCTION` (`.pdata`) table:
 
 ```bash
-python tools/inspect_pe.py game_scarlett_master.exe \
-  --extract-function-rva 0x056A1EC8 \
-  --extract-to entry-function.bin
-python tools/x64_to_arm64_aot.py entry-function.bin -o entry-function.arm64.bin
+python tools/pe_aot_pipeline.py game_scarlett_master.exe \
+  --function-rva 0x056A1EC8 \
+  --output entry-function.arm64.bin
 ```
 
 The extractor validates the PE32+ AMD64 header, exception-table bounds and
@@ -39,8 +38,10 @@ its executable-section permissions, raw-file backing, and the associated
 aligned `UNWIND_INFO` location. Extraction is capped at 1 MiB by default and
 can be lowered with `--max-function-size`. It writes raw bytes only: no image
 rebasing, import resolution, relocation application, decryption, or execution.
-The AOT translator will still reject functions larger than its 4 KiB input cap
-or containing any unsupported instruction. This bridge has synthetic PE tests;
+The AOT translator still rejects functions larger than its 4 KiB input cap
+or containing any unsupported instruction. The combined pipeline is covered by
+a synthetic PE fixture that extracts a function through `.pdata` and translates
+it into AArch64 words; the pipeline does not execute the output. This bridge has synthetic PE tests;
 the actual supplied executable still needs to be present for a real extraction
 run.
 
