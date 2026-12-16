@@ -117,5 +117,13 @@ class InspectPETests(unittest.TestCase):
                 extract_runtime_function(path, 0x1012)
 
 
+    def test_enforces_function_extraction_size_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "runtime.exe"
+            path.write_bytes(make_runtime_pe())
+            with self.assertRaisesRegex(PEFormatError, "exceeds the 8-byte extraction limit"):
+                extract_runtime_function(path, 0x1010, max_function_size=8)
+
+
 if __name__ == "__main__":
     unittest.main()
