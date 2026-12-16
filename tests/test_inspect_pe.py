@@ -37,7 +37,7 @@ def make_runtime_pe() -> bytes:
     data = bytearray(0x800)
     data[:2] = b"MZ"
     struct.pack_into("<I", data, 0x3C, 0x80)
-    data[0x80:0x84] = b"PE\\0\\0"
+    data[0x80:0x84] = b"PE\0\0"
     coff = 0x84
     struct.pack_into("<HHIIIHH", data, coff, 0x8664, 2, 0x12345678, 0, 0, 0xF0, 0x22)
     optional = coff + 20
@@ -47,11 +47,11 @@ def make_runtime_pe() -> bytes:
     struct.pack_into("<I", data, optional + 108, 16)
     struct.pack_into("<II", data, optional + 112 + 3 * 8, 0x2000, 12)
     section = optional + 0xF0
-    data[section:section + 8] = b".text\\0\\0\\0"
+    data[section:section + 8] = b".text\0\0\0"
     struct.pack_into("<IIII", data, section + 8, 0x200, 0x1000, 0x200, 0x200)
     struct.pack_into("<I", data, section + 36, 0x60000020)
     section += 40
-    data[section:section + 8] = b".pdata\\0\\0"
+    data[section:section + 8] = b".pdata\0\0"
     struct.pack_into("<IIII", data, section + 8, 0x200, 0x2000, 0x200, 0x400)
     struct.pack_into("<I", data, section + 36, 0x40000040)
     struct.pack_into("<III", data, 0x400, 0x1010, 0x1020, 0x2010)
