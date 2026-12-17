@@ -45,6 +45,7 @@ def decode_one(data:bytes,offset:int=0)->Instruction:
     if op==0x62:
         _need(data,pos,3,start); evex_map=data[pos]&0x07; pos+=3
         _need(data,pos,1,start); evex_opcode=data[pos]; pos+=1
+        # EVEX maps 5 and 6 carry the newer FP16/AVX10 instruction families.
         if evex_map not in (1,2,3,5,6): raise DecodeError(f"unsupported EVEX opcode map {evex_map} at +0x{start:X}")
         has_mod=True; cat="simd"; name=f"evex{evex_map}_{evex_opcode:02x}"
         if evex_map==3 or (evex_map==1 and evex_opcode in (0x70,0x71,0x72,0x73,0xC2,0xC4,0xC5,0xC6)): imm=1
