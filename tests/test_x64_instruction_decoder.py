@@ -65,8 +65,16 @@ class X64DecoderTests(unittest.TestCase):
         self.assertEqual((map5.size,map6.size),(6,6))
 
     def test_legacy_multi_byte_nop(self):
-        ins=decode_block(bytes.fromhex("1f 00 1f 44 00 10"))
-        self.assertEqual([item.size for item in ins],[2,4])
+        ins=decode_block(bytes.fromhex("0f 1f 00 0f 1f 44 00 10"))
+        self.assertEqual([item.size for item in ins],[3,5])
         self.assertEqual([item.opcode for item in ins],["nop_rm","nop_rm"])
+
+    def test_reject_invalid_legacy_one_byte_1f(self):
+        with self.assertRaisesRegex(DecodeError, "unsupported opcode 0x1F"):
+            decode_one(bytes.fromhex("1f 00"))
+
+    def test_reject_nonzero_multibyte_nop_extension(self):
+        with self.assertRaisesRegex(DecodeError, "invalid 0F 1F opcode extension"):
+            decode_one(bytes.fromhex("0f 1f c8"))
 
 if __name__=="__main__": unittest.main()
