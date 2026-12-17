@@ -16,6 +16,7 @@ protocol X64MemoryAccess {
     mutating func writeUInt32(_ value: UInt32, at address: UInt64) throws
     mutating func writeUInt64(_ value: UInt64, at address: UInt64) throws
     mutating func allocateGuestMemory(size: Int, alignment: Int) throws -> UInt64?
+    mutating func freeGuestMemory(address: UInt64) throws -> Bool
 }
 
 extension X64MemoryAccess {
@@ -23,6 +24,7 @@ extension X64MemoryAccess {
 
     /// Memory implementations without a guest heap remain non-allocating by default.
     mutating func allocateGuestMemory(size: Int, alignment: Int) throws -> UInt64? { nil }
+    mutating func freeGuestMemory(address: UInt64) throws -> Bool { false }
 }
 
 typealias X64CodeWindowProvider = (
@@ -101,6 +103,7 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
     case queryPerformanceCounter
     case initializeSListHead
     case xmemAlloc
+    case xmemFree
     case xmemGetWorkingSetStatistics
     case xmemIsToolsMemAvailable
     case xmemTransferMemory
@@ -144,6 +147,7 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
         case .queryPerformanceCounter: return 0x0000_7FFF_FF00_0400
         case .initializeSListHead: return 0x0000_7FFF_FF00_2400
         case .xmemAlloc: return 0x0000_7FFF_FF00_2800
+        case .xmemFree: return 0x0000_7FFF_FF00_2900
         case .xmemGetWorkingSetStatistics: return 0x0000_7FFF_FF00_2600
         case .xmemIsToolsMemAvailable: return 0x0000_7FFF_FF00_2700
         case .xmemTransferMemory: return 0x0000_7FFF_FF00_2500
@@ -195,6 +199,8 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
             return .initializeSListHead
         case "xmem.dll!XMemAlloc":
             return .xmemAlloc
+        case "xmem.dll!XMemFree":
+            return .xmemFree
         case "xmem.dll!XMemGetWorkingSetStatistics":
             return .xmemGetWorkingSetStatistics
         case "xmem.dll!XMemIsToolsMemAvailable":
@@ -453,6 +459,24 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
                 registers[0] = try guestMemory.allocateGuestMemory(
                     size: Int(requestedSize), alignment: 16
                 ) ?? 0
+                memory = guestMemory
+            } catch {
+                registers[0] = 0
+            }
+        case .xmemFree:
+            // The two observed free sites pass (pointer, attributes), pairing with
+            // the 128-byte and 0x60000-byte XMemAlloc requests. Only those observed
+            // attribute values are accepted; unknown pointers are not silently freed.
+            let pointer = registers[1]
+            let attributes = registers[2]
+            guard pointer != 0,
+                  attributes == 0 || attributes == 0xF081_4000,
+                  var guestMemory = memory else {
+                registers[0] = 0
+                break
+            }
+            do {
+                registers[0] = try guestMemory.freeGuestMemory(address: pointer) ? 1 : 0
                 memory = guestMemory
             } catch {
                 registers[0] = 0
@@ -3021,6 +3045,15 @@ struct X64GuestHeap: Sendable {
         regions.contains {
             containsRange(base: $0.baseAddress, size: $0.size, address: address, count: count)
         }
+    }
+
+    mutating func deallocate(address: UInt64) -> Bool {
+        guard let index = regions.firstIndex(where: { $0.baseAddress == address }) else {
+            return false
+        }
+        allocatedBytes -= regions[index].size
+        regions.remove(at: index)
+        return true
     }
 
     private func containsRange(base: UInt64, size: Int, address: UInt64, count: Int) -> Bool {
