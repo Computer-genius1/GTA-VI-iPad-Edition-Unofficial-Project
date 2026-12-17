@@ -27,6 +27,12 @@ class X64DecoderTests(unittest.TestCase):
     def test_atomic_bit_and_three_byte_opcode_maps(self):
         ins=decode_block(bytes.fromhex("0f b1 c1 0f 38 f0 c1 0f 3a 0f c1 01"))
         self.assertEqual([x.size for x in ins],[3,4,5])
+    def test_bswap_fence_and_atomic_groups(self):
+        ins=decode_block(bytes.fromhex("0f ce 0f ae f0 f0 48 0f c7 0f"))
+        self.assertEqual([x.size for x in ins],[2,3,5])
+    def test_shift_group_and_extrq_immediates(self):
+        ins=decode_block(bytes.fromhex("0f 73 f0 04 f2 44 0f 78 cf 08 00"))
+        self.assertEqual([x.size for x in ins],[4,7])
     def test_endbr64(self):
         self.assertEqual(decode_one(bytes.fromhex("f3 0f 1e fa")).opcode,"endbr64")
 
