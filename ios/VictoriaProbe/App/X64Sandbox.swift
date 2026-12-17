@@ -1120,7 +1120,7 @@ struct X64Sandbox {
                         throw SandboxError.unsupportedInstruction("VEX2 VZEROUPPER variant")
                     }
                     for register in ymmRegisters.indices where initializedVectorRegisters.contains(register) {
-                        ymmRegisters[register].replaceSubrange(16..<32, with: repeatElement(0, count: 16))
+                        ymmRegisters[register].replaceSubrange(16..<32, with: repeatElement(UInt8.zero, count: 16))
                     }
                     executed += 1
                     continue
