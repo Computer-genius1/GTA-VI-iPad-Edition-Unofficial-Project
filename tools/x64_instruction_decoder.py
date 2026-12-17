@@ -77,12 +77,12 @@ def decode_one(data:bytes,offset:int=0)->Instruction:
             if op2==0x3A: imm=1
         elif op2==0x0B: name,cat="ud2","trap"
         elif op2==0x1E and pos<len(data) and data[pos]==0xFA: pos+=1; name="endbr64"
-        elif op2 in _MOD2 or 0x90<=op2<=0x9F: has_mod=True; name=f"0f_{op2:02x}"
+        elif op2 in _MOD2 or 0x90<=op2<=0x9F:
+            has_mod=True
+            name="nop_rm" if op2==0x1F else f"0f_{op2:02x}"
         elif 0x80<=op2<=0x8F: imm=4; name="jcc_near"; cat="branch"
         elif op2 in (0xBA,0xA4,0xAC): has_mod=True; imm=1; name=f"0f_{op2:02x}"
         else: raise DecodeError(f"unsupported 0F opcode 0x{op2:02X} at +0x{start:X}")
-    elif op==0x1F:
-        has_mod=True; name="nop_rm"
     elif op in _MOD1:
         has_mod=True
         if op in (0x69,0x81,0xC7): imm=2 if op16 else 4
@@ -118,6 +118,8 @@ def decode_one(data:bytes,offset:int=0)->Instruction:
     reg=None
     if has_mod:
         pos,reg=_modrm(data,pos,start,addr)
+        if op==0x0F and op2==0x1F and reg!=0:
+            raise DecodeError(f"invalid 0F 1F opcode extension /{reg} at +0x{start:X}")
         if op==0xF6 and reg in (0,1): imm=1
         if op==0xF7 and reg in (0,1): imm=2 if op16 else 4
     _need(data,pos,imm,start); pos+=imm
