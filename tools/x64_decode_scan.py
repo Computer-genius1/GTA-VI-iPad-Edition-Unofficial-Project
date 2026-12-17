@@ -12,6 +12,16 @@ except ImportError:
 class ScanError(ValueError):
     pass
 
+_PREFIXES_LOCAL={0xF0,0xF2,0xF3,0x2E,0x36,0x3E,0x26,0x64,0x65,0x66,0x67}
+
+
+def _is_indirect_jump(code: bytes, offset: int) -> bool:
+    pos=offset
+    while pos<len(code) and (code[pos] in _PREFIXES_LOCAL or 0x40<=code[pos]<=0x4f):
+        pos+=1
+    return pos+1<len(code) and code[pos]==0xff and ((code[pos+1]>>3)&7) in (4,5)
+
+
 def scan_bytes(code: bytes, max_instructions: int = 100000) -> dict[str, Any]:
     cursor=0; count=0; opcodes=collections.Counter(); categories=collections.Counter()
     try:
@@ -31,7 +41,7 @@ def scan_bytes(code: bytes, max_instructions: int = 100000) -> dict[str, Any]:
             "category_counts":dict(categories)}
 
 def scan_pe(path: str|Path, max_function_size: int=4096,
-            max_records: int=1_000_000) -> dict[str,Any]:
+            max_records: int=1_000_000, control_flow: bool=False) -> dict[str,Any]:
     data=Path(path).read_bytes()
     def u16(o):
         if o<0 or o+2>len(data): raise ScanError("truncated PE structure")
@@ -74,7 +84,8 @@ def scan_pe(path: str|Path, max_function_size: int=4096,
         try: off,flags=map_rva(begin,size)
         except ScanError: counts["not_file_backed"]+=1; continue
         if not flags&0x20000000: counts["not_executable"]+=1; continue
-        result=scan_bytes(data[off:off+size])
+        scanner=scan_reachable_bytes if control_flow else scan_bytes
+        result=scanner(data[off:off+size])
         if result["complete"]:
             counts["fully_decoded"]+=1; opcode_totals.update(result["opcode_counts"])
         else:
@@ -92,13 +103,13 @@ def scan_pe(path: str|Path, max_function_size: int=4096,
         "results":dict(counts),"fully_decoded_percent":round(100*counts["fully_decoded"]/eligible,2) if eligible else 0,
         "top_unsupported_reasons":failures.most_common(30),
         "top_decoded_opcodes":opcode_totals.most_common(30),"unsupported_samples":samples,
-        "scope":"instruction-boundary coverage only; not semantic validation, translation, or execution"}
+        "scope":("reachable direct-control-flow boundary scan; indirect jumps terminate paths; not semantic validation, translation, or execution" if control_flow else "linear instruction-boundary coverage only; not semantic validation, translation, or execution")}
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("executable",type=Path); p.add_argument("--max-function-size",type=int,default=4096)
-    p.add_argument("--output",type=Path); a=p.parse_args()
-    try: result=scan_pe(a.executable,a.max_function_size)
+    p.add_argument("--output",type=Path); p.add_argument("--control-flow",action="store_true",help="follow direct branches and skip bytes bypassed by direct jumps"); a=p.parse_args()
+    try: result=scan_pe(a.executable,a.max_function_size,control_flow=a.control_flow)
     except (OSError,ScanError) as e: p.exit(2,f"decode scan refused: {e}\n")
     rendered=json.dumps(result,indent=2)
     if a.output: a.output.write_text(rendered+"\n",encoding="utf-8")
