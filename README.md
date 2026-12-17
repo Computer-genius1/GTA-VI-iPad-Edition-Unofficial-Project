@@ -18,6 +18,8 @@ Development is now guided by the user-supplied `game_scarlett_master.exe`, which
 - [x] Build a native iPad Metal capability prototype (SwiftUI + MetalKit); simulator and unsigned device-target builds pass in CI.
 - [x] Add an on-device, read-only PE32+ inspector that imports a user-selected executable, reports its headers/imported modules, and computes SHA-256 locally.
 - [x] Add a bounded interpreter-only x86-64 instruction prototype with synthetic self-tests (limited subset; not a general emulator).
+- [x] Add a fail-closed x86-64 instruction-boundary decoder covering common integer, stack, ModRM/SIB, branch/call, selected atomic/bit, 0F 38/3A, and VEX forms; 35 repository unit tests pass in [run 49952109507](https://github.com/Computer-genius1/GTA-VI-iPad-Edition-Unofficial-Project/actions/runs/49952109507). This is not a complete semantic decoder or translator.
+- [x] Add a bounded `.pdata` decode-coverage scanner that reports fully decoded versus stopped functions, unsupported byte offsets, and opcode families; it is read-only and does not execute or translate code. See [decoder milestone](docs/X64_INSTRUCTION_DECODER_MILESTONE.md).
 - [x] Add a sparse PE image map plan, bounded file-backed RVA reader, zero-fill handling, and capped in-memory patch overlay.
 - [x] Add a sparse guest virtual-address space that translates image VAs to validated RVAs, supports bounded reads and permission-checked overlays, and avoids allocating the full PE image.
 - [x] Initialize a bounded guest TLS template and zero-fill block, write the guest TLS index, rebase callback addresses, and execute callbacks before the entry point through bounded code windows; synthetic callback tests pass, but the supplied executable's callbacks have not yet been run.
