@@ -40,6 +40,61 @@ def scan_bytes(code: bytes, max_instructions: int = 100000) -> dict[str, Any]:
             "error":None,"opcode_counts":dict(opcodes),
             "category_counts":dict(categories)}
 
+
+def scan_reachable_bytes(code: bytes, max_instructions: int = 100000) -> dict[str, Any]:
+    """Decode direct-control-flow paths and avoid linear-sweeping embedded data.
+
+    Direct calls continue at their return site; direct conditional branches
+    enqueue both paths. Direct unconditional branches follow only their target.
+    Returns and indirect jumps terminate the current path conservatively.
+    """
+    pending=[0]
+    visited=set()
+    opcodes=collections.Counter()
+    categories=collections.Counter()
+    decoded_bytes=0
+    count=0
+    first_error=None
+    error_offset=None
+    while pending:
+        cursor=pending.pop()
+        while 0 <= cursor < len(code) and cursor not in visited:
+            if count >= max_instructions:
+                first_error="instruction-count limit exceeded"
+                error_offset=cursor
+                break
+            try:
+                ins=decode_one(code,cursor)
+            except DecodeError as error:
+                first_error=str(error)
+                error_offset=cursor
+                break
+            visited.add(cursor)
+            count+=1
+            decoded_bytes+=ins.size
+            opcodes[ins.opcode]+=1
+            categories[ins.category]+=1
+            next_offset=cursor+ins.size
+            if ins.opcode in ("ret","ret_imm","ud2","int3","hlt") or _is_indirect_jump(code,cursor):
+                break
+            if ins.opcode in ("jmp_rel8","jmp_rel32","jcc_short","jcc_near"):
+                width=1 if ins.opcode in ("jmp_rel8","jcc_short") else 4
+                displacement=int.from_bytes(code[next_offset-width:next_offset],"little",signed=True)
+                target=next_offset+displacement
+                if 0 <= target < len(code) and target not in visited:
+                    pending.append(target)
+                if ins.opcode in ("jmp_rel8","jmp_rel32"):
+                    break
+            cursor=next_offset
+        if first_error:
+            break
+    return {"complete":first_error is None,"decoded_bytes":decoded_bytes,
+            "total_bytes":len(code),"unreachable_bytes":len(code)-decoded_bytes,
+            "instruction_count":count,"first_unsupported_offset":error_offset,
+            "error":first_error,"opcode_counts":dict(opcodes),
+            "category_counts":dict(categories),"scan_mode":"reachable direct-control-flow paths"}
+
+
 def scan_pe(path: str|Path, max_function_size: int=4096,
             max_records: int=1_000_000, control_flow: bool=False) -> dict[str,Any]:
     data=Path(path).read_bytes()
