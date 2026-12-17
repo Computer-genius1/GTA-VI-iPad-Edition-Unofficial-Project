@@ -8,6 +8,39 @@ An independent research project investigating the feasibility of running an auth
 
 Development is now guided by the user-supplied `game_scarlett_master.exe`, which was inspected locally in read-only mode. The executable bytes are not stored in this repository. Its SHA-256 matches the reference hash already recorded by the project; that establishes byte identity with the reference, not provenance, authorship, licensing, or authenticity. The inspected file is an AMD64 PE32+ Windows GUI image with 10 sections, 68 imported modules / 587 symbols, 599,676 relocation entries, 299,257 AMD64 exception-table entries (8,653 unique unwind records, 529 handlers, 500 chained records), and two TLS callbacks. It imports Xbox Scarlett/GDK components including `d3d12_xs.dll`, `xmem.dll`, `xg_xs.dll`, `XboxBvhBuilder.dll`, Xbox audio/input, and video components. These findings do not prove that the file is a complete or authentic GTA VI build. See the [static executable assessment](docs/SUPPLIED_SCARLETT_EXECUTABLE_ASSESSMENT.md) and [complete imported-module inventory](docs/SUPPLIED_SCARLETT_IMPORT_MODULES.md).
 
+## How much work remains?
+
+**Overall status: early compatibility research / proof-of-concept. This project is not close to a playable GTA VI iPad release yet.** There is no honest single completion percentage: the remaining work includes several independent, very large subsystems, and the current prototypes have not yet been proven against a real game startup on an iPad.
+
+### Completed foundations
+- Read-only PE inspection, bounded guest image/memory structures, relocation handling, TLS/TEB/PEB scaffolding, and a limited instruction interpreter.
+- A native SwiftUI/Metal diagnostic app that builds for the iPad simulator and compiles for an unsigned physical-device target.
+- Synthetic tests for selected loader, interpreter, import-dispatch, TLS, decoder, and translation behavior.
+- A small host-side x86-64-to-ARM64 AOT experiment. It currently handles only a tiny straight-line scalar subset; it is **not** a general translator and is **not connected to the iPad app**.
+
+### Major work still outstanding
+
+| Area | Current state | Remaining work |
+|---|---|---|
+| Real executable analysis | Static metadata inspected; corrected decoder scan still pending | Re-run both scan modes with the corrected decoder; independently validate instruction legality and identify reachable startup code |
+| CPU execution | Limited interpreter plus tiny standalone AOT experiment | Build a production-capable AOT/IR pipeline, cover the instructions actually reached, preserve flags/registers/memory semantics, and validate with differential tests |
+| Guest process and ABI | Partial loader, stack, TLS, TEB/PEB and import-thunk scaffolding | Complete Win64 ABI behavior, exceptions/unwinding, security initialization, threading, callbacks, and real-image startup validation |
+| Imports and Xbox services | 68 modules / 587 imported symbols inventoried; 28 pairs marked implemented with test evidence | 550 symbols still have no exact resolver match; nine exact resolver matches are not marked implemented. Build and validate required Windows/Xbox service adapters rather than returning fabricated results |
+| Memory system | Sparse image map and bounded overlays | Guest heap, virtual allocation, working-set behavior, address-space/alias semantics, and memory-pressure handling |
+| Graphics | Metal triangle capability test only | D3D12.X-to-Metal device/queue/resource/descriptor/synchronization/presentation translation, Xbox shader translation, and GPU residency/streaming |
+| Storage, input, audio and media | Dependencies catalogued | Implement the required GDK/DirectStorage, controller, audio/APU, video, networking and platform service contracts |
+| Integration and performance | No real game boot | Connect all subsystems, diagnose real startup failures, test on physical iPad hardware, and achieve stable rendering, controls, audio, streaming and frame pacing |
+
+### Milestones required before calling it playable
+
+1. **Real startup trace:** run the supplied executable's TLS callbacks and entry point in the controlled guest environment on an actual iPad, with no guessed import results.
+2. **Stable runtime:** resolve the required startup imports, memory allocation, ABI, exception and threading behavior.
+3. **First real rendered game frame:** create a working D3D12.X compatibility path and translate the required shaders/resources to Metal.
+4. **Playable test session:** integrate storage/asset streaming, input, audio, rendering and performance work on the target iPad.
+5. **Release readiness:** repeatable builds, installation/signing, crash handling, compatibility documentation and testing on supported devices.
+
+The stages are dependencies, not a promise or schedule. A blocker in the CPU execution strategy or Xbox graphics interfaces could require major architectural changes. The project may ultimately prove infeasible on iPadOS; that has not been ruled out.
+
 ## Technical status
 
 - [x] Inspect executable format, architecture, sections and imported modules.
