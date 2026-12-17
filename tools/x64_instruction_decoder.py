@@ -63,6 +63,7 @@ def decode_one(data:bytes,offset:int=0)->Instruction:
         elif 0xC8<=op2<=0xCF: name="bswap_reg"
         elif op2==0x0F: has_mod=True; imm=1; name="3dnow"
         elif op2==0x78: has_mod=True; imm=2; name="extrq_insertq"
+        elif op2 in (0x71,0x72,0x73): has_mod=True; imm=1; name="shift_group"
         elif op2 in (0x38,0x3A):
             _need(data,pos,1,start); op3=data[pos]; pos+=1
             has_mod=True; name=f"0f_{op2:02x}_{op3:02x}"
@@ -81,6 +82,9 @@ def decode_one(data:bytes,offset:int=0)->Instruction:
     elif 0x58<=op<=0x5F: name,cat="pop_reg","stack"
     elif op==0x68: imm=2 if op16 else 4; name,cat="push_imm","stack"
     elif op==0x6A: imm=1; name,cat="push_imm8","stack"
+    elif 0x91<=op<=0x97: name="xchg_accumulator"
+    elif op==0x8E: has_mod=True; name="mov_segment_register"
+    elif op==0xA1: imm=8 if not addr else 4; name="mov_accumulator_moffs"
     elif op==0x90: name="nop"
     elif op in (0x98,0x99): name="convert_accumulator"
     elif op==0xC3: name,cat="ret","return"
