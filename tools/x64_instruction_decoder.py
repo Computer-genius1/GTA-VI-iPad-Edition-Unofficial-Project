@@ -22,7 +22,7 @@ def _need(data,pos,count,start):
 
 def _modrm(data,pos,start,addr_override):
     _need(data,pos,1,start); m=data[pos]; mod,rm=m>>6,m&7; pos+=1
-    if mod!=3 and rm==4 and not addr_override:
+    if mod!=3 and rm==4:
         _need(data,pos,1,start); sib=data[pos]; pos+=1
         if mod==0 and (sib&7)==5: pos+=4
     elif mod==0 and rm==5: pos+=4
