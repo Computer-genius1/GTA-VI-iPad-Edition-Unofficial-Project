@@ -42,7 +42,21 @@ def decode_one(data:bytes,offset:int=0)->Instruction:
         else: break
     if pos>=len(data) or pos-start>=15: raise DecodeError(f"truncated/overlong prefixes at +0x{start:X}")
     op=data[pos]; pos+=1; name=f"op_{op:02x}"; cat="integer"; imm=0; has_mod=False
-    if op==0x0F:
+    if op in (0xC4,0xC5):
+        if op==0xC5:
+            _need(data,pos,1,start); vex_map=1; pos+=1
+        else:
+            _need(data,pos,2,start); vex_map=data[pos]&0x1F; pos+=2
+        _need(data,pos,1,start); vex_opcode=data[pos]; pos+=1
+        if vex_map not in (1,2,3):
+            raise DecodeError(f"unsupported VEX opcode map {vex_map} at +0x{start:X}")
+        if vex_map==1 and vex_opcode==0x77:
+            name="vzeroupper"; cat="simd"
+        else:
+            has_mod=True; cat="simd"; name=f"vex{vex_map}_{vex_opcode:02x}"
+            if vex_map==3 or (vex_map==1 and vex_opcode in (0x70,0x71,0x72,0x73,0xC2,0xC4,0xC5,0xC6)):
+                imm=1
+    elif op==0x0F:
         _need(data,pos,1,start); op2=data[pos]; pos+=1
         if op2==0x05: name,cat="syscall","privileged"
         elif op2==0x0B: name,cat="ud2","trap"
