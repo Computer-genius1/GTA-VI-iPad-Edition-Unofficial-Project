@@ -1022,6 +1022,8 @@ struct X64Sandbox {
         var stack: [UInt64] = []
         var callStack: [Int] = []
         // The bounded AVX subset tracks only vector registers proven to be all-zero.
+        var ymmRegisters = Array(repeating: [UInt8](repeating: 0, count: 32), count: 16)
+        var initializedVectorRegisters = Set<Int>()
         var zeroVectorRegisters = Set<Int>()
         var ip = entryOffset
         var executed = 0
@@ -1117,6 +1119,9 @@ struct X64Sandbox {
                     guard vexR == 0, vexV == 0, !vexL, vexPP == 0 else {
                         throw SandboxError.unsupportedInstruction("VEX2 VZEROUPPER variant")
                     }
+                    for register in ymmRegisters.indices where initializedVectorRegisters.contains(register) {
+                        ymmRegisters[register].replaceSubrange(16..<32, with: repeatElement(0, count: 16))
+                    }
                     executed += 1
                     continue
                 }
@@ -1126,11 +1131,43 @@ struct X64Sandbox {
                     let mode = modRM >> 6
                     let destination = Int((modRM >> 3) & 7) + vexR
                     let source2 = Int(modRM & 7)
-                    guard !vexL, vexPP == 0, mode == 0b11,
+                    guard vexPP == 0, mode == 0b11,
                           destination == vexV, destination == source2 else {
                         throw SandboxError.unsupportedInstruction("VEX2 VXORPS outside zero-self form")
                     }
+                    ymmRegisters[destination] = Array(repeating: 0, count: 32)
+                    initializedVectorRegisters.insert(destination)
                     zeroVectorRegisters.insert(destination)
+                    executed += 1
+                    continue
+                }
+
+                if vexOpcode == 0x10 {
+                    let modRM = try readByte(bytes, at: &ip)
+                    let mode = modRM >> 6
+                    let destination = Int((modRM >> 3) & 7) + vexR
+                    let rmLow = Int(modRM & 7)
+                    guard vexL, vexPP == 0, vexV == 0, mode != 0b11 else {
+                        throw SandboxError.unsupportedInstruction("VEX2 VMOVUPS load requires a 256-bit memory source")
+                    }
+                    let address = try effectiveAddress(
+                        bytes: bytes, ip: &ip, mod: mode, rmLow: rmLow, rex: 0,
+                        registers: registers, programBaseAddress: programBaseAddress,
+                        segmentBase: segmentBase
+                    )
+                    guard var mapped = memoryState else { throw SandboxError.memoryNotMapped }
+                    var vector = [UInt8](repeating: 0, count: 32)
+                    for wordIndex in 0..<4 {
+                        let (wordAddress, overflow) = address.addingReportingOverflow(UInt64(wordIndex * 8))
+                        guard !overflow else { throw SandboxError.effectiveAddressOverflow }
+                        let word = try mapped.readUInt64(at: wordAddress)
+                        for byteIndex in 0..<8 {
+                            vector[wordIndex * 8 + byteIndex] = UInt8(truncatingIfNeeded: word >> (byteIndex * 8))
+                        }
+                    }
+                    ymmRegisters[destination] = vector
+                    initializedVectorRegisters.insert(destination)
+                    zeroVectorRegisters.remove(destination)
                     executed += 1
                     continue
                 }
@@ -1141,8 +1178,8 @@ struct X64Sandbox {
                     let source = Int((modRM >> 3) & 7) + vexR
                     let rmLow = Int(modRM & 7)
                     guard vexL, vexPP == 0, vexV == 0, mode != 0b11,
-                          zeroVectorRegisters.contains(source) else {
-                        throw SandboxError.unsupportedInstruction("VEX2 VMOVUPS store requires a proven-zero YMM source")
+                          initializedVectorRegisters.contains(source) else {
+                        throw SandboxError.unsupportedInstruction("VEX2 VMOVUPS store requires an initialized YMM source")
                     }
                     let address = try effectiveAddress(
                         bytes: bytes, ip: &ip, mod: mode, rmLow: rmLow, rex: 0,
@@ -1153,7 +1190,10 @@ struct X64Sandbox {
                     for wordIndex in 0..<4 {
                         let (wordAddress, overflow) = address.addingReportingOverflow(UInt64(wordIndex * 8))
                         guard !overflow else { throw SandboxError.effectiveAddressOverflow }
-                        try mapped.writeUInt64(0, at: wordAddress)
+                        let word = (0..<8).reduce(UInt64.zero) { partial, byteIndex in
+                            partial | (UInt64(ymmRegisters[source][wordIndex * 8 + byteIndex]) << (byteIndex * 8))
+                        }
+                        try mapped.writeUInt64(word, at: wordAddress)
                     }
                     memoryState = mapped
                     executed += 1
