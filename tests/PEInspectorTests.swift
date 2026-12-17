@@ -151,7 +151,12 @@ enum PEInspectorTests {
 
         // X64ProcessMemory must route guest-heap allocations through its own address space.
         var processMemory = try X64ProcessMemory(url: url, report: report)
+        let initialGuestUsage = processMemory.guestWorkingSetUsedBytes
+        require(initialGuestUsage >= UInt64(report.sizeOfImage),
+                "Guest working-set accounting omitted the mapped executable image")
         let processHeapPointer = try processMemory.allocateGuestMemory(size: 0x180, alignment: 64, attributes: 0x1234)
+        require(processMemory.guestWorkingSetUsedBytes == initialGuestUsage + 0x180,
+                "Guest working-set accounting did not include a new heap allocation")
         require(processHeapPointer != nil && (processHeapPointer! & 0x3F) == 0,
                 "PE process memory did not return an aligned guest-heap allocation")
         try processMemory.writeUInt64(0xA1B2C3D4E5F60718, at: processHeapPointer!)
@@ -161,6 +166,8 @@ enum PEInspectorTests {
         let processHeapReleased = try processMemory.freeGuestMemory(address: processHeapPointer!, attributes: 0x1234)
         require(processHeapReleased,
                 "PE process memory did not release the exact guest-heap allocation")
+        require(processMemory.guestWorkingSetUsedBytes == initialGuestUsage,
+                "Guest working-set accounting did not decrease after freeing a heap allocation")
         do {
             _ = try processMemory.readUInt64(at: processHeapPointer!)
             fatalError("Freed guest-heap memory remained readable")
