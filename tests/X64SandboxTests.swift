@@ -555,12 +555,18 @@ enum X64SandboxTests {
         require(unsupportedWorkingSet[0] == 0 &&
                 (try! preservedStatsMemory.readUInt64(at: 0x53100)) == 0x123456789ABCDEF0,
                 "XMemGetWorkingSetStatistics fabricated support for an unknown flag")
-        let unimplementedWorkingSetMode = try! invokeGuestStub(
+        let modeledWorkingSetMode = try! invokeGuestStub(
             .xmemGetWorkingSetStatistics, rcx: 0x2000_0001, rdx: 0x53100,
             dispatcher: &adapterDispatcher, memory: &adapterMemory
         )
-        require(unimplementedWorkingSetMode[0] == 0,
-                "XMemGetWorkingSetStatistics fabricated working-set data for the unimplemented 0x20000001 mode")
+        guard let modeledStatsMemory = adapterMemory as? X64VirtualMemory else {
+            fatalError("Modeled guest working-set memory was not retained")
+        }
+        require(modeledWorkingSetMode[0] == 1 &&
+                (try! modeledStatsMemory.readUInt64(at: 0x53100)) == 512 * 1_024 * 1_024 &&
+                (try! modeledStatsMemory.readUInt64(at: 0x53108)) == 0,
+                "XMemGetWorkingSetStatistics did not report the bounded guest budget for the observed startup mode")
+        adapterMemory = modeledStatsMemory
         do {
             _ = try invokeGuestStub(
                 .initializeSListHead, rcx: 0x53008,
