@@ -3,7 +3,7 @@
 This change adds a fail-closed instruction-boundary decoder for static triage.
 It recognizes a limited set of common x86-64 integer, stack, memory-operand,
 call, branch, return, and selected 0F-map encodings. It parses legacy/REX
-prefixes, ModRM, SIB, and displacement/immediate lengths for recognized forms. It now includes common VEX vector encodings, the 0F 38/3A maps, selected atomic/bit operations, and common setcc forms.
+prefixes, ModRM, SIB, and displacement/immediate lengths for recognized forms. It now includes common VEX and bounded EVEX vector encodings, the 0F 38/3A maps, selected atomic/bit operations, fences, packed conversions, and common setcc forms.
 Unknown encodings stop decoding with a byte offset.
 
 ## What this enables
