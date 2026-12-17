@@ -1112,6 +1112,7 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     let guestEnvironment: PEGuestBootstrapEnvironment
     var teb: X64VirtualMemory
     var peb: X64VirtualMemory
+    var heap = X64GuestHeap()
     private(set) var tlsVector: X64VirtualMemory?
     private(set) var tlsBlock: X64VirtualMemory?
     private(set) var tlsIndexAddress: UInt64?
@@ -1270,6 +1271,9 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         if containsRange(base: stack.baseAddress, size: stack.size, address: address, count: count) {
             return try stack.read(at: address, count: count)
         }
+        if heap.contains(address: address, count: count) {
+            return try heap.read(at: address, count: count)
+        }
         if let tlsBlock,
            containsRange(base: tlsBlock.baseAddress, size: tlsBlock.size, address: address, count: count) {
             return try tlsBlock.read(at: address, count: count)
@@ -1293,6 +1297,10 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     mutating func write(_ bytes: [UInt8], at address: UInt64) throws {
         if containsRange(base: stack.baseAddress, size: stack.size, address: address, count: bytes.count) {
             try stack.write(bytes, at: address)
+            return
+        }
+        if heap.contains(address: address, count: bytes.count) {
+            try heap.write(bytes, at: address)
             return
         }
         if var tls = tlsBlock,
@@ -1320,6 +1328,10 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
             return
         }
         try image.write(Data(bytes), at: address)
+    }
+
+    mutating func allocateGuestMemory(size: Int, alignment: Int) throws -> UInt64? {
+        try heap.allocate(size: size, alignment: alignment)
     }
 
     func readUInt8(at address: UInt64) throws -> UInt8 { try read(at: address, count: 1)[0] }
