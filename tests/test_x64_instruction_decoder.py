@@ -33,6 +33,13 @@ class X64DecoderTests(unittest.TestCase):
     def test_shift_group_and_extrq_immediates(self):
         ins=decode_block(bytes.fromhex("0f 73 f0 04 f2 44 0f 78 cf 08 00"))
         self.assertEqual([x.size for x in ins],[4,7])
+    def test_evex_vector_instruction(self):
+        ins=decode_one(bytes.fromhex("62 f1 7c 48 58 c0"))
+        self.assertEqual(ins.size,6)
+        self.assertEqual(ins.category,"simd")
+    def test_interrupt_and_moffs_immediates(self):
+        ins=decode_block(bytes.fromhex("cd 03 a2 01 02 03 04 05 06 07 08"))
+        self.assertEqual([x.size for x in ins],[2,9])
     def test_endbr64(self):
         self.assertEqual(decode_one(bytes.fromhex("f3 0f 1e fa")).opcode,"endbr64")
 
