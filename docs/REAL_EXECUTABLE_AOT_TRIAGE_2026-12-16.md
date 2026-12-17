@@ -2,7 +2,7 @@
 
 ## Result
 
-A read-only scan was run against the user-supplied `game_scarlett_master.exe` using the repository's current bounded AOT acceptance rules.
+A read-only scan was run against the user-supplied `game_scarlett_master.exe` using the repository's current bounded AOT acceptance rules. The executable was analyzed locally with a small harness mirroring the repository's `scan` and `translate` acceptance logic; the proprietary input was not uploaded to GitHub, and CI continues to test synthetic fixtures rather than this file.
 
 | Measurement | Result |
 |---|---:|
