@@ -30,4 +30,18 @@ class X64DecodeScanTests(unittest.TestCase):
         self.assertTrue(r["complete"])
         self.assertEqual(r["instruction_count"],4)
 
+    def test_reachable_scan_rejects_branch_into_instruction_immediate(self):
+        from tools.x64_decode_scan import scan_reachable_bytes
+        # The taken branch lands inside MOV EAX,imm32 rather than at a boundary.
+        r=scan_reachable_bytes(bytes.fromhex("74 01 b8 90 90 90 c3"))
+        self.assertFalse(r["complete"])
+        self.assertIn("overlaps instruction", r["error"])
+
+    def test_reachable_scan_counts_each_instruction_byte_once(self):
+        from tools.x64_decode_scan import scan_reachable_bytes
+        r=scan_reachable_bytes(bytes.fromhex("74 02 90 c3 c3"))
+        self.assertTrue(r["complete"])
+        self.assertEqual(r["decoded_bytes"], 5)
+        self.assertEqual(r["unreachable_bytes"], 0)
+
 if __name__=="__main__": unittest.main()
