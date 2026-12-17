@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Fail-closed x86-64 instruction-length decoder for static compatibility triage."""
+from __future__ import annotations
+from dataclasses import dataclass
+
+class DecodeError(ValueError):
+    pass
+
+@dataclass(frozen=True)
+class Instruction:
+    offset: int
+    size: int
+    opcode: str
+    category: str
+
+_PREFIXES={0xF0,0xF2,0xF3,0x2E,0x36,0x3E,0x26,0x64,0x65,0x66,0x67}
+_MOD1=(set(range(0x00,0x04))|{0x08,0x09,0x0A,0x0B,0x10,0x11,0x12,0x13,0x18,0x19,0x1A,0x1B,0x20,0x21,0x22,0x23,0x28,0x29,0x2A,0x2B,0x30,0x31,0x32,0x33,0x38,0x39,0x3A,0x3B,0x63,0x69,0x6B,0x84,0x85,0x86,0x87,0x88,0x89,0x8A,0x8B,0x8D,0x8F,0xC0,0xC1,0xC6,0xC7,0xD0,0xD1,0xD2,0xD3,0xF6,0xF7,0xFE,0xFF})
+_MOD2={0x1E,0x1F,*range(0x40,0x50),0xAF,0xB6,0xB7,0xBE,0xBF}
+
+def _need(data,pos,count,start):
+    if pos<0 or pos+count>len(data): raise DecodeError(f"truncated instruction at +0x{start:X}")
+
+def _modrm(data,pos,start,addr_override):
+    _need(data,pos,1,start); m=data[pos]; mod,rm=m>>6,m&7; pos+=1
+    if mod!=3 and rm==4 and not addr_override:
+        _need(data,pos,1,start); sib=data[pos]; pos+=1
+        if mod==0 and (sib&7)==5: pos+=4
+    elif mod==0 and rm==5: pos+=4
+    if mod==1: pos+=1
+    elif mod==2: pos+=4
+    _need(data,pos,0,start)
+    return pos,(m>>3)&7
+
+def decode_one(data:bytes,offset:int=0)->Instruction:
+    if offset<0 or offset>=len(data): raise DecodeError("offset outside input")
+    start=pos=offset; op16=addr=False; rex=0
+    while pos<len(data) and pos-start<15:
+        b=data[pos]
+        if b in _PREFIXES:
+            op16|=b==0x66; addr|=b==0x67; pos+=1
+        elif 0x40<=b<=0x4F: rex=b; pos+=1
+        else: break
+    if pos>=len(data) or pos-start>=15: raise DecodeError(f"truncated/overlong prefixes at +0x{start:X}")
+    op=data[pos]; pos+=1; name=f"op_{op:02x}"; cat="integer"; imm=0; has_mod=False
+    if op==0x0F:
+        _need(data,pos,1,start); op2=data[pos]; pos+=1
+        if op2==0x05: name,cat="syscall","privileged"
+        elif op2==0x0B: name,cat="ud2","trap"
+        elif op2==0x1E and pos<len(data) and data[pos]==0xFA: pos+=1; name="endbr64"
+        elif op2 in _MOD2: has_mod=True; name=f"0f_{op2:02x}"
+        elif 0x80<=op2<=0x8F: imm=4; name="jcc_near"; cat="branch"
+        elif op2==0xBA: has_mod=True; imm=1; name="0f_ba"
+        else: raise DecodeError(f"unsupported 0F opcode 0x{op2:02X} at +0x{start:X}")
+    elif op in _MOD1:
+        has_mod=True
+        if op in (0x69,0xC7): imm=2 if op16 else 4
+        elif op in (0x6B,0xC0,0xC1,0xC6): imm=1
+    elif 0x50<=op<=0x57: name,cat="push_reg","stack"
+    elif 0x58<=op<=0x5F: name,cat="pop_reg","stack"
+    elif op==0x68: imm=2 if op16 else 4; name,cat="push_imm","stack"
+    elif op==0x6A: imm=1; name,cat="push_imm8","stack"
+    elif op==0x90: name="nop"
+    elif op==0xC3: name,cat="ret","return"
+    elif op==0xC2: imm=2; name,cat="ret_imm","return"
+    elif op==0xCC: name,cat="int3","trap"
+    elif op==0xC9: name,cat="leave","stack"
+    elif op==0xE8: imm=4; name,cat="call_rel32","call"
+    elif op==0xE9: imm=4; name,cat="jmp_rel32","branch"
+    elif op==0xEB: imm=1; name,cat="jmp_rel8","branch"
+    elif 0x70<=op<=0x7F: imm=1; name,cat="jcc_short","branch"
+    elif op==0xA8: imm=1; name="test_al_imm"
+    elif op==0xA9: imm=2 if op16 else 4; name="test_eax_imm"
+    elif 0xB8<=op<=0xBF: imm=8 if rex&8 else (2 if op16 else 4); name="mov_reg_imm"
+    elif op==0xC8: imm=3; name,cat="enter","stack"
+    elif op in (0xA4,0xA5,0xAA,0xAB,0xAC,0xAD,0xA6,0xA7): name="string_op"
+    elif op==0xF4: name,cat="hlt","privileged"
+    else: raise DecodeError(f"unsupported opcode 0x{op:02X} at +0x{start:X}")
+    reg=None
+    if has_mod:
+        pos,reg=_modrm(data,pos,start,addr)
+        if op==0xF6 and reg in (0,1): imm=1
+        if op==0xF7 and reg in (0,1): imm=2 if op16 else 4
+    _need(data,pos,imm,start); pos+=imm
+    size=pos-start
+    if size>15: raise DecodeError(f"instruction exceeds 15 bytes at +0x{start:X}")
+    return Instruction(start,size,name,cat)
+
+def decode_block(data:bytes,max_instructions:int=100000)->list[Instruction]:
+    out=[]; cursor=0
+    while cursor<len(data):
+        if len(out)>=max_instructions: raise DecodeError("instruction-count limit exceeded")
+        ins=decode_one(data,cursor); out.append(ins); cursor+=ins.size
+    return out
