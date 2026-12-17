@@ -3,6 +3,7 @@ import Foundation
 private struct X64TestAllocatingMemory: X64MemoryAccess {
     var backing: X64VirtualMemory
     var heap = X64GuestHeap()
+    var guestWorkingSetUsedBytes: UInt64 = 0
 
     init() throws {
         backing = try X64VirtualMemory(baseAddress: 0x90000, size: 0x1000)
@@ -2378,6 +2379,18 @@ enum X64SandboxTests {
         // XMemAlloc returns bounded guest-heap addresses, not host pointers.
         var xmemAllocMemory: (any X64MemoryAccess)? = try! X64TestAllocatingMemory()
         var xmemAllocDispatcher = X64GuestImportDispatcher()
+        var workingSetFixture = xmemAllocMemory as! X64TestAllocatingMemory
+        workingSetFixture.guestWorkingSetUsedBytes = 0x10000000
+        xmemAllocMemory = workingSetFixture
+        let startupWorkingSet = try! invokeGuestStub(
+            .xmemGetWorkingSetStatistics, rcx: 0x20000001, rdx: 0x90000,
+            dispatcher: &xmemAllocDispatcher, memory: &xmemAllocMemory
+        )
+        let startupWorkingSetMemory = xmemAllocMemory as! X64TestAllocatingMemory
+        require(startupWorkingSet[0] == 1 &&
+                (try! startupWorkingSetMemory.readUInt64(at: 0x90000)) == 512 * 1_024 * 1_024 &&
+                (try! startupWorkingSetMemory.readUInt64(at: 0x90008)) == 0x10000000,
+                "Startup working-set adapter did not report the bounded guest budget and tracked usage")
         let smallAllocation = try! invokeGuestStub(
             .xmemAlloc, rcx: 0x80, rdx: 0,
             dispatcher: &xmemAllocDispatcher, memory: &xmemAllocMemory
