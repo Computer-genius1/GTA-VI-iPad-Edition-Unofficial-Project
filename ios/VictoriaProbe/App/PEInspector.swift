@@ -1107,6 +1107,7 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     static let maximumTLSBytes = 1_048_576
 
     var image: PEGuestAddressSpace
+    let guestImageSize: UInt64
     var stack: X64VirtualMemory
     var environment: X64VirtualMemory
     let guestEnvironment: PEGuestBootstrapEnvironment
@@ -1134,6 +1135,7 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
             url: url, report: report, guestImageBase: guestImageBase,
             maximumCachedPages: maximumCachedPages
         )
+        guestImageSize = UInt64(report.sizeOfImage)
         stack = try X64VirtualMemory(baseAddress: 0, size: stackSize, access: .readWrite)
         try stack.writeUInt64(0x0000_7FFF_FF00_FF00, at: stack.baseAddress + UInt64(stack.size) - 0x28)
         let commandLineBytes = Array(commandLine.utf8)
@@ -1181,6 +1183,13 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         tlsIndexValue = nil
         tlsCallbackAddresses = []
         tlsInitialized = false
+    }
+
+    var guestWorkingSetUsedBytes: UInt64 {
+        guestImageSize +
+        UInt64(stack.size + environment.size + teb.size + peb.size + heap.allocatedBytes) +
+        UInt64(tlsBlock?.size ?? 0) +
+        UInt64(tlsVector?.size ?? 0)
     }
 
     var initialStackPointer: UInt64 {
