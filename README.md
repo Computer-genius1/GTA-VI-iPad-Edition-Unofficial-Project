@@ -123,9 +123,9 @@ A SwiftUI/MetalKit iPad app lives in [`ios/VictoriaProbe`](ios/VictoriaProbe). I
 - [Earlier Scarlett executable notes](docs/SCARLETT_EXECUTABLE_ASSESSMENT.md)
 - [iPad compatibility architecture and milestones](docs/IPAD_COMPATIBILITY_ARCHITECTURE.md)
 
-## Existing prototype
+## Repository focus
 
-The earlier Godot/GDScript procedural city prototype remains in the repository as historical material. It is not the Xbox compatibility runtime and is not the basis for claims of GTA VI compatibility. It will be archived or removed only as a deliberate repository change.
+The former Godot/GDScript procedural city prototype has been removed from the active repository. The project is now focused on the native SwiftUI/Metal iPad runtime, x86-64 compatibility research, and supporting test/build tools. Its removal does not affect the original Git history.
 
 ## Development rules
 
