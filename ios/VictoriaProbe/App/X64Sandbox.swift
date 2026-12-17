@@ -1024,7 +1024,6 @@ struct X64Sandbox {
         // The bounded AVX subset tracks only vector registers proven to be all-zero.
         var ymmRegisters = Array(repeating: [UInt8](repeating: 0, count: 32), count: 16)
         var initializedVectorRegisters = Set<Int>()
-        var zeroVectorRegisters = Set<Int>()
         var ip = entryOffset
         var executed = 0
         var flags = Flags()
@@ -1137,7 +1136,6 @@ struct X64Sandbox {
                     }
                     ymmRegisters[destination] = Array(repeating: 0, count: 32)
                     initializedVectorRegisters.insert(destination)
-                    zeroVectorRegisters.insert(destination)
                     executed += 1
                     continue
                 }
@@ -1167,7 +1165,6 @@ struct X64Sandbox {
                     }
                     ymmRegisters[destination] = vector
                     initializedVectorRegisters.insert(destination)
-                    zeroVectorRegisters.remove(destination)
                     executed += 1
                     continue
                 }
