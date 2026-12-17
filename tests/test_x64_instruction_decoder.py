@@ -66,7 +66,7 @@ class X64DecoderTests(unittest.TestCase):
 
     def test_legacy_multi_byte_nop(self):
         ins=decode_block(bytes.fromhex("1f 00 1f 44 00 10"))
-        self.assertEqual([item.size for item in ins],[2,5])
+        self.assertEqual([item.size for item in ins],[2,4])
         self.assertEqual([item.opcode for item in ins],["nop_rm","nop_rm"])
 
 if __name__=="__main__": unittest.main()
