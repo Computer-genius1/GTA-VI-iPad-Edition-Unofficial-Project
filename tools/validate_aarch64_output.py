@@ -14,7 +14,12 @@ from x64_to_arm64_aot import translate
 
 def validate(clang: str, objdump: str) -> str:
     # Include every currently supported emitted AArch64 instruction family.
-    source = bytes.fromhex("B8 78 56 34 12 05 02 00 00 00 90 C3")
+    source = bytes.fromhex(
+        "B8 78 56 34 12 "
+        "05 02 00 00 00 2D 01 00 00 00 "
+        "25 FF 00 00 00 0D 10 00 00 00 "
+        "35 01 00 00 00 90 C3"
+    )
     result = translate(source)
     assembly = ".text\n.globl _aot_validation_fixture\n_aot_validation_fixture:\n"
     assembly += "".join(f"  .inst 0x{word:08X}\n" for word in result.words)
