@@ -72,6 +72,7 @@ enum X64SandboxTests {
             ("api-ms-win-core-sysinfo-l1-1-0.dll", "GetSystemTimeAsFileTime", .getSystemTimeAsFileTime),
             ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentThreadId", .getCurrentThreadId),
             ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentProcessId", .getCurrentProcessId),
+            ("api-ms-win-core-errorhandling-l1-1-0.dll", "SetUnhandledExceptionFilter", .setUnhandledExceptionFilter),
             ("api-ms-win-core-profile-l1-1-0.dll", "QueryPerformanceCounter", .queryPerformanceCounter),
             ("api-ms-win-core-interlocked-l1-1-0.dll", "InitializeSListHead", .initializeSListHead),
             ("xmem.dll", "XMemAlloc", .xmemAlloc),
@@ -479,6 +480,22 @@ enum X64SandboxTests {
         )
         var adapterMemory: (any X64MemoryAccess)? = try! X64VirtualMemory(baseAddress: 0x50000, size: 0x4000)
         var adapterDispatcher = X64GuestImportDispatcher(environment: adapterEnvironment)
+        let initialFilter = try! invokeGuestStub(
+            .setUnhandledExceptionFilter, rcx: 0x11110000,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        let previousFilter = try! invokeGuestStub(
+            .setUnhandledExceptionFilter, rcx: 0x22220000,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        let restoredFilter = try! invokeGuestStub(
+            .setUnhandledExceptionFilter, rcx: 0x11110000,
+            dispatcher: &adapterDispatcher, memory: &adapterMemory
+        )
+        require(initialFilter[0] == 0 && previousFilter[0] == 0x11110000 &&
+                restoredFilter[0] == 0x22220000 &&
+                adapterDispatcher.state.unhandledExceptionFilter == 0x11110000,
+                "SetUnhandledExceptionFilter did not preserve and restore the guest filter pointer")
         var slistSeedMemory = adapterMemory as! X64VirtualMemory
         try! slistSeedMemory.writeUInt64(0x1122334455667788, at: 0x53000)
         try! slistSeedMemory.writeUInt64(0x8877665544332211, at: 0x53008)
