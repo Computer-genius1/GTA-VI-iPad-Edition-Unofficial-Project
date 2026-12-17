@@ -7,8 +7,7 @@ x86-64-to-AArch64 path:
   little-endian AArch64 machine-code words.
 - The supported x86-64 subset is intentionally tiny: `MOV EAX,imm32`,
   `ADD`, `SUB`, `AND`, `OR`, or `XOR EAX,imm32`, `XOR EAX,EAX`, `NOP`, and terminal `RET`.
-- The output uses the AArch64 scalar-return convention (W0). ADD uses W1 as a
-  temporary. Each supported instruction has an explicit encoding. Tests include
+- The output uses the AArch64 scalar-return convention (W0). Immediate arithmetic/logic operations materialize the constant in W1 and apply it to W0. Each supported instruction has an explicit encoding. Tests include
   200 deterministic randomized scalar-return comparisons between a small x86
   reference model and a decoder/executor for the emitted AArch64 subset.
 - Unsupported, truncated, malformed, or out-of-contract input is rejected with
@@ -50,13 +49,13 @@ run.
 This proves only that the repository has a small, deterministic AOT translation
 slice with encoding tests, fail-closed behavior, and randomized differential
 checks for the supported scalar-return subset. It does not
-parse PE files, discover functions, preserve general x86 flags/register state,
-handle Win64 ABI calls, flags, exceptions, SIMD, indirect branches, or Xbox APIs. It
+parse PE files, discover functions, preserve general x86 flags/register state, handle Win64 ABI calls, exceptions,
+SIMD, indirect branches, or Xbox APIs. It
 does not execute the emitted code, integrate it into the iPad app, or run the
 game. The macOS iPad-build workflow now assembles the emitted words into a Mach-O
 object with Apple's Clang and disassembles that object with LLVM's AArch64
-disassembler, checking that the expected instruction families decode and that
-no word is unknown. This validates encoding recognition independently of the
+disassembler, checking that MOVZ/MOVK, ADD/SUB/AND/ORR/EOR, NOP, and RET
+encodings decode and that no word is unknown. This validates encoding recognition independently of the
 small in-repository decoder; it still does not execute the generated function.
 The next engineering gate is a PE function extraction path and differential
 execution against a trusted native x86-64 reference.
