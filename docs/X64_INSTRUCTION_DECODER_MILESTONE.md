@@ -3,8 +3,8 @@
 This change adds a fail-closed instruction-boundary decoder for static triage.
 It recognizes a limited set of common x86-64 integer, stack, memory-operand,
 call, branch, return, and selected 0F-map encodings. It parses legacy/REX
-prefixes, ModRM, SIB, and displacement/immediate lengths for recognized forms. It now includes common VEX and bounded EVEX vector encodings, the 0F 38/3A maps, selected atomic/bit operations, fences, packed conversions, and common setcc forms.
-Unknown encodings stop decoding with a byte offset.
+prefixes (including REX invalidation by a following legacy prefix), ModRM, SIB (including 32-bit address-size override), and displacement/immediate lengths for recognized forms. It now includes common VEX and bounded EVEX vector encodings, EVEX maps 5 and 6 (AVX-512 FP16 families), the 0F 38/3A maps, selected atomic/bit operations, fences, packed conversions, common setcc forms, and legacy 1F /0 multi-byte NOP forms.
+Unknown encodings stop decoding with a byte offset. Recent regression coverage includes address-size override/SIB, REX-prefix ordering, EVEX maps 5/6, and 1F /0 NOP lengths. The latest PE-inspector CI run passes: [run 49954135848](https://github.com/Computer-genius1/GTA-VI-iPad-Edition-Unofficial-Project/actions/runs/49954135848).
 
 ## What this enables
 
@@ -19,7 +19,8 @@ This is not a complete x86-64 decoder, semantic disassembler, emulator, or
 x86-to-ARM64 translator. It does not validate every opcode-extension constraint,
 execute instructions, track register/flag state, resolve branches, or prove
 that decoded bytes form valid reachable instruction paths. Some forms are
-length-decoded generically; semantic legality still requires a mature decoder
+length-decoded generically; map support does not imply every opcode in that map
+is architecturally valid. Semantic legality still requires a mature decoder
 such as Intel XED, Zydis, or Capstone and differential testing. Do not use the
 result to execute or patch the supplied executable.
 
