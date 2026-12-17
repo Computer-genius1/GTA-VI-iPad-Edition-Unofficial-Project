@@ -155,7 +155,8 @@ enum PEInspectorTests {
         require(processHeapPointer != nil && (processHeapPointer! & 0x3F) == 0,
                 "PE process memory did not return an aligned guest-heap allocation")
         try processMemory.writeUInt64(0xA1B2C3D4E5F60718, at: processHeapPointer!)
-        require(try processMemory.readUInt64(at: processHeapPointer!) == 0xA1B2C3D4E5F60718,
+        let processHeapRoundTrip = try processMemory.readUInt64(at: processHeapPointer!)
+        require(processHeapRoundTrip == 0xA1B2C3D4E5F60718,
                 "PE process memory did not retain guest-heap data")
 
         require(report.importLibraries.count == 1 &&
