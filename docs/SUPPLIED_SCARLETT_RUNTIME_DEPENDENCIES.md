@@ -152,6 +152,19 @@ At these observed sites, the evidence supports a two-argument shape of `XMemAllo
 
 The `0x0247454E` working-set call occurs immediately before the 128-byte allocation. It requests flag `0x20000001`, subtracts the second qword of the returned 0x78-byte statistics structure from the first, and requires the difference to be at least `0x06400001` (about 100 MiB) before proceeding. A zero-filled or guessed snapshot would enter the failure branch. This strengthens the case for a real, bounded guest-memory accounting model rather than a fabricated statistics response. A first bounded `XMemAlloc` adapter and guest heap are now implemented. The guest heap returns aligned guest virtual addresses backed by isolated byte-array regions, supports allocations up to 1 MiB each and 64 MiB total, and preserves reads/writes through `X64ProcessMemory`. The allocator accepts only the observed sizes up to 1 MiB and attribute values `0` or `0xF0814000`; unsupported flags and sizes fail with a null result. `XMemFree` releases only an exact guest allocation whose attribute value matches the original allocation. Neither adapter emulates Xbox physical-memory partitions, physical-page placement, or the complete allocation contract. `XMemVirtualAlloc` remains unimplemented.
 
+## First targeted startup-path slice (static disassembly)
+
+The function beginning at VA `0x142474500` (RVA `0x02474500`) provides a concrete early-startup compatibility target. Its observed sequence includes:
+
+1. Two calls through the `SetUnhandledExceptionFilter` IAT slot (`0x067939C8`), which now has a stateful guest adapter that returns the previous filter pointer.
+2. `XMemGetWorkingSetStatistics(0x20000001, stats)` through IAT RVA `0x06793A30`; the caller subtracts the second qword from the first and requires at least `0x06400001` bytes remaining. The bounded guest-budget model now reports the 512 MiB title budget and tracked guest usage.
+3. `XMemAlloc(0x80, attributes)` through IAT RVA `0x06793A00`; the result is saved in a global and initialized with 256-bit vector loads/stores.
+4. `XMemFree(pointer, attributes)` through IAT RVA `0x06793A18`; the new heap model releases only the exact allocation when the attribute value matches.
+
+The interpreter now has the corresponding bounded 256-bit VEX2 `VMOVUPS` load/store path, including RIP-relative image-data loads. Synthetic tests cover the guest-budget calculation, stateful exception-filter registration, allocation/free lifetime, and vector data movement.
+
+**This is not yet a successful execution of that function in the supplied executable.** The same function contains indirect vtable calls whose targets/semantics have not been validated and an `int3` instruction at VA `0x142474606`. The next decisive step is to run the complete real-image entry-point probe on the iPad and capture the first actual failure or the first verified startup progress beyond this slice. No startup or gameplay success is claimed.
+
 ## XMemVirtualAlloc call-site evidence (static disassembly)
 
 The import table places `xmem.dll!XMemVirtualAlloc` at IAT RVA `0x06793A58`; its import thunk is at image RVA `0x05F3FCC0`. Static scanning finds 23 direct calls to that thunk in the executable's `.text` section. The call sites consistently set RCX to zero for the requested base address, pass a byte count in RDX, an allocation-type-like value in R8, and a protection-like value in R9. They also write a fifth 32-bit argument at the Win64 stack home/argument slot `[RSP+0x20]` before calling.
