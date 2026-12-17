@@ -1,0 +1,32 @@
+# Bounded x86-64 decoder milestone
+
+This change adds a fail-closed instruction-boundary decoder for static triage.
+It recognizes a limited set of common x86-64 integer, stack, memory-operand,
+call, branch, return, and selected 0F-map encodings. It parses legacy/REX
+prefixes, ModRM, SIB, and displacement/immediate lengths for recognized forms.
+Unknown encodings stop decoding with a byte offset.
+
+## What this enables
+
+- Measure whether real .pdata functions can be decoded completely within
+  the currently supported instruction families.
+- Identify common instruction families and first unsupported locations.
+- Build evidence for the next translator implementation steps.
+
+## What it does not enable
+
+This is not a complete x86-64 decoder, semantic disassembler, emulator, or
+x86-to-ARM64 translator. It does not validate every opcode-extension constraint,
+execute instructions, track register/flag state, resolve branches, or prove
+that decoded bytes form valid reachable instruction paths. Some forms are
+length-decoded generically; semantic legality still requires a mature decoder
+such as Intel XED, Zydis, or Capstone and differential testing. Do not use the
+result to execute or patch the supplied executable.
+
+## Tests
+
+Run: python -m unittest tests.test_x64_instruction_decoder -v
+
+The next milestone is to run this against bounded .pdata functions, audit decode
+coverage, then add semantic translation only for individually specified and
+tested instruction forms.
