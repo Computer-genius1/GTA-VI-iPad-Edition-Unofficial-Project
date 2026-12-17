@@ -45,4 +45,13 @@ class X64DecoderTests(unittest.TestCase):
     def test_endbr64(self):
         self.assertEqual(decode_one(bytes.fromhex("f3 0f 1e fa")).opcode,"endbr64")
 
+    def test_address_size_override_still_uses_sib(self):
+        # In 64-bit mode, 67 selects 32-bit addressing; SIB remains present.
+        ins=decode_one(bytes.fromhex("67 48 8b 04 25 78 56 34 12"))
+        self.assertEqual(ins.size,9)
+
+    def test_address_size_override_sib_with_displacement(self):
+        ins=decode_one(bytes.fromhex("67 8b 44 8b 20"))
+        self.assertEqual(ins.size,5)
+
 if __name__=="__main__": unittest.main()
