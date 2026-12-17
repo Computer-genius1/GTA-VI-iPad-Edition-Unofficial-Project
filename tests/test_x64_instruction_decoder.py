@@ -24,6 +24,9 @@ class X64DecoderTests(unittest.TestCase):
         ins=decode_block(bytes.fromhex("c5 f8 77 c5 f9 6f c0"))
         self.assertEqual([x.size for x in ins],[3,4])
         self.assertEqual(ins[0].opcode,"vzeroupper")
+    def test_atomic_bit_and_three_byte_opcode_maps(self):
+        ins=decode_block(bytes.fromhex("0f b1 c1 0f 38 f0 c1 0f 3a 0f c1 01"))
+        self.assertEqual([x.size for x in ins],[3,4,5])
     def test_endbr64(self):
         self.assertEqual(decode_one(bytes.fromhex("f3 0f 1e fa")).opcode,"endbr64")
 
