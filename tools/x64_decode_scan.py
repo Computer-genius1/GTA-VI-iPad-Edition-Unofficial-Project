@@ -61,6 +61,9 @@ def scan_reachable_bytes(code: bytes, max_instructions: int = 100000) -> dict[st
     count=0
     first_error=None
     error_offset=None
+    external_branch_targets=[]
+    direct_call_targets=[]
+    external_call_targets=[]
     while pending:
         cursor=pending.pop()
         while 0 <= cursor < len(code):
@@ -95,14 +98,23 @@ def scan_reachable_bytes(code: bytes, max_instructions: int = 100000) -> dict[st
             categories[ins.category]+=1
             if ins.opcode in ("ret","ret_imm","ud2","int3","hlt") or _is_indirect_jump(code,cursor):
                 break
-            if ins.opcode in ("jmp_rel8","jmp_rel32","jcc_short","jcc_near"):
+            if ins.opcode in ("call_rel32","jmp_rel8","jmp_rel32","jcc_short","jcc_near"):
                 width=1 if ins.opcode in ("jmp_rel8","jcc_short") else 4
                 displacement=int.from_bytes(code[next_offset-width:next_offset],"little",signed=True)
                 target=next_offset+displacement
-                if 0 <= target < len(code) and target not in visited:
-                    pending.append(target)
-                if ins.opcode in ("jmp_rel8","jmp_rel32"):
-                    break
+                if ins.opcode=="call_rel32":
+                    if 0 <= target < len(code):
+                        direct_call_targets.append(target)
+                    else:
+                        external_call_targets.append(target)
+                else:
+                    if 0 <= target < len(code):
+                        if target not in visited:
+                            pending.append(target)
+                    else:
+                        external_branch_targets.append(target)
+                    if ins.opcode in ("jmp_rel8","jmp_rel32"):
+                        break
             cursor=next_offset
         if first_error:
             break
@@ -110,7 +122,14 @@ def scan_reachable_bytes(code: bytes, max_instructions: int = 100000) -> dict[st
             "total_bytes":len(code),"unreachable_bytes":len(code)-decoded_bytes,
             "instruction_count":count,"first_unsupported_offset":error_offset,
             "error":first_error,"opcode_counts":dict(opcodes),
-            "category_counts":dict(categories),"scan_mode":"reachable direct-control-flow paths"}
+            "category_counts":dict(categories),
+            "direct_call_targets":[hex(target) for target in direct_call_targets[:64]],
+            "external_call_targets":[hex(target) for target in external_call_targets[:64]],
+            "external_branch_targets":[hex(target) for target in external_branch_targets[:64]],
+            "direct_call_target_count":len(direct_call_targets),
+            "external_call_target_count":len(external_call_targets),
+            "external_branch_target_count":len(external_branch_targets),
+            "scan_mode":"reachable direct-control-flow paths"}
 
 
 def scan_pe(path: str|Path, max_function_size: int=4096,
