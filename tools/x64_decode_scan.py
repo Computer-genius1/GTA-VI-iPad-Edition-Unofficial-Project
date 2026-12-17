@@ -47,9 +47,14 @@ def scan_reachable_bytes(code: bytes, max_instructions: int = 100000) -> dict[st
     Direct calls continue at their return site; direct conditional branches
     enqueue both paths. Direct unconditional branches follow only their target.
     Returns and indirect jumps terminate the current path conservatively.
+
+    Instruction byte ownership is tracked so a branch into the middle of an
+    already-decoded instruction is rejected instead of silently decoding an
+    overlapping stream. This still is not complete CFG recovery.
     """
     pending=[0]
     visited=set()
+    byte_owner={}
     opcodes=collections.Counter()
     categories=collections.Counter()
     decoded_bytes=0
@@ -58,7 +63,13 @@ def scan_reachable_bytes(code: bytes, max_instructions: int = 100000) -> dict[st
     error_offset=None
     while pending:
         cursor=pending.pop()
-        while 0 <= cursor < len(code) and cursor not in visited:
+        while 0 <= cursor < len(code):
+            if cursor in visited:
+                break
+            if cursor in byte_owner:
+                first_error=f"control-flow target overlaps instruction beginning at +0x{byte_owner[cursor]:X}"
+                error_offset=cursor
+                break
             if count >= max_instructions:
                 first_error="instruction-count limit exceeded"
                 error_offset=cursor
@@ -69,12 +80,19 @@ def scan_reachable_bytes(code: bytes, max_instructions: int = 100000) -> dict[st
                 first_error=str(error)
                 error_offset=cursor
                 break
+            next_offset=cursor+ins.size
+            overlap=next((position for position in range(cursor,next_offset) if position in byte_owner),None)
+            if overlap is not None:
+                first_error=f"instruction at +0x{cursor:X} overlaps instruction beginning at +0x{byte_owner[overlap]:X}"
+                error_offset=cursor
+                break
             visited.add(cursor)
+            for position in range(cursor,next_offset):
+                byte_owner[position]=cursor
             count+=1
             decoded_bytes+=ins.size
             opcodes[ins.opcode]+=1
             categories[ins.category]+=1
-            next_offset=cursor+ins.size
             if ins.opcode in ("ret","ret_imm","ud2","int3","hlt") or _is_indirect_jump(code,cursor):
                 break
             if ins.opcode in ("jmp_rel8","jmp_rel32","jcc_short","jcc_near"):
