@@ -11,6 +11,10 @@ on:
       - 'tools/x64_to_arm64_aot.py'
       - 'tools/inspect_pe.py'
       - 'tools/pe_aot_pipeline.py'
+      - 'tools/x64_instruction_decoder.py'
+      - 'tools/x64_function_compat_scan.py'
+      - 'tests/test_x64_instruction_decoder.py'
+      - 'tests/test_x64_function_compat_scan.py'
       - 'tests/test_inspect_pe.py'
       - '.github/workflows/ios-metal-probe.yml'
   pull_request:
