@@ -15,4 +15,19 @@ class X64DecodeScanTests(unittest.TestCase):
         self.assertTrue(r["complete"])
         self.assertEqual(r["instruction_count"],2)
 
+    def test_reachable_scan_skips_embedded_jump_table_bytes(self):
+        from tools.x64_decode_scan import scan_reachable_bytes
+        # JMP over an embedded byte sequence that is not executable code.
+        r=scan_reachable_bytes(bytes.fromhex("eb 01 62 c3"))
+        self.assertTrue(r["complete"])
+        self.assertEqual(r["instruction_count"],2)
+        self.assertEqual(r["unreachable_bytes"],2)
+
+    def test_reachable_scan_follows_conditional_target_and_fallthrough(self):
+        from tools.x64_decode_scan import scan_reachable_bytes
+        # JZ to RET; fall-through is NOP then RET.
+        r=scan_reachable_bytes(bytes.fromhex("74 02 90 c3 c3"))
+        self.assertTrue(r["complete"])
+        self.assertEqual(r["instruction_count"],4)
+
 if __name__=="__main__": unittest.main()
