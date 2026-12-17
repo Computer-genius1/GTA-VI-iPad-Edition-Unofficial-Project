@@ -1,5 +1,60 @@
 import Foundation
 
+private struct X64TestAllocatingMemory: X64MemoryAccess {
+    var backing: X64VirtualMemory
+    var heap = X64GuestHeap()
+
+    init() throws {
+        backing = try X64VirtualMemory(baseAddress: 0x90000, size: 0x1000)
+    }
+
+    func readUInt8(at address: UInt64) throws -> UInt8 {
+        heap.contains(address: address, count: 1)
+            ? try heap.read(at: address, count: 1)[0]
+            : try backing.readUInt8(at: address)
+    }
+    func readUInt16(at address: UInt64) throws -> UInt16 {
+        if heap.contains(address: address, count: 2) {
+            let bytes = try heap.read(at: address, count: 2)
+            return bytes.enumerated().reduce(UInt16.zero) { $0 | (UInt16($1.element) << ($1.offset * 8)) }
+        }
+        return try backing.readUInt16(at: address)
+    }
+    func readUInt32(at address: UInt64) throws -> UInt32 {
+        if heap.contains(address: address, count: 4) {
+            let bytes = try heap.read(at: address, count: 4)
+            return bytes.enumerated().reduce(UInt32.zero) { $0 | (UInt32($1.element) << ($1.offset * 8)) }
+        }
+        return try backing.readUInt32(at: address)
+    }
+    func readUInt64(at address: UInt64) throws -> UInt64 {
+        if heap.contains(address: address, count: 8) {
+            let bytes = try heap.read(at: address, count: 8)
+            return bytes.enumerated().reduce(UInt64.zero) { $0 | (UInt64($1.element) << ($1.offset * 8)) }
+        }
+        return try backing.readUInt64(at: address)
+    }
+    mutating func writeUInt8(_ value: UInt8, at address: UInt64) throws {
+        if heap.contains(address: address, count: 1) { try heap.write([value], at: address) }
+        else { try backing.writeUInt8(value, at: address) }
+    }
+    mutating func writeUInt16(_ value: UInt16, at address: UInt64) throws {
+        if heap.contains(address: address, count: 2) { try heap.write((0..<2).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }, at: address) }
+        else { try backing.writeUInt16(value, at: address) }
+    }
+    mutating func writeUInt32(_ value: UInt32, at address: UInt64) throws {
+        if heap.contains(address: address, count: 4) { try heap.write((0..<4).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }, at: address) }
+        else { try backing.writeUInt32(value, at: address) }
+    }
+    mutating func writeUInt64(_ value: UInt64, at address: UInt64) throws {
+        if heap.contains(address: address, count: 8) { try heap.write((0..<8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }, at: address) }
+        else { try backing.writeUInt64(value, at: address) }
+    }
+    mutating func allocateGuestMemory(size: Int, alignment: Int) throws -> UInt64? {
+        try heap.allocate(size: size, alignment: alignment)
+    }
+}
+
 @main
 enum X64SandboxTests {
     static func main() {
@@ -15,6 +70,7 @@ enum X64SandboxTests {
             ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentProcessId", .getCurrentProcessId),
             ("api-ms-win-core-profile-l1-1-0.dll", "QueryPerformanceCounter", .queryPerformanceCounter),
             ("api-ms-win-core-interlocked-l1-1-0.dll", "InitializeSListHead", .initializeSListHead),
+            ("xmem.dll", "XMemAlloc", .xmemAlloc),
             ("xmem.dll", "XMemTransferMemory", .xmemTransferMemory),
             ("xmem.dll", "XMemGetWorkingSetStatistics", .xmemGetWorkingSetStatistics),
             ("xmem.dll", "XMemIsToolsMemAvailable", .xmemIsToolsMemAvailable),
@@ -2308,6 +2364,36 @@ enum X64SandboxTests {
         expectFailure("VEX2 VMOVUPS rejects an unproven-zero YMM source",
                       bytes: [0x48,0xBB,0x00,0x40,0x02,0,0,0,0,0, 0xC5,0xFC,0x11,0x03,0xC3],
                       memory: vexMemory) { if case .unsupportedInstruction = $0 { return true }; return false }
+
+        // XMemAlloc returns bounded guest-heap addresses, not host pointers.
+        var xmemAllocMemory: (any X64MemoryAccess)? = try! X64TestAllocatingMemory()
+        var xmemAllocDispatcher = X64GuestImportDispatcher()
+        let smallAllocation = try! invokeGuestStub(
+            .xmemAlloc, rcx: 0x80, rdx: 0,
+            dispatcher: &xmemAllocDispatcher, memory: &xmemAllocMemory
+        )
+        let smallPointer = smallAllocation[0]
+        require(smallPointer != 0 && (smallPointer & 0x0F) == 0,
+                "XMemAlloc did not return a non-null 16-byte-aligned guest pointer")
+        var allocatedMemory = xmemAllocMemory as! X64TestAllocatingMemory
+        try! allocatedMemory.writeUInt64(0x1122334455667788, at: smallPointer)
+        require((try! allocatedMemory.readUInt64(at: smallPointer)) == 0x1122334455667788,
+                "XMemAlloc guest heap did not preserve writes to allocated memory")
+
+        let largeAllocation = try! invokeGuestStub(
+            .xmemAlloc, rcx: 0x60000, rdx: 0xF0814000,
+            dispatcher: &xmemAllocDispatcher, memory: &xmemAllocMemory
+        )
+        require(largeAllocation[0] != 0 && largeAllocation[0] != smallPointer,
+                "XMemAlloc did not provide a distinct guest allocation for the observed 0x60000-byte request")
+        let unsupportedAttributes = try! invokeGuestStub(
+            .xmemAlloc, rcx: 0x80, rdx: 0xDEADBEEF,
+            dispatcher: &xmemAllocDispatcher, memory: &xmemAllocMemory
+        )
+        require(unsupportedAttributes[0] == 0,
+                "XMemAlloc did not fail closed for unobserved attribute flags")
+        require(try! allocatedMemory.readUInt64(at: smallPointer) == 0x1122334455667788,
+                "A later XMemAlloc call corrupted an earlier guest allocation")
 
         print("All x86-64 sandbox tests passed.")
     }
