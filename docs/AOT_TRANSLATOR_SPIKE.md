@@ -44,6 +44,24 @@ it into AArch64 words and emits an x86-byte-offset to ARM64-byte-offset source m
 the actual supplied executable still needs to be present for a real extraction
 run.
 
+## First scan against the supplied executable
+
+The first real `.pdata` AOT-acceptance scan is now recorded in
+[REAL_EXECUTABLE_AOT_TRIAGE_2026-12-16.md](REAL_EXECUTABLE_AOT_TRIAGE_2026-12-16.md).
+Of 297,866 runtime functions within the translator's 4 KiB limit, **zero**
+were accepted by the current scalar-only translator; another 1,391 functions
+were over the size limit. The earliest rejected functions contain ordinary
+compiler prologues with register saves and stack allocation, which the
+translator does not support. This is expected evidence that the prototype is
+far too narrow for real game code—not a claim that those functions are
+intrinsically untranslatable.
+
+The next step is to add a mature x86-64 decoder/semantic reference and a small
+IR that models register widths, flags, memory effects, control flow, and
+source offsets. Win64 call/stack preservation must be addressed before
+compiler-generated prologues and epilogues can be translated safely. Do not
+widen the translator by guessing instruction semantics.
+
 ## What this proves — and does not prove
 
 This proves only that the repository has a small, deterministic AOT translation
