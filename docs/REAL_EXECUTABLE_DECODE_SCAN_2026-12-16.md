@@ -1,4 +1,6 @@
-# Supplied executable: instruction-boundary coverage scan
+# Supplied executable: historical instruction-boundary scan
+
+> **Historical result — superseded and not a current coverage claim.** This scan used an earlier decoder revision. That revision treated the invalid one-byte opcode `1F` as a NOP, even though the long-mode multi-byte NOP is `0F 1F /0`; it also predates EVEX map 5/6 support and later reachable-scan hardening. The 99.99832% figure below is retained only as a record of that earlier run. It must not be quoted as the current decoder's coverage. A fresh scan with the corrected decoder has not yet been completed.
 
 ## Input and method
 
@@ -12,7 +14,7 @@ not included in the repository and were not modified or executed.
 - Function size ceiling: 4,096 bytes per function
 - Decoder: repository's bounded, fail-closed x86-64 instruction-boundary decoder
 
-## Results
+## Historical results (not current)
 
 | Measure | Count |
 |---|---:|
@@ -23,7 +25,7 @@ not included in the repository and were not modified or executed.
 | Functions over the configured size limit | 1,391 |
 | Complete decode rate among eligible functions | **99.99832%** |
 
-The five stopped ranges were:
+The five ranges that stopped in this historical run were:
 
 | Function RVA | Reason |
 |---|---|
@@ -61,5 +63,4 @@ this pass. They are not counted as decoder failures.
 4. Keep unsupported Xbox imports, graphics, memory, storage, audio, and input
    services separate from CPU-decoder progress.
 
-This scan is a meaningful analysis milestone, but it does not establish that
-the supplied executable can boot or run on iPadOS.
+This historical scan does not establish current decoder coverage and does not establish that the supplied executable can boot or run on iPadOS. Re-run the report with the corrected decoder before using any percentage as a current milestone.
