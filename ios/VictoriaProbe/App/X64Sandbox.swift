@@ -15,16 +15,16 @@ protocol X64MemoryAccess {
     mutating func writeUInt16(_ value: UInt16, at address: UInt64) throws
     mutating func writeUInt32(_ value: UInt32, at address: UInt64) throws
     mutating func writeUInt64(_ value: UInt64, at address: UInt64) throws
-    mutating func allocateGuestMemory(size: Int, alignment: Int) throws -> UInt64?
-    mutating func freeGuestMemory(address: UInt64) throws -> Bool
+    mutating func allocateGuestMemory(size: Int, alignment: Int, attributes: UInt64) throws -> UInt64?
+    mutating func freeGuestMemory(address: UInt64, attributes: UInt64) throws -> Bool
 }
 
 extension X64MemoryAccess {
     var gsBaseAddress: UInt64? { nil }
 
     /// Memory implementations without a guest heap remain non-allocating by default.
-    mutating func allocateGuestMemory(size: Int, alignment: Int) throws -> UInt64? { nil }
-    mutating func freeGuestMemory(address: UInt64) throws -> Bool { false }
+    mutating func allocateGuestMemory(size: Int, alignment: Int, attributes: UInt64) throws -> UInt64? { nil }
+    mutating func freeGuestMemory(address: UInt64, attributes: UInt64) throws -> Bool { false }
 }
 
 typealias X64CodeWindowProvider = (
@@ -457,7 +457,7 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             }
             do {
                 registers[0] = try guestMemory.allocateGuestMemory(
-                    size: Int(requestedSize), alignment: 16
+                    size: Int(requestedSize), alignment: 16, attributes: attributes
                 ) ?? 0
                 memory = guestMemory
             } catch {
@@ -476,7 +476,7 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
                 break
             }
             do {
-                _ = try guestMemory.freeGuestMemory(address: pointer)
+                _ = try guestMemory.freeGuestMemory(address: pointer, attributes: attributes)
                 memory = guestMemory
                 registers[0] = 0 // XMemFree is treated as a void-style API.
             } catch {
@@ -3000,8 +3000,9 @@ struct X64GuestHeap: Sendable {
     private(set) var regions: [X64VirtualMemory] = []
     private(set) var nextAddress = baseAddress
     private(set) var allocatedBytes = 0
+    private(set) var allocationAttributes: [UInt64: UInt64] = [:]
 
-    mutating func allocate(size: Int, alignment: Int = 16) throws -> UInt64? {
+    mutating func allocate(size: Int, alignment: Int = 16, attributes: UInt64 = 0) throws -> UInt64? {
         guard size > 0, size <= Self.maximumAllocationBytes,
               alignment > 0, alignment <= 65_536,
               (alignment & (alignment - 1)) == 0,
@@ -3017,6 +3018,7 @@ struct X64GuestHeap: Sendable {
         guard !endOverflow, !gapOverflow else { return nil }
         let region = try X64VirtualMemory(baseAddress: address, size: size)
         regions.append(region)
+        allocationAttributes[address] = attributes
         allocatedBytes += size
         nextAddress = next
         return address
@@ -3048,12 +3050,14 @@ struct X64GuestHeap: Sendable {
         }
     }
 
-    mutating func deallocate(address: UInt64) -> Bool {
-        guard let index = regions.firstIndex(where: { $0.baseAddress == address }) else {
+    mutating func deallocate(address: UInt64, attributes: UInt64 = 0) -> Bool {
+        guard allocationAttributes[address] == attributes,
+              let index = regions.firstIndex(where: { $0.baseAddress == address }) else {
             return false
         }
         allocatedBytes -= regions[index].size
         regions.remove(at: index)
+        allocationAttributes.removeValue(forKey: address)
         return true
     }
 
