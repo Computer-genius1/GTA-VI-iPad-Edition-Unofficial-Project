@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Static .pdata instruction-boundary coverage scan using the bounded decoder."""
+from __future__ import annotations
+import argparse, collections, json, struct
+from pathlib import Path
+from typing import Any
+try:
+    from .x64_instruction_decoder import DecodeError, decode_one
+except ImportError:
+    from x64_instruction_decoder import DecodeError, decode_one
+
+class ScanError(ValueError):
+    pass
+
+def scan_bytes(code: bytes, max_instructions: int = 100000) -> dict[str, Any]:
+    cursor=0; count=0; opcodes=collections.Counter(); categories=collections.Counter()
+    try:
+        while cursor<len(code):
+            if count>=max_instructions: raise DecodeError("instruction-count limit exceeded")
+            ins=decode_one(code,cursor)
+            opcodes[ins.opcode]+=1; categories[ins.category]+=1
+            cursor+=ins.size; count+=1
+    except DecodeError as error:
+        return {"complete":False,"decoded_bytes":cursor,"total_bytes":len(code),
+                "instruction_count":count,"first_unsupported_offset":cursor,
+                "error":str(error),"opcode_counts":dict(opcodes),
+                "category_counts":dict(categories)}
+    return {"complete":True,"decoded_bytes":cursor,"total_bytes":len(code),
+            "instruction_count":count,"first_unsupported_offset":None,
+            "error":None,"opcode_counts":dict(opcodes),
+            "category_counts":dict(categories)}
+
+def scan_pe(path: str|Path, max_function_size: int=4096,
+            max_records: int=1_000_000) -> dict[str,Any]:
+    data=Path(path).read_bytes()
+    def u16(o):
+        if o<0 or o+2>len(data): raise ScanError("truncated PE structure")
+        return struct.unpack_from("<H",data,o)[0]
+    def u32(o):
+        if o<0 or o+4>len(data): raise ScanError("truncated PE structure")
+        return struct.unpack_from("<I",data,o)[0]
+    if len(data)<0x40 or data[:2]!=b"MZ": raise ScanError("missing MZ signature")
+    pe=u32(0x3c)
+    if pe+24>len(data) or data[pe:pe+4]!=b"PE\0\0": raise ScanError("missing PE signature")
+    machine,nsec,_,_,_,optsz,_=struct.unpack_from("<HHIIIHH",data,pe+4)
+    opt=pe+24
+    if machine!=0x8664 or u16(opt)!=0x20b: raise ScanError("requires AMD64 PE32+")
+    if optsz<144 or u32(opt+108)<=3: raise ScanError("missing exception data directory")
+    ex_rva,ex_size=struct.unpack_from("<II",data,opt+112+24)
+    if not ex_rva or not ex_size or ex_size%12: raise ScanError("invalid exception directory")
+    so=opt+optsz; sections=[]
+    for i in range(nsec):
+        o=so+i*40
+        if o+40>len(data): raise ScanError("truncated section table")
+        vs,va,rs,rp=struct.unpack_from("<IIII",data,o+8)
+        flags=u32(o+36)
+        sections.append((va,rs,rp,flags))
+    def map_rva(rva,size):
+        for va,rs,rp,flags in sections:
+            if va<=rva and rva+size<=va+rs:
+                off=rp+rva-va
+                if off+size>len(data): break
+                return off,flags
+        raise ScanError(f"RVA 0x{rva:x} is not file-backed")
+    table,_=map_rva(ex_rva,ex_size); records=ex_size//12
+    if records>max_records: raise ScanError("runtime-function count exceeds configured limit")
+    counts=collections.Counter(); failures=collections.Counter()
+    opcode_totals=collections.Counter(); samples=[]; previous=-1
+    for i in range(records):
+        begin,end,unwind=struct.unpack_from("<III",data,table+i*12)
+        if begin>=end or begin<previous: raise ScanError(f"invalid or unsorted .pdata record {i}")
+        previous=begin; size=end-begin
+        if size>max_function_size: counts["too_large"]+=1; continue
+        try: off,flags=map_rva(begin,size)
+        except ScanError: counts["not_file_backed"]+=1; continue
+        if not flags&0x20000000: counts["not_executable"]+=1; continue
+        result=scan_bytes(data[off:off+size])
+        if result["complete"]:
+            counts["fully_decoded"]+=1; opcode_totals.update(result["opcode_counts"])
+        else:
+            counts["decode_stopped"]+=1
+            reason=result["error"].split(" at +")[0]
+            failures[reason]+=1
+            if len(samples)<20:
+                samples.append({"function_rva":hex(begin),"function_size":size,
+                    "offset":result["first_unsupported_offset"],
+                    "bytes":data[off+result["first_unsupported_offset"]:off+result["first_unsupported_offset"]+8].hex(" "),
+                    "error":result["error"]})
+    eligible=counts["fully_decoded"]+counts["decode_stopped"]
+    return {"file":Path(path).name,"file_size":len(data),"runtime_function_records":records,
+        "max_function_size":max_function_size,"eligible_functions":eligible,
+        "results":dict(counts),"fully_decoded_percent":round(100*counts["fully_decoded"]/eligible,2) if eligible else 0,
+        "top_unsupported_reasons":failures.most_common(30),
+        "top_decoded_opcodes":opcode_totals.most_common(30),"unsupported_samples":samples,
+        "scope":"instruction-boundary coverage only; not semantic validation, translation, or execution"}
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("executable",type=Path); p.add_argument("--max-function-size",type=int,default=4096)
+    p.add_argument("--output",type=Path); a=p.parse_args()
+    try: result=scan_pe(a.executable,a.max_function_size)
+    except (OSError,ScanError) as e: p.exit(2,f"decode scan refused: {e}\n")
+    rendered=json.dumps(result,indent=2)
+    if a.output: a.output.write_text(rendered+"\n",encoding="utf-8")
+    print(rendered); return 0
+if __name__=="__main__": raise SystemExit(main())
