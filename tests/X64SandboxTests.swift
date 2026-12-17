@@ -53,6 +53,9 @@ private struct X64TestAllocatingMemory: X64MemoryAccess {
     mutating func allocateGuestMemory(size: Int, alignment: Int) throws -> UInt64? {
         try heap.allocate(size: size, alignment: alignment)
     }
+    mutating func freeGuestMemory(address: UInt64) throws -> Bool {
+        heap.deallocate(address: address)
+    }
 }
 
 @main
@@ -71,6 +74,7 @@ enum X64SandboxTests {
             ("api-ms-win-core-profile-l1-1-0.dll", "QueryPerformanceCounter", .queryPerformanceCounter),
             ("api-ms-win-core-interlocked-l1-1-0.dll", "InitializeSListHead", .initializeSListHead),
             ("xmem.dll", "XMemAlloc", .xmemAlloc),
+            ("xmem.dll", "XMemFree", .xmemFree),
             ("xmem.dll", "XMemTransferMemory", .xmemTransferMemory),
             ("xmem.dll", "XMemGetWorkingSetStatistics", .xmemGetWorkingSetStatistics),
             ("xmem.dll", "XMemIsToolsMemAvailable", .xmemIsToolsMemAvailable),
@@ -2394,6 +2398,25 @@ enum X64SandboxTests {
                 "XMemAlloc did not fail closed for unobserved attribute flags")
         require(try! allocatedMemory.readUInt64(at: smallPointer) == 0x1122334455667788,
                 "A later XMemAlloc call corrupted an earlier guest allocation")
+
+        let freeLargeAllocation = try! invokeGuestStub(
+            .xmemFree, rcx: largeAllocation[0], rdx: 0xF0814000,
+            dispatcher: &xmemAllocDispatcher, memory: &xmemAllocMemory
+        )
+        var afterFreeMemory = xmemAllocMemory as! X64TestAllocatingMemory
+        require(!afterFreeMemory.heap.contains(address: largeAllocation[0], count: 1),
+                "XMemFree did not release the matching guest allocation")
+        require(afterFreeMemory.heap.contains(address: smallPointer, count: 8) &&
+                (try! afterFreeMemory.readUInt64(at: smallPointer)) == 0x1122334455667788,
+                "XMemFree released or corrupted a different guest allocation")
+        _ = freeLargeAllocation
+        _ = try! invokeGuestStub(
+            .xmemFree, rcx: 0x12345678, rdx: 0,
+            dispatcher: &xmemAllocDispatcher, memory: &xmemAllocMemory
+        )
+        afterFreeMemory = xmemAllocMemory as! X64TestAllocatingMemory
+        require(afterFreeMemory.heap.contains(address: smallPointer, count: 8),
+                "XMemFree accepted an unknown pointer and altered a live allocation")
 
         print("All x86-64 sandbox tests passed.")
     }
