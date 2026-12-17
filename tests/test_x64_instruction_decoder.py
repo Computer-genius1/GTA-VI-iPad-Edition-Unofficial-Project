@@ -20,6 +20,10 @@ class X64DecoderTests(unittest.TestCase):
     def test_setcc_and_byte_immediate_move(self):
         ins=decode_block(bytes.fromhex("0f 95 c0 b2 7f"))
         self.assertEqual([x.size for x in ins],[3,2])
+    def test_vex_vzeroupper_and_vector_modrm(self):
+        ins=decode_block(bytes.fromhex("c5 f8 77 c5 f9 6f c0"))
+        self.assertEqual([x.size for x in ins],[3,4])
+        self.assertEqual(ins[0].opcode,"vzeroupper")
     def test_endbr64(self):
         self.assertEqual(decode_one(bytes.fromhex("f3 0f 1e fa")).opcode,"endbr64")
 
