@@ -15,10 +15,14 @@ protocol X64MemoryAccess {
     mutating func writeUInt16(_ value: UInt16, at address: UInt64) throws
     mutating func writeUInt32(_ value: UInt32, at address: UInt64) throws
     mutating func writeUInt64(_ value: UInt64, at address: UInt64) throws
+    mutating func allocateGuestMemory(size: Int, alignment: Int) throws -> UInt64?
 }
 
 extension X64MemoryAccess {
     var gsBaseAddress: UInt64? { nil }
+
+    /// Memory implementations without a guest heap remain non-allocating by default.
+    mutating func allocateGuestMemory(size: Int, alignment: Int) throws -> UInt64? { nil }
 }
 
 typealias X64CodeWindowProvider = (
@@ -96,6 +100,7 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
     case getCurrentProcessId
     case queryPerformanceCounter
     case initializeSListHead
+    case xmemAlloc
     case xmemGetWorkingSetStatistics
     case xmemIsToolsMemAvailable
     case xmemTransferMemory
@@ -138,6 +143,7 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
         case .getCurrentProcessId: return 0x0000_7FFF_FF00_0300
         case .queryPerformanceCounter: return 0x0000_7FFF_FF00_0400
         case .initializeSListHead: return 0x0000_7FFF_FF00_2400
+        case .xmemAlloc: return 0x0000_7FFF_FF00_2800
         case .xmemGetWorkingSetStatistics: return 0x0000_7FFF_FF00_2600
         case .xmemIsToolsMemAvailable: return 0x0000_7FFF_FF00_2700
         case .xmemTransferMemory: return 0x0000_7FFF_FF00_2500
@@ -187,6 +193,8 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
             return .queryPerformanceCounter
         case "api-ms-win-core-interlocked-l1-1-0.dll!InitializeSListHead":
             return .initializeSListHead
+        case "xmem.dll!XMemAlloc":
+            return .xmemAlloc
         case "xmem.dll!XMemGetWorkingSetStatistics":
             return .xmemGetWorkingSetStatistics
         case "xmem.dll!XMemIsToolsMemAvailable":
@@ -427,6 +435,28 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             try guestMemory.writeUInt64(0, at: address)
             try guestMemory.writeUInt64(0, at: secondWordAddress)
             memory = guestMemory
+        case .xmemAlloc:
+            // The supplied image has three statically identified XMemAlloc call sites:
+            // 0x60000 bytes with attributes 0xF0814000/0, 0x80 bytes with a zero-initialized
+            // attribute global, and a third size/attribute pair using the same observed flags.
+            // Keep this guest-only allocator bounded; unknown attribute combinations fail closed.
+            let requestedSize = registers[1]
+            let attributes = registers[2]
+            guard requestedSize > 0,
+                  requestedSize <= UInt64(X64VirtualMemory.maximumRegionBytes),
+                  attributes == 0 || attributes == 0xF081_4000,
+                  var guestMemory = memory else {
+                registers[0] = 0
+                break
+            }
+            do {
+                registers[0] = try guestMemory.allocateGuestMemory(
+                    size: Int(requestedSize), alignment: 16
+                ) ?? 0
+                memory = guestMemory
+            } catch {
+                registers[0] = 0
+            }
         case .xmemIsToolsMemAvailable:
             // Virtualize the observed startup capability check. This does not
             // provide a real Xbox tools-memory partition on the host.
@@ -2932,6 +2962,72 @@ struct X64VirtualMemory: X64MemoryAccess {
         let offset = Int(delta)
         guard count <= storage.count - offset else { throw MemoryError.addressOutOfRange }
         return offset..<(offset + count)
+    }
+}
+
+/// Bounded guest-only heap for early XMemAlloc compatibility. This is not an Xbox physical-memory
+/// partition: allocations are isolated guest address ranges backed by ordinary host byte arrays.
+struct X64GuestHeap: Sendable {
+    static let baseAddress: UInt64 = 0x0000_7FFD_0000_0000
+    static let maximumAllocationBytes = X64VirtualMemory.maximumRegionBytes
+    static let maximumTotalBytes = 64 * 1_024 * 1_024
+
+    private(set) var regions: [X64VirtualMemory] = []
+    private(set) var nextAddress = baseAddress
+    private(set) var allocatedBytes = 0
+
+    mutating func allocate(size: Int, alignment: Int = 16) throws -> UInt64? {
+        guard size > 0, size <= Self.maximumAllocationBytes,
+              alignment > 0, alignment <= 65_536,
+              (alignment & (alignment - 1)) == 0,
+              size <= Self.maximumTotalBytes - allocatedBytes else {
+            return nil
+        }
+        let mask = UInt64(alignment - 1)
+        let (adjusted, alignOverflow) = nextAddress.addingReportingOverflow(mask)
+        guard !alignOverflow else { return nil }
+        let address = adjusted & ~mask
+        let (end, endOverflow) = address.addingReportingOverflow(UInt64(size))
+        let (next, gapOverflow) = end.addingReportingOverflow(0x1000)
+        guard !endOverflow, !gapOverflow else { return nil }
+        let region = try X64VirtualMemory(baseAddress: address, size: size)
+        regions.append(region)
+        allocatedBytes += size
+        nextAddress = next
+        return address
+    }
+
+    func read(at address: UInt64, count: Int) throws -> [UInt8] {
+        guard let region = regions.first(where: {
+            containsRange(base: $0.baseAddress, size: $0.size, address: address, count: count)
+        }) else {
+            throw X64VirtualMemory.MemoryError.addressOutOfRange
+        }
+        return try region.read(at: address, count: count)
+    }
+
+    mutating func write(_ bytes: [UInt8], at address: UInt64) throws {
+        guard let index = regions.firstIndex(where: {
+            containsRange(base: $0.baseAddress, size: $0.size, address: address, count: bytes.count)
+        }) else {
+            throw X64VirtualMemory.MemoryError.addressOutOfRange
+        }
+        var region = regions[index]
+        try region.write(bytes, at: address)
+        regions[index] = region
+    }
+
+    func contains(address: UInt64, count: Int) -> Bool {
+        regions.contains {
+            containsRange(base: $0.baseAddress, size: $0.size, address: address, count: count)
+        }
+    }
+
+    private func containsRange(base: UInt64, size: Int, address: UInt64, count: Int) -> Bool {
+        guard count >= 0, size >= 0, address >= base else { return false }
+        let (end, overflow) = address.addingReportingOverflow(UInt64(count))
+        let (limit, limitOverflow) = base.addingReportingOverflow(UInt64(size))
+        return !overflow && !limitOverflow && end <= limit
     }
 }
 
