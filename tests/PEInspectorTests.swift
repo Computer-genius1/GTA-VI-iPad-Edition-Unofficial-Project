@@ -151,14 +151,14 @@ enum PEInspectorTests {
 
         // X64ProcessMemory must route guest-heap allocations through its own address space.
         var processMemory = try X64ProcessMemory(url: url, report: report)
-        let processHeapPointer = try processMemory.allocateGuestMemory(size: 0x180, alignment: 64)
+        let processHeapPointer = try processMemory.allocateGuestMemory(size: 0x180, alignment: 64, attributes: 0x1234)
         require(processHeapPointer != nil && (processHeapPointer! & 0x3F) == 0,
                 "PE process memory did not return an aligned guest-heap allocation")
         try processMemory.writeUInt64(0xA1B2C3D4E5F60718, at: processHeapPointer!)
         let processHeapRoundTrip = try processMemory.readUInt64(at: processHeapPointer!)
         require(processHeapRoundTrip == 0xA1B2C3D4E5F60718,
                 "PE process memory did not retain guest-heap data")
-        let processHeapReleased = try processMemory.freeGuestMemory(address: processHeapPointer!)
+        let processHeapReleased = try processMemory.freeGuestMemory(address: processHeapPointer!, attributes: 0x1234)
         require(processHeapReleased,
                 "PE process memory did not release the exact guest-heap allocation")
         do {
