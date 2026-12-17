@@ -1334,6 +1334,10 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         try heap.allocate(size: size, alignment: alignment)
     }
 
+    mutating func freeGuestMemory(address: UInt64) throws -> Bool {
+        heap.deallocate(address: address)
+    }
+
     func readUInt8(at address: UInt64) throws -> UInt8 { try read(at: address, count: 1)[0] }
     func readUInt16(at address: UInt64) throws -> UInt16 {
         let b = try read(at: address, count: 2)
