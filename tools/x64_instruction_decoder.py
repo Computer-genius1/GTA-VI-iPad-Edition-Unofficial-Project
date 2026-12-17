@@ -47,7 +47,7 @@ def decode_one(data:bytes,offset:int=0)->Instruction:
         if op2==0x05: name,cat="syscall","privileged"
         elif op2==0x0B: name,cat="ud2","trap"
         elif op2==0x1E and pos<len(data) and data[pos]==0xFA: pos+=1; name="endbr64"
-        elif op2 in _MOD2: has_mod=True; name=f"0f_{op2:02x}"
+        elif op2 in _MOD2 or 0x90<=op2<=0x9F: has_mod=True; name=f"0f_{op2:02x}"
         elif 0x80<=op2<=0x8F: imm=4; name="jcc_near"; cat="branch"
         elif op2==0xBA: has_mod=True; imm=1; name="0f_ba"
         else: raise DecodeError(f"unsupported 0F opcode 0x{op2:02X} at +0x{start:X}")
@@ -71,6 +71,9 @@ def decode_one(data:bytes,offset:int=0)->Instruction:
     elif op==0xA8: imm=1; name="test_al_imm"
     elif op==0xA9: imm=2 if op16 else 4; name="test_eax_imm"
     elif 0xB8<=op<=0xBF: imm=8 if rex&8 else (2 if op16 else 4); name="mov_reg_imm"
+    elif 0xB0<=op<=0xB7: imm=1; name="mov_reg8_imm"
+    elif op in (0x04,0x0C,0x14,0x1C,0x24,0x2C,0x34,0x3C): imm=1; name="acc_imm8"
+    elif op in (0x05,0x0D,0x15,0x1D,0x25,0x2D,0x35,0x3D): imm=2 if op16 else 4; name="acc_imm"
     elif op==0xC8: imm=3; name,cat="enter","stack"
     elif op in (0xA4,0xA5,0xAA,0xAB,0xAC,0xAD,0xA6,0xA7): name="string_op"
     elif op==0xF4: name,cat="hlt","privileged"
