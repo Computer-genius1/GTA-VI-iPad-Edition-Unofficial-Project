@@ -50,11 +50,11 @@ private struct X64TestAllocatingMemory: X64MemoryAccess {
         if heap.contains(address: address, count: 8) { try heap.write((0..<8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) }, at: address) }
         else { try backing.writeUInt64(value, at: address) }
     }
-    mutating func allocateGuestMemory(size: Int, alignment: Int) throws -> UInt64? {
-        try heap.allocate(size: size, alignment: alignment)
+    mutating func allocateGuestMemory(size: Int, alignment: Int, attributes: UInt64) throws -> UInt64? {
+        try heap.allocate(size: size, alignment: alignment, attributes: attributes)
     }
-    mutating func freeGuestMemory(address: UInt64) throws -> Bool {
-        heap.deallocate(address: address)
+    mutating func freeGuestMemory(address: UInt64, attributes: UInt64) throws -> Bool {
+        heap.deallocate(address: address, attributes: attributes)
     }
 }
 
@@ -2399,7 +2399,7 @@ enum X64SandboxTests {
         require(try! allocatedMemory.readUInt64(at: smallPointer) == 0x1122334455667788,
                 "A later XMemAlloc call corrupted an earlier guest allocation")
 
-        let freeLargeAllocation = try! invokeGuestStub(
+        _ = try! invokeGuestStub(
             .xmemFree, rcx: largeAllocation[0], rdx: 0xF0814000,
             dispatcher: &xmemAllocDispatcher, memory: &xmemAllocMemory
         )
@@ -2409,7 +2409,13 @@ enum X64SandboxTests {
         require(afterFreeMemory.heap.contains(address: smallPointer, count: 8) &&
                 (try! afterFreeMemory.readUInt64(at: smallPointer)) == 0x1122334455667788,
                 "XMemFree released or corrupted a different guest allocation")
-        _ = freeLargeAllocation
+        _ = try! invokeGuestStub(
+            .xmemFree, rcx: smallPointer, rdx: 0xF0814000,
+            dispatcher: &xmemAllocDispatcher, memory: &xmemAllocMemory
+        )
+        afterFreeMemory = xmemAllocMemory as! X64TestAllocatingMemory
+        require(afterFreeMemory.heap.contains(address: smallPointer, count: 8),
+                "XMemFree accepted mismatched allocation attributes")
         _ = try! invokeGuestStub(
             .xmemFree, rcx: 0x12345678, rdx: 0,
             dispatcher: &xmemAllocDispatcher, memory: &xmemAllocMemory
