@@ -1330,12 +1330,12 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         try image.write(Data(bytes), at: address)
     }
 
-    mutating func allocateGuestMemory(size: Int, alignment: Int) throws -> UInt64? {
-        try heap.allocate(size: size, alignment: alignment)
+    mutating func allocateGuestMemory(size: Int, alignment: Int, attributes: UInt64) throws -> UInt64? {
+        try heap.allocate(size: size, alignment: alignment, attributes: attributes)
     }
 
-    mutating func freeGuestMemory(address: UInt64) throws -> Bool {
-        heap.deallocate(address: address)
+    mutating func freeGuestMemory(address: UInt64, attributes: UInt64) throws -> Bool {
+        heap.deallocate(address: address, attributes: attributes)
     }
 
     func readUInt8(at address: UInt64) throws -> UInt8 { try read(at: address, count: 1)[0] }
