@@ -40,6 +40,8 @@ class X64DecoderTests(unittest.TestCase):
     def test_interrupt_and_moffs_immediates(self):
         ins=decode_block(bytes.fromhex("cd 03 a2 01 02 03 04 05 06 07 08"))
         self.assertEqual([x.size for x in ins],[2,9])
+    def test_packed_conversion_opcode(self):
+        self.assertEqual(decode_one(bytes.fromhex("f3 0f e6 c9")).size,4)
     def test_endbr64(self):
         self.assertEqual(decode_one(bytes.fromhex("f3 0f 1e fa")).opcode,"endbr64")
 
