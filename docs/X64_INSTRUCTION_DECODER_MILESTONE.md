@@ -13,6 +13,7 @@ Unknown encodings stop decoding with a byte offset. Recent regression coverage i
 - Identify common instruction families and first unsupported locations.
 - Build evidence for the next translator implementation steps.
 - Run an optional reachable-control-flow scan that follows direct conditional/unconditional branches, continues after direct calls, and skips bytes bypassed by direct jumps. Indirect jumps conservatively terminate a path; this is not full CFG recovery and must not be interpreted as semantic correctness.
+- The reachable-path report records direct CALL targets separately (without traversing callees), and records direct branch/CALL targets that leave the current function range. This makes unresolved cross-function edges visible instead of silently dropping them; target lists are capped in the report while total counts are retained.
 
 ## What it does not enable
 
