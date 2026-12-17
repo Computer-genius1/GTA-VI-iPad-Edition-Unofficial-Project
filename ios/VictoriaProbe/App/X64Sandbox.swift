@@ -102,6 +102,7 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
     case getSystemTimeAsFileTime
     case getCurrentThreadId
     case getCurrentProcessId
+    case setUnhandledExceptionFilter
     case queryPerformanceCounter
     case initializeSListHead
     case xmemAlloc
@@ -146,6 +147,7 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
         case .getSystemTimeAsFileTime: return 0x0000_7FFF_FF00_0100
         case .getCurrentThreadId: return 0x0000_7FFF_FF00_0200
         case .getCurrentProcessId: return 0x0000_7FFF_FF00_0300
+        case .setUnhandledExceptionFilter: return 0x0000_7FFF_FF00_0500
         case .queryPerformanceCounter: return 0x0000_7FFF_FF00_0400
         case .initializeSListHead: return 0x0000_7FFF_FF00_2400
         case .xmemAlloc: return 0x0000_7FFF_FF00_2800
@@ -195,6 +197,8 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
             return .getCurrentThreadId
         case "api-ms-win-core-processthreads-l1-1-0.dll!GetCurrentProcessId":
             return .getCurrentProcessId
+        case "api-ms-win-core-errorhandling-l1-1-0.dll!SetUnhandledExceptionFilter":
+            return .setUnhandledExceptionFilter
         case "api-ms-win-core-profile-l1-1-0.dll!QueryPerformanceCounter":
             return .queryPerformanceCounter
         case "api-ms-win-core-interlocked-l1-1-0.dll!InitializeSListHead":
@@ -296,6 +300,7 @@ final class X64GuestImportState {
     var events: [UInt64: X64GuestEvent] = [:]
     var conditionVariableWakeGenerations: [UInt64: UInt64] = [:]
     var lastError: UInt32 = 0
+    var unhandledExceptionFilter: UInt64 = 0
     var registeredThreadLocalAtexitCallbacks: [UInt64] = []
     var onExitCallbacks: [UInt64] = []
     var appType: UInt32 = 0
@@ -419,6 +424,10 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             registers[0] = UInt64(environment.threadID)
         case .getCurrentProcessId:
             registers[0] = UInt64(environment.processID)
+        case .setUnhandledExceptionFilter:
+            let previous = state.unhandledExceptionFilter
+            state.unhandledExceptionFilter = registers[1]
+            registers[0] = previous
         case .getSystemTimeAsFileTime:
             guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
             try guestMemory.writeUInt64(environment.fileTime, at: registers[1])
