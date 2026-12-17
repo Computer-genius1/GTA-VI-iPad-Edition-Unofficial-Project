@@ -2,7 +2,7 @@
 """Tiny, fail-closed x86-64 to AArch64 AOT translation experiment.
 
 This is deliberately NOT a general x86-64 translator. It accepts a single
-straight-line function using only MOV EAX,imm32; ADD EAX,imm32; XOR EAX,EAX;
+straight-line function using only MOV EAX,imm32; ADD/SUB/AND/OR/XOR EAX,imm32; XOR EAX,EAX;
 NOP; and RET. It emits little-endian AArch64 instruction words for a
 scalar-return ABI experiment. It does not parse PE files or execute output.
 """
@@ -37,6 +37,19 @@ def _mov_w_imm(register: int, value: int) -> tuple[int, int]:
     return movz, movk
 
 
+def _binary_w_imm(value: int, operation: str) -> tuple[int, int, int]:
+    """Materialize an immediate in W1 and apply it to W0."""
+    encodings = {
+        "add": 0x0B010000,  # ADD W0,W0,W1
+        "sub": 0x4B010000,  # SUB W0,W0,W1
+        "and": 0x0A010000,  # AND W0,W0,W1
+        "or": 0x2A010000,   # ORR W0,W0,W1
+        "xor": 0x4A010000,  # EOR W0,W0,W1
+    }
+    if operation not in encodings:
+        raise TranslationError(f"unsupported scalar operation: {operation}")
+    return (*_mov_w_imm(1, value), encodings[operation])
+
 def translate(code: bytes) -> TranslationResult:
     """Translate one tiny x86-64 scalar-return function to AArch64 words."""
     if not code:
@@ -62,14 +75,18 @@ def translate(code: bytes) -> TranslationResult:
             cursor += 4
             emitted = _mov_w_imm(0, value)
             eax_initialized = True
-        elif opcode == 0x05:  # ADD EAX, imm32
+        elif opcode in (0x05, 0x2D, 0x25, 0x0D, 0x35):
+            operation = {
+                0x05: "add", 0x2D: "sub", 0x25: "and",
+                0x0D: "or", 0x35: "xor",
+            }[opcode]
             if cursor + 4 > len(code):
-                raise TranslationError(f"truncated ADD EAX,imm32 at +0x{start:X}")
+                raise TranslationError(f"truncated {operation.upper()} EAX,imm32 at +0x{start:X}")
             if not eax_initialized:
-                raise TranslationError(f"ADD before a known EAX definition at +0x{start:X}")
+                raise TranslationError(f"{operation.upper()} before a known EAX definition at +0x{start:X}")
             value = int.from_bytes(code[cursor:cursor + 4], "little")
             cursor += 4
-            emitted = (*_mov_w_imm(1, value), 0x0B010000)  # ADD W0,W0,W1
+            emitted = _binary_w_imm(value, operation)
         elif opcode == 0x31:
             if cursor >= len(code) or code[cursor] != 0xC0:
                 raise TranslationError(f"unsupported XOR form at +0x{start:X}")
