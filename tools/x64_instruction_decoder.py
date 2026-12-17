@@ -45,7 +45,7 @@ def decode_one(data:bytes,offset:int=0)->Instruction:
     if op==0x62:
         _need(data,pos,3,start); evex_map=data[pos]&0x07; pos+=3
         _need(data,pos,1,start); evex_opcode=data[pos]; pos+=1
-        if evex_map not in (1,2,3): raise DecodeError(f"unsupported EVEX opcode map {evex_map} at +0x{start:X}")
+        if evex_map not in (1,2,3,5,6): raise DecodeError(f"unsupported EVEX opcode map {evex_map} at +0x{start:X}")
         has_mod=True; cat="simd"; name=f"evex{evex_map}_{evex_opcode:02x}"
         if evex_map==3 or (evex_map==1 and evex_opcode in (0x70,0x71,0x72,0x73,0xC2,0xC4,0xC5,0xC6)): imm=1
     elif op in (0xC4,0xC5):
@@ -80,6 +80,8 @@ def decode_one(data:bytes,offset:int=0)->Instruction:
         elif 0x80<=op2<=0x8F: imm=4; name="jcc_near"; cat="branch"
         elif op2 in (0xBA,0xA4,0xAC): has_mod=True; imm=1; name=f"0f_{op2:02x}"
         else: raise DecodeError(f"unsupported 0F opcode 0x{op2:02X} at +0x{start:X}")
+    elif op==0x1F:
+        has_mod=True; name="nop_rm"
     elif op in _MOD1:
         has_mod=True
         if op in (0x69,0x81,0xC7): imm=2 if op16 else 4
