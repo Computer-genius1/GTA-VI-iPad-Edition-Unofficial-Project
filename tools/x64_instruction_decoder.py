@@ -37,7 +37,7 @@ def decode_one(data:bytes,offset:int=0)->Instruction:
     while pos<len(data) and pos-start<15:
         b=data[pos]
         if b in _PREFIXES:
-            op16|=b==0x66; addr|=b==0x67; pos+=1
+            op16|=b==0x66; addr|=b==0x67; rex=0; pos+=1
         elif 0x40<=b<=0x4F: rex=b; pos+=1
         else: break
     if pos>=len(data) or pos-start>=15: raise DecodeError(f"truncated/overlong prefixes at +0x{start:X}")
