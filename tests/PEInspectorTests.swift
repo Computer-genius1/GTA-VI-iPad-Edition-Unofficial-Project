@@ -149,6 +149,15 @@ enum PEInspectorTests {
 
         let report = try PEInspector.inspect(url: url)
 
+        // X64ProcessMemory must route guest-heap allocations through its own address space.
+        var processMemory = try X64ProcessMemory(url: url, report: report)
+        let processHeapPointer = try processMemory.allocateGuestMemory(size: 0x180, alignment: 64)
+        require(processHeapPointer != nil && (processHeapPointer! & 0x3F) == 0,
+                "PE process memory did not return an aligned guest-heap allocation")
+        try processMemory.writeUInt64(0xA1B2C3D4E5F60718, at: processHeapPointer!)
+        require(try processMemory.readUInt64(at: processHeapPointer!) == 0xA1B2C3D4E5F60718,
+                "PE process memory did not retain guest-heap data")
+
         require(report.importLibraries.count == 1 &&
                 report.importLibraries[0].module == "api-ms-win-core-sysinfo-l1-1-0.dll" &&
                 report.importLibraries[0].symbols.first == "GetSystemTimeAsFileTime",
