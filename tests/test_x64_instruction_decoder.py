@@ -17,6 +17,9 @@ class X64DecoderTests(unittest.TestCase):
     def test_reject_unknown_and_truncated(self):
         with self.assertRaises(DecodeError): decode_one(bytes.fromhex("62"))
         with self.assertRaises(DecodeError): decode_one(bytes.fromhex("48 8b 05 01"))
+    def test_setcc_and_byte_immediate_move(self):
+        ins=decode_block(bytes.fromhex("0f 95 c0 b2 7f"))
+        self.assertEqual([x.size for x in ins],[3,2])
     def test_endbr64(self):
         self.assertEqual(decode_one(bytes.fromhex("f3 0f 1e fa")).opcode,"endbr64")
 
