@@ -476,8 +476,9 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
                 break
             }
             do {
-                registers[0] = try guestMemory.freeGuestMemory(address: pointer) ? 1 : 0
+                _ = try guestMemory.freeGuestMemory(address: pointer)
                 memory = guestMemory
+                registers[0] = 0 // XMemFree is treated as a void-style API.
             } catch {
                 registers[0] = 0
             }
