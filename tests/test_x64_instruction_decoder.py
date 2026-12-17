@@ -59,4 +59,14 @@ class X64DecoderTests(unittest.TestCase):
         ins=decode_one(bytes.fromhex("48 66 b8 34 12"))
         self.assertEqual(ins.size,5)
 
+    def test_evex_fp16_maps_5_and_6(self):
+        map5=decode_one(bytes.fromhex("62 f5 7c 48 58 c0"))
+        map6=decode_one(bytes.fromhex("62 f6 7c 48 2c c0"))
+        self.assertEqual((map5.size,map6.size),(6,6))
+
+    def test_legacy_multi_byte_nop(self):
+        ins=decode_block(bytes.fromhex("1f 00 1f 44 00 10"))
+        self.assertEqual([item.size for item in ins],[2,5])
+        self.assertEqual([item.opcode for item in ins],["nop_rm","nop_rm"])
+
 if __name__=="__main__": unittest.main()
