@@ -21,7 +21,7 @@ class X64DecodeScanTests(unittest.TestCase):
         r=scan_reachable_bytes(bytes.fromhex("eb 01 62 c3"))
         self.assertTrue(r["complete"])
         self.assertEqual(r["instruction_count"],2)
-        self.assertEqual(r["unreachable_bytes"],2)
+        self.assertEqual(r["unreachable_bytes"],1)
 
     def test_reachable_scan_follows_conditional_target_and_fallthrough(self):
         from tools.x64_decode_scan import scan_reachable_bytes
