@@ -70,10 +70,19 @@ class AOTTranslatorTests(unittest.TestCase):
                 if opcode == 0xB8:
                     eax = int.from_bytes(code[cursor:cursor + 4], "little")
                     cursor += 4
-                elif opcode == 0x05:
+                elif opcode in (0x05, 0x2D, 0x25, 0x0D, 0x35):
                     value = int.from_bytes(code[cursor:cursor + 4], "little")
                     cursor += 4
-                    eax = (eax + value) & 0xFFFFFFFF
+                    if opcode == 0x05:
+                        eax = (eax + value) & 0xFFFFFFFF
+                    elif opcode == 0x2D:
+                        eax = (eax - value) & 0xFFFFFFFF
+                    elif opcode == 0x25:
+                        eax &= value
+                    elif opcode == 0x0D:
+                        eax |= value
+                    else:
+                        eax ^= value
                 elif opcode == 0xC3:
                     return eax
                 else:
@@ -89,11 +98,17 @@ class AOTTranslatorTests(unittest.TestCase):
                 elif masked == 0x72800000:  # MOVK Wd,imm16,LSL #16
                     rd = word & 31
                     regs[rd] = (regs[rd] & 0xFFFF) | (((word >> 5) & 0xFFFF) << 16)
-                elif (word & 0xFFE0FC00) == 0x0B000000:  # ADD Wd,Wn,Wm
-                    rd = word & 31
-                    rn = (word >> 5) & 31
-                    rm = (word >> 16) & 31
-                    regs[rd] = (regs[rn] + regs[rm]) & 0xFFFFFFFF
+                elif word in (0x0B010000, 0x4B010000, 0x0A010000, 0x2A010000, 0x4A010000):
+                    if word == 0x0B010000:
+                        regs[0] = (regs[0] + regs[1]) & 0xFFFFFFFF
+                    elif word == 0x4B010000:
+                        regs[0] = (regs[0] - regs[1]) & 0xFFFFFFFF
+                    elif word == 0x0A010000:
+                        regs[0] &= regs[1]
+                    elif word == 0x2A010000:
+                        regs[0] |= regs[1]
+                    else:
+                        regs[0] ^= regs[1]
                 elif word == 0xD503201F:  # NOP
                     continue
                 elif word == 0xD65F03C0:  # RET
@@ -105,12 +120,13 @@ class AOTTranslatorTests(unittest.TestCase):
         rng = random.Random(0xA07)
         for _ in range(200):
             initial = rng.getrandbits(32)
-            additions = [rng.getrandbits(32) for _ in range(rng.randrange(1, 5))]
+            operations = (0x05, 0x2D, 0x25, 0x0D, 0x35)
+            sequence = [rng.choice(operations) for _ in range(rng.randrange(1, 7))]
             x86 = bytearray((0xB8,))
             x86.extend(initial.to_bytes(4, "little"))
-            for value in additions:
-                x86.append(0x05)
-                x86.extend(value.to_bytes(4, "little"))
+            for opcode in sequence:
+                x86.append(opcode)
+                x86.extend(rng.getrandbits(32).to_bytes(4, "little"))
             x86.append(0xC3)
 
             translated = aot.translate(bytes(x86))
