@@ -3,7 +3,7 @@
 This change adds a fail-closed instruction-boundary decoder for static triage.
 It recognizes a limited set of common x86-64 integer, stack, memory-operand,
 call, branch, return, and selected 0F-map encodings. It parses legacy/REX
-prefixes, ModRM, SIB, and displacement/immediate lengths for recognized forms.
+prefixes, ModRM, SIB, and displacement/immediate lengths for recognized forms. It now includes common VEX vector encodings, the 0F 38/3A maps, selected atomic/bit operations, and common setcc forms.
 Unknown encodings stop decoding with a byte offset.
 
 ## What this enables
@@ -25,7 +25,7 @@ result to execute or patch the supplied executable.
 
 ## Tests
 
-Run: python -m unittest tests.test_x64_instruction_decoder -v
+Run: python -m unittest discover -s tests -v\n\nFor a read-only PE function coverage report, run:\n\n    python tools/x64_decode_scan.py game_scarlett_master.exe --output decode-scan.json
 
 The next milestone is to run this against bounded .pdata functions, audit decode
 coverage, then add semantic translation only for individually specified and
