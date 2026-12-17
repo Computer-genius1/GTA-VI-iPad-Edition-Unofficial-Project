@@ -57,5 +57,4 @@ object with Apple's Clang and disassembles that object with LLVM's AArch64
 disassembler, checking that MOVZ/MOVK, ADD/SUB/AND/ORR/EOR, NOP, and RET
 encodings decode and that no word is unknown. This validates encoding recognition independently of the
 small in-repository decoder; it still does not execute the generated function.
-The next engineering gate is a PE function extraction path and differential
-execution against a trusted native x86-64 reference.
+The PE extraction bridge is now present but only synthetic fixtures have exercised it. The next engineering gate is to select small, independently understood functions from the supplied executable, validate their instruction semantics with a mature decoder, and compare translated results against a trusted native x86-64 reference before widening the AOT subset.
