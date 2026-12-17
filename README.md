@@ -137,3 +137,23 @@ The earlier Godot/GDScript procedural city prototype remains in the repository a
 ## License and trademarks
 
 The project's original code and documentation are licensed under the terms in [LICENSE](LICENSE). All Grand Theft Auto and related trademarks and proprietary game content remain the property of their respective owners. This unofficial project is not endorsed by or associated with Rockstar Games or Take-Two Interactive.
+
+## Playable-game-first development priority (2026-12-17)
+
+The active objective is to reach a real, reproducible game-startup path on iPad—not to maximize the number of standalone diagnostics. New work should be judged by whether it moves the supplied, authorized executable closer to executing its own startup code and producing an actual game frame.
+
+### Immediate engineering order
+
+1. **Make the guest process execute meaningful startup code.** Prioritize the real executable's entry path, Win64 register/stack/flag behavior, exception/unwind requirements, and the exact imports reached by startup. Add CPU instructions when a real execution trace demonstrates they are needed; do not expand decoder coverage for its own sake.
+2. **Implement the memory/runtime contracts startup actually uses.** Focus on the guest allocator, virtual-memory mapping/protection behavior, synchronization/thread primitives, and the Xbox memory adapters reached by the executable. Validate structure layouts and semantics against authoritative evidence or observed call sites; do not return fabricated success values.
+3. **Reach the first genuine game initialization milestone.** Record a reproducible trace showing the guest entry point progressing through real initialization rather than stopping at an unsupported instruction/import. Then work toward loading the first real game subsystem.
+4. **Bring up graphics and input in the app.** The first target is a real frame produced by the game's own rendering path through a documented translation layer, followed by basic touch/controller input and audio.
+5. **Build and test on the M4 iPad Pro.** A host-side or simulator result is useful only as an intermediate step; milestone claims require physical-device evidence.
+
+### Work deliberately deprioritized
+
+Standalone PE inventory, decoder-coverage percentages, AOT acceptance scans, and additional Metal capability reports are paused unless they directly answer a blocker encountered while executing the game. Existing diagnostics remain in the repository as supporting tools; they are no longer the primary measure of progress.
+
+### Definition of progress
+
+The next meaningful milestone is **the supplied executable advancing through a verified section of its real startup path on the guest runtime**. A diagnostic IPA, successful synthetic tests, or an original procedural city scene does not count as GTA VI gameplay. The project must not claim a playable GTA VI build until the game's own code is running and a playable session has been demonstrated on physical iPad hardware.
