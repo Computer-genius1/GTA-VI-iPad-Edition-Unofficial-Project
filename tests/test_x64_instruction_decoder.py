@@ -1,0 +1,23 @@
+import unittest
+from tools.x64_instruction_decoder import DecodeError, decode_block, decode_one
+
+class X64DecoderTests(unittest.TestCase):
+    def test_common_prologue_and_epilogue(self):
+        ins=decode_block(bytes.fromhex("55 48 89 e5 48 83 ec 20 48 83 c4 20 5d c3"))
+        self.assertEqual([x.size for x in ins],[1,3,4,4,1,1])
+        self.assertEqual(ins[-1].category,"return")
+    def test_rip_relative_load_and_call(self):
+        ins=decode_block(bytes.fromhex("48 8b 05 10 00 00 00 e8 01 00 00 00"))
+        self.assertEqual(ins[0].size,7); self.assertEqual(ins[1].opcode,"call_rel32")
+    def test_conditional_branch_and_immediates(self):
+        ins=decode_block(bytes.fromhex("75 05 0f 84 01 00 00 00 b8 78 56 34 12"))
+        self.assertEqual([x.size for x in ins],[2,6,5])
+    def test_sib_and_displacement(self):
+        self.assertEqual(decode_one(bytes.fromhex("48 8b 44 8b 20")).size,5)
+    def test_reject_unknown_and_truncated(self):
+        with self.assertRaises(DecodeError): decode_one(bytes.fromhex("62"))
+        with self.assertRaises(DecodeError): decode_one(bytes.fromhex("48 8b 05 01"))
+    def test_endbr64(self):
+        self.assertEqual(decode_one(bytes.fromhex("f3 0f 1e fa")).opcode,"endbr64")
+
+if __name__=="__main__": unittest.main()
