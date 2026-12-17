@@ -7,6 +7,7 @@ import Foundation
 /// Full-width multiply and accumulator sign-extension paths are covered by register and mapped-memory tests.
 protocol X64MemoryAccess {
     var gsBaseAddress: UInt64? { get }
+    var guestWorkingSetUsedBytes: UInt64 { get }
     func readUInt8(at address: UInt64) throws -> UInt8
     func readUInt16(at address: UInt64) throws -> UInt16
     func readUInt32(at address: UInt64) throws -> UInt32
@@ -21,6 +22,7 @@ protocol X64MemoryAccess {
 
 extension X64MemoryAccess {
     var gsBaseAddress: UInt64? { nil }
+    var guestWorkingSetUsedBytes: UInt64 { 0 }
 
     /// Memory implementations without a guest heap remain non-allocating by default.
     mutating func allocateGuestMemory(size: Int, alignment: Int, attributes: UInt64) throws -> UInt64? { nil }
@@ -492,19 +494,38 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
             // other flags/arguments remain unsupported.
             let flags = UInt32(truncatingIfNeeded: registers[1])
             let address = registers[2]
-            guard flags == 0x2000_000A, address != 0, (address & 0x07) == 0 else {
-                registers[0] = 0
-                break
-            }
-            guard var guestMemory = memory else {
+            guard address != 0, (address & 0x07) == 0,
+                  var guestMemory = memory else {
                 registers[0] = 0
                 break
             }
             do {
-                for wordIndex in 0..<15 {
-                    let (wordAddress, overflow) = address.addingReportingOverflow(UInt64(wordIndex * 8))
+                if flags == 0x2000_0001 {
+                    // The observed startup caller reads only the first two qwords and
+                    // requires at least 100 MiB of remaining guest budget. Model a
+                    // bounded 512 MiB title budget and report the process model's
+                    // tracked image/stack/TLS/heap usage; this is not Xbox hardware telemetry.
+                    let budget: UInt64 = 512 * 1_024 * 1_024
+                    let used = guestMemory.guestWorkingSetUsedBytes
+                    guard used <= budget else {
+                        registers[0] = 0
+                        break
+                    }
+                    try guestMemory.writeUInt64(budget, at: address)
+                    let (usedAddress, overflow) = address.addingReportingOverflow(8)
                     guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
-                    try guestMemory.writeUInt64(0, at: wordAddress)
+                    try guestMemory.writeUInt64(used, at: usedAddress)
+                } else if flags == 0x2000_000A {
+                    // The out-of-memory recovery path reads a 0x78-byte snapshot.
+                    // Unknown fields remain zero rather than exposing uninitialized guest stack.
+                    for wordIndex in 0..<15 {
+                        let (wordAddress, overflow) = address.addingReportingOverflow(UInt64(wordIndex * 8))
+                        guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+                        try guestMemory.writeUInt64(0, at: wordAddress)
+                    }
+                } else {
+                    registers[0] = 0
+                    break
                 }
                 memory = guestMemory
                 registers[0] = 1
