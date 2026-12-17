@@ -2873,7 +2873,7 @@ struct X64Sandbox {
 
 
 /// Fixed-size synthetic memory region; not a process address space or PE mapper.
-struct X64VirtualMemory: X64MemoryAccess {
+struct X64VirtualMemory: X64MemoryAccess, Sendable {
     enum Access: Equatable { case readOnly, readWrite }
     enum MemoryError: LocalizedError {
         case invalidSize, regionTooLarge, addressOutOfRange, writeDenied
