@@ -2376,6 +2376,22 @@ enum X64SandboxTests {
                       bytes: [0x48,0xBB,0x00,0x40,0x02,0,0,0,0,0, 0xC5,0xFC,0x11,0x03,0xC3],
                       memory: vexMemory) { if case .unsupportedInstruction = $0 { return true }; return false }
 
+        // Real startup code loads 256-bit constants from RIP-relative image data,
+        // then stores them into the XMemAlloc block. Verify the complete data path.
+        var vexDataMemory = try! X64VirtualMemory(baseAddress: 0x1000, size: 0x100)
+        let sourceVector = (0..<32).map { UInt8($0 + 1) }
+        try! vexDataMemory.write(sourceVector, at: 0x1040)
+        try! vexDataMemory.write(Array(repeating: 0xA5, count: 32), at: 0x1080)
+        let vexLoadStore = try! X64Sandbox.execute([
+            0x48,0xBB,0x80,0x10,0,0,0,0,0,0, // RBX = 0x1080
+            0xC5,0xFC,0x10,0x05,0x2E,0,0,0, // VMOVUPS YMM0, [RIP+0x2E] -> 0x1040
+            0xC5,0xFC,0x11,0x03,             // VMOVUPS [RBX], YMM0
+            0xC3
+        ], memory: vexDataMemory, programBaseAddress: 0x1000)
+        let vexLoadedBytes = try! vexLoadStore.memory!.read(at: 0x1080, count: 32)
+        require(vexLoadStore.stoppedByReturn && vexLoadedBytes == sourceVector,
+                "VEX2 VMOVUPS did not copy the real 256-bit guest-memory vector through a RIP-relative load")
+
         // XMemAlloc returns bounded guest-heap addresses, not host pointers.
         var xmemAllocMemory: (any X64MemoryAccess)? = try! X64TestAllocatingMemory()
         var xmemAllocDispatcher = X64GuestImportDispatcher()
