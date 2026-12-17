@@ -46,7 +46,7 @@ def validate(clang: str, objdump: str) -> str:
         raise RuntimeError(f"LLVM could not decode one or more emitted words:\n{output}")
 
     # llvm-objdump may print MOVZ as its preferred 'mov' alias.
-    for mnemonic in (r"\bmov\b", r"\bmovk\b", r"\badd\b", r"\bnop\b", r"\bret\b"):
+    for mnemonic in (r"\bmov\b", r"\bmovk\b", r"\badd\b", r"\bsub\b", r"\band\b", r"\borr\b", r"\beor\b", r"\bnop\b", r"\bret\b"):
         if not re.search(mnemonic, output):
             raise RuntimeError(f"expected AArch64 mnemonic {mnemonic!r} missing:\n{output}")
     return output
