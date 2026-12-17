@@ -158,6 +158,15 @@ enum PEInspectorTests {
         let processHeapRoundTrip = try processMemory.readUInt64(at: processHeapPointer!)
         require(processHeapRoundTrip == 0xA1B2C3D4E5F60718,
                 "PE process memory did not retain guest-heap data")
+        let processHeapReleased = try processMemory.freeGuestMemory(address: processHeapPointer!)
+        require(processHeapReleased,
+                "PE process memory did not release the exact guest-heap allocation")
+        do {
+            _ = try processMemory.readUInt64(at: processHeapPointer!)
+            fatalError("Freed guest-heap memory remained readable")
+        } catch {
+            // Expected: the released address is no longer mapped.
+        }
 
         require(report.importLibraries.count == 1 &&
                 report.importLibraries[0].module == "api-ms-win-core-sysinfo-l1-1-0.dll" &&
