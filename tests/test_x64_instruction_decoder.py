@@ -54,4 +54,9 @@ class X64DecoderTests(unittest.TestCase):
         ins=decode_one(bytes.fromhex("67 8b 44 8b 20"))
         self.assertEqual(ins.size,5)
 
+    def test_legacy_prefix_after_rex_invalidates_rex(self):
+        # REX must be adjacent to the opcode; the later 66 prefix wins.
+        ins=decode_one(bytes.fromhex("48 66 b8 34 12"))
+        self.assertEqual(ins.size,5)
+
 if __name__=="__main__": unittest.main()
