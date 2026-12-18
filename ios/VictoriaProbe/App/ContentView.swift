@@ -33,6 +33,45 @@ struct ContentView: View {
                             .foregroundStyle(.white.opacity(0.68))
                     }
 
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("GET STARTED")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .tracking(2)
+                            .foregroundStyle(.cyan)
+
+                        Text(selectedExecutableURL == nil
+                             ? "Please import your Scarlett Master.exe game file."
+                             : "Game file selected: \\(selectedExecutableURL!.lastPathComponent)")
+                            .font(.system(.title3, design: .rounded, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text("Choose the authorized game executable from the Files app. Victoria will inspect it locally on your iPad.")
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.68))
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Button {
+                            isImportingExecutable = true
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "square.and.arrow.down")
+                                Text(selectedExecutableURL == nil ? "Import Scarlett Master.exe" : "Choose game file")
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                            }
+                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            .foregroundStyle(.black)
+                            .padding(15)
+                            .frame(maxWidth: .infinity)
+                            .background(.cyan, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .disabled(isInspectingExecutable)
+                    }
+                    .padding(18)
+                    .background(.cyan.opacity(0.09), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.cyan.opacity(0.3), lineWidth: 1))
+
                     MetalCanvas()
                         .frame(height: 230)
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -97,7 +136,7 @@ struct ContentView: View {
                             .tracking(2)
                             .foregroundStyle(.cyan)
 
-                        Text("Select your authorized game_scarlett_master.exe copy to inspect its PE32+ headers, imports and SHA-256 locally. The source file is not uploaded, launched, modified or decrypted; experimental loader patches remain in a separate guest-memory overlay.")
+                        Text("Import your authorized game_scarlett_master.exe copy to inspect its PE32+ headers, imports and SHA-256 locally. The source file stays on your iPad; it is not uploaded, launched as native code, modified or decrypted.")
                             .font(.footnote)
                             .foregroundStyle(.white.opacity(0.68))
                             .fixedSize(horizontal: false, vertical: true)
@@ -107,7 +146,7 @@ struct ContentView: View {
                         } label: {
                             HStack {
                                 Image(systemName: "doc.badge.magnifyingglass")
-                                Text("Select executable")
+                                Text("Choose a different game file")
                                 Spacer()
                                 Image(systemName: "chevron.right")
                             }
