@@ -2405,7 +2405,9 @@ enum X64SandboxTests {
             0xC5,0xFC,0x11,0x03,             // VMOVUPS [RBX], YMM0
             0xC3
         ], memory: vexDataMemory, programBaseAddress: 0x1000)
-        let vexLoadedBytes = try! vexLoadStore.memory!.read(at: 0x1080, count: 32)
+        let vexLoadedBytes = try! (0..<4).flatMap { wordIndex in
+            withUnsafeBytes(of: vexLoadStore.memory!.readUInt64(at: 0x1080 + UInt64(wordIndex * 8))) { Array($0) }
+        }
         require(vexLoadStore.stoppedByReturn && vexLoadedBytes == sourceVector,
                 "VEX2 VMOVUPS did not copy the real 256-bit guest-memory vector through a RIP-relative load")
 
