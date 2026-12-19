@@ -147,6 +147,50 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
     case getStdHandle
     case writeFile
     case exitProcess
+    // Single-threaded kernel32 and msvcrt C runtime adapters (see X64GuestCRuntime below).
+    case initializeCriticalSection
+    case deleteCriticalSection
+    case enterCriticalSection
+    case leaveCriticalSection
+    case getLastError
+    case sleep
+    case tlsGetValue
+    case getMainArgs
+    case iobFunc
+    case onExit
+    case exitCRT
+    case cExit
+    case amsgExit
+    case abort
+    case crtLock
+    case crtUnlock
+    case malloc
+    case calloc
+    case free
+    case memcpy
+    case memmove
+    case memset
+    case memcmp
+    case strlen
+    case strcmp
+    case strncmp
+    case strcpy
+    case wcslen
+    case signal
+    case strerror
+    case localeconv
+    case lcCodepageFunc
+    case mbCurMaxFunc
+    case fwrite
+    case fputc
+    case fputs
+    case puts
+    case putchar
+    case fflush
+    case fprintf
+    case printf
+    case vfprintf
+    case vprintf
 
     var guestAddress: UInt64 {
         switch self {
@@ -195,6 +239,49 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
         case .getStdHandle: return 0x0000_7FFF_FF00_3100
         case .writeFile: return 0x0000_7FFF_FF00_3200
         case .exitProcess: return 0x0000_7FFF_FF00_3300
+        case .initializeCriticalSection: return 0x0000_7FFF_FF00_4000
+        case .deleteCriticalSection: return 0x0000_7FFF_FF00_4100
+        case .enterCriticalSection: return 0x0000_7FFF_FF00_4200
+        case .leaveCriticalSection: return 0x0000_7FFF_FF00_4300
+        case .getLastError: return 0x0000_7FFF_FF00_4400
+        case .sleep: return 0x0000_7FFF_FF00_4500
+        case .tlsGetValue: return 0x0000_7FFF_FF00_4600
+        case .getMainArgs: return 0x0000_7FFF_FF00_4700
+        case .iobFunc: return 0x0000_7FFF_FF00_4800
+        case .onExit: return 0x0000_7FFF_FF00_4900
+        case .exitCRT: return 0x0000_7FFF_FF00_4A00
+        case .cExit: return 0x0000_7FFF_FF00_4B00
+        case .amsgExit: return 0x0000_7FFF_FF00_4C00
+        case .abort: return 0x0000_7FFF_FF00_4D00
+        case .crtLock: return 0x0000_7FFF_FF00_4E00
+        case .crtUnlock: return 0x0000_7FFF_FF00_4F00
+        case .malloc: return 0x0000_7FFF_FF00_5000
+        case .calloc: return 0x0000_7FFF_FF00_5100
+        case .free: return 0x0000_7FFF_FF00_5200
+        case .memcpy: return 0x0000_7FFF_FF00_5300
+        case .memmove: return 0x0000_7FFF_FF00_5400
+        case .memset: return 0x0000_7FFF_FF00_5500
+        case .memcmp: return 0x0000_7FFF_FF00_5600
+        case .strlen: return 0x0000_7FFF_FF00_5700
+        case .strcmp: return 0x0000_7FFF_FF00_5800
+        case .strncmp: return 0x0000_7FFF_FF00_5900
+        case .strcpy: return 0x0000_7FFF_FF00_5A00
+        case .wcslen: return 0x0000_7FFF_FF00_5B00
+        case .signal: return 0x0000_7FFF_FF00_5C00
+        case .strerror: return 0x0000_7FFF_FF00_5D00
+        case .localeconv: return 0x0000_7FFF_FF00_5E00
+        case .lcCodepageFunc: return 0x0000_7FFF_FF00_5F00
+        case .mbCurMaxFunc: return 0x0000_7FFF_FF00_6000
+        case .fwrite: return 0x0000_7FFF_FF00_6100
+        case .fputc: return 0x0000_7FFF_FF00_6200
+        case .fputs: return 0x0000_7FFF_FF00_6300
+        case .puts: return 0x0000_7FFF_FF00_6400
+        case .putchar: return 0x0000_7FFF_FF00_6500
+        case .fflush: return 0x0000_7FFF_FF00_6600
+        case .fprintf: return 0x0000_7FFF_FF00_6700
+        case .printf: return 0x0000_7FFF_FF00_6800
+        case .vfprintf: return 0x0000_7FFF_FF00_6900
+        case .vprintf: return 0x0000_7FFF_FF00_6A00
         }
     }
 
@@ -286,6 +373,110 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
             return .writeFile
         case "kernel32.dll!ExitProcess", "api-ms-win-core-processthreads-l1-1-0.dll!ExitProcess":
             return .exitProcess
+        case "kernel32.dll!InitializeCriticalSection":
+            return .initializeCriticalSection
+        case "kernel32.dll!DeleteCriticalSection":
+            return .deleteCriticalSection
+        case "kernel32.dll!EnterCriticalSection":
+            return .enterCriticalSection
+        case "kernel32.dll!LeaveCriticalSection":
+            return .leaveCriticalSection
+        case "kernel32.dll!GetLastError":
+            return .getLastError
+        case "kernel32.dll!Sleep":
+            return .sleep
+        case "kernel32.dll!TlsGetValue":
+            return .tlsGetValue
+        case "msvcrt.dll!__getmainargs":
+            return .getMainArgs
+        case "msvcrt.dll!__iob_func":
+            return .iobFunc
+        case "msvcrt.dll!_onexit":
+            return .onExit
+        case "msvcrt.dll!exit", "msvcrt.dll!_exit":
+            return .exitCRT
+        case "msvcrt.dll!_cexit":
+            return .cExit
+        case "msvcrt.dll!_amsg_exit":
+            return .amsgExit
+        case "msvcrt.dll!abort":
+            return .abort
+        case "msvcrt.dll!_lock":
+            return .crtLock
+        case "msvcrt.dll!_unlock":
+            return .crtUnlock
+        case "msvcrt.dll!malloc":
+            return .malloc
+        case "msvcrt.dll!calloc":
+            return .calloc
+        case "msvcrt.dll!free":
+            return .free
+        case "msvcrt.dll!memcpy":
+            return .memcpy
+        case "msvcrt.dll!memmove":
+            return .memmove
+        case "msvcrt.dll!memset":
+            return .memset
+        case "msvcrt.dll!memcmp":
+            return .memcmp
+        case "msvcrt.dll!strlen":
+            return .strlen
+        case "msvcrt.dll!strcmp":
+            return .strcmp
+        case "msvcrt.dll!strncmp":
+            return .strncmp
+        case "msvcrt.dll!strcpy":
+            return .strcpy
+        case "msvcrt.dll!wcslen":
+            return .wcslen
+        case "msvcrt.dll!signal":
+            return .signal
+        case "msvcrt.dll!strerror":
+            return .strerror
+        case "msvcrt.dll!localeconv":
+            return .localeconv
+        case "msvcrt.dll!___lc_codepage_func":
+            return .lcCodepageFunc
+        case "msvcrt.dll!___mb_cur_max_func":
+            return .mbCurMaxFunc
+        case "msvcrt.dll!fwrite":
+            return .fwrite
+        case "msvcrt.dll!fputc", "msvcrt.dll!putc":
+            return .fputc
+        case "msvcrt.dll!fputs":
+            return .fputs
+        case "msvcrt.dll!puts":
+            return .puts
+        case "msvcrt.dll!putchar":
+            return .putchar
+        case "msvcrt.dll!fflush":
+            return .fflush
+        case "msvcrt.dll!fprintf":
+            return .fprintf
+        case "msvcrt.dll!printf":
+            return .printf
+        case "msvcrt.dll!vfprintf":
+            return .vfprintf
+        case "msvcrt.dll!vprintf":
+            return .vprintf
+        case "kernel32.dll!SetUnhandledExceptionFilter":
+            return .setUnhandledExceptionFilter
+        case "kernel32.dll!GetCurrentThreadId":
+            return .getCurrentThreadId
+        case "kernel32.dll!GetCurrentProcessId":
+            return .getCurrentProcessId
+        case "kernel32.dll!QueryPerformanceCounter":
+            return .queryPerformanceCounter
+        case "kernel32.dll!GetSystemTimeAsFileTime":
+            return .getSystemTimeAsFileTime
+        case "msvcrt.dll!__set_app_type":
+            return .setAppType
+        case "msvcrt.dll!_initterm":
+            return .initterm
+        case "msvcrt.dll!__setusermatherr":
+            return .setUserMathErrorHandler
+        case "msvcrt.dll!_errno":
+            return .errno
         default:
             return nil
         }
@@ -341,6 +532,10 @@ final class X64GuestImportState {
 
 struct X64GuestImportDispatcher: X64ImportDispatch {
     private(set) var registered: [UInt64: X64GuestImportStub] = [:]
+    /// Guest trap addresses written into IAT slots for imports without an adapter,
+    /// so a call reports the exact missing module!symbol instead of a bad branch.
+    private(set) var missingImports: [UInt64: String] = [:]
+    static let missingImportTrapBase: UInt64 = 0x0000_7FFF_FE00_0000
     let environment: PEGuestBootstrapEnvironment
     let state: X64GuestImportState
     var registeredThreadLocalAtexitCallbacks: [UInt64] { state.registeredThreadLocalAtexitCallbacks }
@@ -373,6 +568,10 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
         registered[stub.guestAddress] = stub
     }
 
+    mutating func registerMissingImport(_ name: String, at trapAddress: UInt64) {
+        missingImports[trapAddress] = name
+    }
+
     mutating func configure(
         codeWindow: [UInt8],
         codeBaseAddress: UInt64,
@@ -390,6 +589,9 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
         registers: inout [UInt64],
         memory: inout (any X64MemoryAccess)?
     ) throws -> X64ImportDispatchOutcome {
+        if let missing = missingImports[target] {
+            throw X64Sandbox.SandboxError.missingImport(missing)
+        }
         guard let stub = registered[target] else {
             guard isCall, let codeWindowProvider else { return .notHandled }
             guard state.nestedGuestCallDepth < Self.maximumNestedGuestCallDepth,
@@ -876,6 +1078,54 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
         case .exitProcess:
             state.exitCode = UInt32(truncatingIfNeeded: registers[1])
             return .exitProcess
+        case .initializeCriticalSection,
+             .deleteCriticalSection,
+             .enterCriticalSection,
+             .leaveCriticalSection,
+             .getLastError,
+             .sleep,
+             .tlsGetValue,
+             .getMainArgs,
+             .iobFunc,
+             .onExit,
+             .exitCRT,
+             .cExit,
+             .amsgExit,
+             .abort,
+             .crtLock,
+             .crtUnlock,
+             .malloc,
+             .calloc,
+             .free,
+             .memcpy,
+             .memmove,
+             .memset,
+             .memcmp,
+             .strlen,
+             .strcmp,
+             .strncmp,
+             .strcpy,
+             .wcslen,
+             .signal,
+             .strerror,
+             .localeconv,
+             .lcCodepageFunc,
+             .mbCurMaxFunc,
+             .fwrite,
+             .fputc,
+             .fputs,
+             .puts,
+             .putchar,
+             .fflush,
+             .fprintf,
+             .printf,
+             .vfprintf,
+             .vprintf:
+            if let outcome = try invokeCRuntime(
+                stub, isCall: isCall, registers: &registers, memory: &memory
+            ) {
+                return outcome
+            }
         }
         // An indirect JMP through an import thunk is a tail call. After the
         // adapter runs, the interpreter must return from the current guest frame.
@@ -1059,6 +1309,7 @@ struct X64Sandbox {
         case invalidBranchTarget, invalidEntryOffset, stackUnderflow, stackOverflow, memoryNotMapped, effectiveAddressOverflow
         case invalidInitializerRange, initializerTableLimitExceeded, importDispatchDepthExceeded, invalidInitialRegisterCount
         case guestProcessTerminated(String)
+        case missingImport(String)
 
         var errorDescription: String? {
             switch self {
@@ -1081,6 +1332,7 @@ struct X64Sandbox {
             case .importDispatchDepthExceeded: return "Nested guest import dispatch exceeded its safety depth."
             case .invalidInitialRegisterCount: return "The initial guest register file must contain exactly sixteen values."
             case .guestProcessTerminated(let reason): return "Guest process terminated: \(reason)"
+            case .missingImport(let name): return "The guest called \(name), which the engine does not provide yet."
             }
         }
     }
@@ -1181,6 +1433,10 @@ struct X64Sandbox {
                     useGS = true
                 } else if prefix == 0x64 {
                     throw SandboxError.unsupportedInstruction("FS segment override")
+                } else if prefix == 0xF0 {
+                    // LOCK: the interpreter runs one guest thread and completes each
+                    // read-modify-write before the next instruction, so it is already atomic.
+                    rex = 0
                 } else if prefix >= 0x40 && prefix <= 0x4F {
                     rex = prefix
                 } else {
@@ -1297,7 +1553,7 @@ struct X64Sandbox {
 
             // Do not silently execute 16-bit forms using 32-bit semantics.
             // Only the explicitly implemented MOV forms accept operand-size override.
-            let supportsOperand16 = [UInt8(0x88),0x89,0x8A,0x8B,0x98,0x99,0xC6,0xC7,0x90,0x0F].contains(opcode) || (opcode >= 0xB8 && opcode <= 0xBF)
+            let supportsOperand16 = [UInt8(0x88),0x89,0x8A,0x8B,0x98,0x99,0xC6,0xC7,0x90,0x0F,0x81,0x83,0x05,0x0D,0x25,0x2D,0x35,0x3D,0xA9].contains(opcode) || (opcode >= 0xB8 && opcode <= 0xBF)
             guard !operand16 || supportsOperand16 else {
                 throw SandboxError.unsupportedInstruction("16-bit operand-size override for opcode 0x\(String(format: "%02X", opcode))")
             }
@@ -2397,8 +2653,142 @@ struct X64Sandbox {
             }
 
             // Group-1 immediate arithmetic on register or mapped-memory operands.
+            // FNINIT (DB E3). No other x87 state is modelled, so resetting it to the
+            // default control word has no observable effect; other x87 forms still fail closed.
+            if opcode == 0xDB && ip < bytes.count && bytes[ip] == 0xE3 {
+                ip += 1
+                executed += 1
+                continue
+            }
+
+            // Accumulator-immediate forms: ADD/OR/AND/SUB/XOR/CMP AL|AX|EAX|RAX, imm and TEST.
+            let accumulatorOperations: [UInt8: UInt8] = [
+                0x04: 0, 0x05: 0, 0x0C: 1, 0x0D: 1, 0x24: 4, 0x25: 4,
+                0x2C: 5, 0x2D: 5, 0x34: 6, 0x35: 6, 0x3C: 7, 0x3D: 7, 0xA8: 8, 0xA9: 8
+            ]
+            if let operation = accumulatorOperations[opcode] {
+                let byteForm = (opcode & 1) == 0
+                let width64 = !byteForm && !operand16 && (rex & 0x08) != 0
+                let rax = Register.rax.rawValue
+                if byteForm || operand16 {
+                    let bits: UInt64 = byteForm ? 8 : 16
+                    let shift = 32 - bits
+                    let mask: UInt64 = (1 << bits) - 1
+                    let immediate: UInt64
+                    if byteForm {
+                        immediate = UInt64(try readByte(bytes, at: &ip))
+                    } else {
+                        let low = try readByte(bytes, at: &ip)
+                        let high = try readByte(bytes, at: &ip)
+                        immediate = UInt64(low) | (UInt64(high) << 8)
+                    }
+                    let outcome = try applyArithmetic(operation, lhs: (registers[rax] & mask) << shift,
+                                                      rhs: immediate << shift, width64: false, flags: &flags)
+                    let result = (outcome.value >> shift) & mask
+                    flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
+                    if outcome.writes { registers[rax] = (registers[rax] & ~mask) | result }
+                } else {
+                    let raw = try readUInt32(bytes, at: &ip)
+                    let immediate = width64 ? UInt64(bitPattern: Int64(Int32(bitPattern: raw))) : UInt64(raw)
+                    let outcome = try applyArithmetic(operation, lhs: width64 ? registers[rax] : registers[rax] & 0xFFFF_FFFF,
+                                                      rhs: immediate, width64: width64, flags: &flags)
+                    if outcome.writes {
+                        registers[rax] = width64 ? outcome.value : outcome.value & 0xFFFF_FFFF
+                    }
+                }
+                executed += 1
+                continue
+            }
+
+            // 8-bit ADD/OR/AND/SUB/XOR/CMP r/m8, imm8 (opcode 80). Same exact-flags technique
+            // as the 16-bit forms, with the operand in the top byte of a 32-bit value.
+            if opcode == 0x80 {
+                let modRM = try readByte(bytes, at: &ip)
+                let mode = modRM >> 6
+                let operation = (modRM >> 3) & 7
+                guard [0, 1, 4, 5, 6, 7].contains(operation) else {
+                    throw SandboxError.unsupportedInstruction("8-bit ADC/SBB with immediate")
+                }
+                let index = Int(modRM & 7) + ((rex & 0x01) == 0 ? 0 : 8)
+                var mapped = memoryState
+                let address: UInt64?
+                let lhs: UInt8
+                if mode == 0b11 {
+                    address = nil
+                    lhs = byteRegisterValue(index: index, hasREX: rex != 0, registers: registers)
+                } else {
+                    guard mapped != nil else { throw SandboxError.memoryNotMapped }
+                    address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                    rmLow: Int(modRM & 7), rex: rex, registers: registers,
+                                                    programBaseAddress: programBaseAddress, segmentBase: segmentBase)
+                    lhs = try mapped!.readUInt8(at: address!)
+                }
+                let immediate = try readByte(bytes, at: &ip)
+                let outcome = try applyArithmetic(operation, lhs: UInt64(lhs) << 24, rhs: UInt64(immediate) << 24,
+                                                  width64: false, flags: &flags)
+                let result = UInt8(truncatingIfNeeded: outcome.value >> 24)
+                flags.parity = result.nonzeroBitCount % 2 == 0
+                if outcome.writes {
+                    if let address {
+                        try mapped!.writeUInt8(result, at: address)
+                    } else {
+                        setByteRegisterValue(result, index: index, hasREX: rex != 0, registers: &registers)
+                    }
+                }
+                memoryState = mapped
+                executed += 1
+                continue
+            }
+
+            if (opcode == 0x81 || opcode == 0x83) && operand16 {
+                // 16-bit ADD/OR/AND/SUB/XOR/CMP r/m16, imm. Operands are placed in the upper
+                // half of a 32-bit value so the 32-bit flag logic yields exact 16-bit
+                // carry/overflow/sign/zero; parity is recomputed from the real low byte.
+                let modRM = try readByte(bytes, at: &ip)
+                let mode = modRM >> 6
+                let operation = (modRM >> 3) & 7
+                guard [0, 1, 4, 5, 6, 7].contains(operation) else {
+                    throw SandboxError.unsupportedInstruction("16-bit ADC/SBB with immediate")
+                }
+                let destination = Int(modRM & 7) + ((rex & 0x01) == 0 ? 0 : 8)
+                var mapped = memoryState
+                let address: UInt64?
+                let lhs: UInt16
+                if mode == 0b11 {
+                    address = nil
+                    lhs = UInt16(truncatingIfNeeded: registers[destination])
+                } else {
+                    guard mapped != nil else { throw SandboxError.memoryNotMapped }
+                    address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
+                                                    rmLow: Int(modRM & 7), rex: rex, registers: registers,
+                                                    programBaseAddress: programBaseAddress, segmentBase: segmentBase)
+                    lhs = try mapped!.readUInt16(at: address!)
+                }
+                let immediate: UInt16
+                if opcode == 0x83 {
+                    immediate = UInt16(bitPattern: Int16(Int8(bitPattern: try readByte(bytes, at: &ip))))
+                } else {
+                    let low = try readByte(bytes, at: &ip)
+                    let high = try readByte(bytes, at: &ip)
+                    immediate = UInt16(low) | (UInt16(high) << 8)
+                }
+                let outcome = try applyArithmetic(operation, lhs: UInt64(lhs) << 16, rhs: UInt64(immediate) << 16,
+                                                  width64: false, flags: &flags)
+                let result = UInt16(truncatingIfNeeded: outcome.value >> 16)
+                flags.parity = UInt8(truncatingIfNeeded: result).nonzeroBitCount % 2 == 0
+                if outcome.writes {
+                    if let address {
+                        try mapped!.writeUInt16(result, at: address)
+                    } else {
+                        registers[destination] = (registers[destination] & ~UInt64(0xFFFF)) | UInt64(result)
+                    }
+                }
+                memoryState = mapped
+                executed += 1
+                continue
+            }
+
             if opcode == 0x81 || opcode == 0x83 {
-                guard !operand16 else { throw SandboxError.unsupportedAddressingMode }
                 let modRM = try readByte(bytes, at: &ip)
                 let mode = modRM >> 6
                 let operation = (modRM >> 3) & 7
@@ -2592,11 +2982,12 @@ struct X64Sandbox {
                 continue
             }
 
-            // LEA computes a bounded effective address without reading memory.
+            // LEA computes an effective address without reading memory.
             if opcode == 0x8D {
                 guard mode != 0b11 else { throw SandboxError.unsupportedAddressingMode }
                 let address = try effectiveAddress(bytes: bytes, ip: &ip, mod: mode,
-                                                   rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress, segmentBase: 0)
+                                                   rmLow: rmLow, rex: rex, registers: registers, programBaseAddress: programBaseAddress,
+                                                   segmentBase: 0, wrapping: true)
                 registers[reg] = (rex & 0x08) != 0 ? address : UInt64(UInt32(truncatingIfNeeded: address))
                 executed += 1
                 continue
@@ -2907,6 +3298,8 @@ struct X64Sandbox {
         case 0x5: return !flags.zero
         case 0x6: return flags.carry || flags.zero
         case 0x7: return !flags.carry && !flags.zero
+        case 0x8: return flags.sign
+        case 0x9: return !flags.sign
         case 0xA: return flags.parity
         case 0xB: return !flags.parity
         case 0xC: return flags.sign != flags.overflow
@@ -2960,7 +3353,7 @@ struct X64Sandbox {
     private static func effectiveAddress(
         bytes: [UInt8], ip: inout Int, mod: UInt8, rmLow: Int,
         rex: UInt8, registers: [UInt64], programBaseAddress: UInt64,
-        segmentBase: UInt64 = 0
+        segmentBase: UInt64 = 0, wrapping: Bool = false
     ) throws -> UInt64 {
         var base: UInt64 = 0
         var indexValue: UInt64 = 0
@@ -3005,6 +3398,12 @@ struct X64Sandbox {
             displacement += Int64(Int8(bitPattern: try readByte(bytes, at: &ip)))
         } else if mod == 2 {
             displacement += Int64(Int32(bitPattern: try readUInt32(bytes, at: &ip)))
+        }
+
+        if wrapping {
+            // LEA is plain modular arithmetic on x86-64: it never accesses memory, so
+            // results such as 0 - 2 wrap instead of being rejected as bad addresses.
+            return base &+ indexValue &* UInt64(scale) &+ UInt64(bitPattern: displacement) &+ segmentBase
         }
 
         let (scaledIndex, multiplyOverflow) = indexValue.multipliedReportingOverflow(by: UInt64(scale))
@@ -3237,4 +3636,481 @@ struct SelfTest: Identifiable {
     let passed: Bool
     let detail: String
     var id: String { name }
+}
+
+// MARK: - Guest C runtime data
+
+/// Fixed guest addresses for C runtime data that programs import as variables
+/// (for example msvcrt `_fmode` or the `__iob_func` stdio table), plus small
+/// adapter-owned buffers. The process memory model maps this page read/write.
+enum X64GuestRuntimeData {
+    static let baseAddress: UInt64 = 0x0000_7FFE_5000_0000
+    static let size = 4_096
+    /// msvcrt FILE array: stdin, stdout, stderr, 0x30 bytes each.
+    static let iobAddress: UInt64 = baseAddress
+    static let fileStructureSize: UInt64 = 0x30
+    static let stdinAddress = iobAddress
+    static let stdoutAddress = iobAddress + fileStructureSize
+    static let stderrAddress = iobAddress + 2 * fileStructureSize
+    static let fmodeAddress: UInt64 = baseAddress + 0x100
+    static let commodeAddress: UInt64 = baseAddress + 0x108
+    /// `__initenv` is a `char**` variable that points at an empty, null-terminated environment.
+    static let initenvAddress: UInt64 = baseAddress + 0x110
+    static let environmentArrayAddress: UInt64 = baseAddress + 0x120
+    static let lconvAddress: UInt64 = baseAddress + 0x200
+    static let decimalPointAddress: UInt64 = baseAddress + 0x280
+    static let emptyStringAddress: UInt64 = baseAddress + 0x282
+    static let strerrorBufferAddress: UInt64 = baseAddress + 0x300
+    static let strerrorBufferSize = 256
+
+    /// Guest addresses for imports that are data rather than functions.
+    static func dataImportAddress(module: String, symbol: String) -> UInt64? {
+        switch "\(module.lowercased())!\(symbol)" {
+        case "msvcrt.dll!_fmode": return fmodeAddress
+        case "msvcrt.dll!_commode": return commodeAddress
+        case "msvcrt.dll!__initenv": return initenvAddress
+        default: return nil
+        }
+    }
+
+    /// Initial contents written into the runtime data page.
+    static func initialize(_ memory: inout X64VirtualMemory) throws {
+        try memory.writeUInt64(environmentArrayAddress, at: initenvAddress)
+        try memory.writeUInt64(0, at: environmentArrayAddress)
+        // struct lconv: decimal_point, thousands_sep, grouping are the first three pointers.
+        try memory.writeUInt64(decimalPointAddress, at: lconvAddress)
+        try memory.writeUInt64(emptyStringAddress, at: lconvAddress + 8)
+        try memory.writeUInt64(emptyStringAddress, at: lconvAddress + 16)
+        try memory.write([0x2E, 0x00, 0x00], at: decimalPointAddress)
+    }
+}
+
+// MARK: - Guest C runtime adapters
+
+/// Host-side implementations of a small msvcrt/kernel32 subset for single-threaded
+/// guest programs. Output goes to the captured guest console; nothing touches host files.
+/// Known limits: one guest thread (locks are no-ops), exit() does not run atexit callbacks,
+/// and printf rejects %n and wide-character conversions.
+extension X64GuestImportDispatcher {
+    static let maximumGuestStringBytes = 1_048_576
+    static let maximumGuestCopyBytes = 16_777_216
+
+    /// Win64 integer argument `index` at adapter entry. Calls through an IAT slot do not
+    /// push a return address before the adapter runs; tail jumps through a thunk do.
+    func win64Argument(
+        _ index: Int, isCall: Bool, registers: [UInt64], memory: any X64MemoryAccess
+    ) throws -> UInt64 {
+        switch index {
+        case 0: return registers[X64Sandbox.Register.rcx.rawValue]
+        case 1: return registers[X64Sandbox.Register.rdx.rawValue]
+        case 2: return registers[X64Sandbox.Register.r8.rawValue]
+        case 3: return registers[X64Sandbox.Register.r9.rawValue]
+        default:
+            let offset = UInt64(index * 8 + (isCall ? 0 : 8))
+            let (address, overflow) = registers[X64Sandbox.Register.rsp.rawValue].addingReportingOverflow(offset)
+            guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+            return try memory.readUInt64(at: address)
+        }
+    }
+
+    static func guestAddress(_ base: UInt64, plus offset: Int) throws -> UInt64 {
+        let (address, overflow) = base.addingReportingOverflow(UInt64(offset))
+        guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+        return address
+    }
+
+    static func readCString(at address: UInt64, memory: any X64MemoryAccess, limit: Int? = nil) throws -> [UInt8] {
+        var bytes: [UInt8] = []
+        let cap = limit ?? maximumGuestStringBytes
+        while bytes.count < cap {
+            let byte = try memory.readUInt8(at: guestAddress(address, plus: bytes.count))
+            if byte == 0 { return bytes }
+            bytes.append(byte)
+        }
+        if limit != nil { return bytes }
+        throw X64Sandbox.SandboxError.guestProcessTerminated("A guest string exceeded \(cap) bytes without a terminator.")
+    }
+
+    static func readBytes(at address: UInt64, count: Int, memory: any X64MemoryAccess) throws -> [UInt8] {
+        guard count >= 0, count <= maximumGuestCopyBytes else {
+            throw X64Sandbox.SandboxError.guestProcessTerminated("A guest memory operation exceeded \(maximumGuestCopyBytes) bytes.")
+        }
+        return try (0..<count).map { try memory.readUInt8(at: guestAddress(address, plus: $0)) }
+    }
+
+    static func writeBytes(_ bytes: [UInt8], at address: UInt64, memory: inout any X64MemoryAccess) throws {
+        for (offset, byte) in bytes.enumerated() {
+            try memory.writeUInt8(byte, at: guestAddress(address, plus: offset))
+        }
+    }
+
+    /// Appends bytes to stdout/stderr. Returns false for any other stream.
+    func writeToStream(_ stream: UInt64, _ bytes: [UInt8]) -> Bool {
+        guard stream == X64GuestRuntimeData.stdoutAddress || stream == X64GuestRuntimeData.stderrAddress else {
+            return false
+        }
+        appendConsoleOutput(bytes)
+        return true
+    }
+
+    func appendConsoleOutput(_ bytes: [UInt8]) {
+        let room = X64GuestImportState.maximumConsoleOutputBytes - state.consoleOutput.count
+        if bytes.count > room {
+            state.consoleOutput.append(contentsOf: bytes.prefix(max(0, room)))
+            state.consoleOutputTruncated = true
+        } else {
+            state.consoleOutput.append(contentsOf: bytes)
+        }
+    }
+
+    mutating func invokeCRuntime(
+        _ stub: X64GuestImportStub,
+        isCall: Bool,
+        registers: inout [UInt64],
+        memory: inout (any X64MemoryAccess)?
+    ) throws -> X64ImportDispatchOutcome? {
+        guard var guestMemory = memory else { throw X64Sandbox.SandboxError.memoryNotMapped }
+        defer { memory = guestMemory }
+        let snapshot = registers
+        func arg(_ index: Int) throws -> UInt64 {
+            try win64Argument(index, isCall: isCall, registers: snapshot, memory: guestMemory)
+        }
+        func returnValue(_ value: UInt64) { registers[X64Sandbox.Register.rax.rawValue] = value }
+        func returnInt(_ value: Int) { returnValue(UInt64(bitPattern: Int64(value))) }
+        func exitGuest(_ code: UInt32) -> X64ImportDispatchOutcome {
+            state.exitCode = code
+            registers[X64Sandbox.Register.rcx.rawValue] = UInt64(code)
+            return .exitProcess
+        }
+
+        switch stub {
+        case .initializeCriticalSection, .deleteCriticalSection, .enterCriticalSection, .leaveCriticalSection,
+             .crtLock, .crtUnlock, .sleep:
+            // One guest thread: there is no contention, so locks and Sleep complete immediately.
+            returnValue(0)
+        case .getLastError:
+            returnValue(UInt64(state.lastError))
+        case .tlsGetValue:
+            // No dynamic TLS slots are allocated yet; every slot reads as empty.
+            state.lastError = 0
+            returnValue(0)
+        case .getMainArgs:
+            // __getmainargs(int *argc, char ***argv, char ***env, int wildcard, _startupinfo *info)
+            let argc = try guestMemory.readUInt32(at: environment.argcVariableAddress)
+            let argv = try guestMemory.readUInt64(at: environment.argvPointerVariableAddress)
+            try guestMemory.writeUInt32(argc, at: try arg(0))
+            try guestMemory.writeUInt64(argv, at: try arg(1))
+            try guestMemory.writeUInt64(X64GuestRuntimeData.environmentArrayAddress, at: try arg(2))
+            returnValue(0)
+        case .iobFunc:
+            returnValue(X64GuestRuntimeData.iobAddress)
+        case .onExit:
+            state.onExitCallbacks.append(try arg(0))
+            returnValue(try arg(0)) // _onexit returns the registered function on success.
+        case .exitCRT:
+            return exitGuest(UInt32(truncatingIfNeeded: try arg(0)))
+        case .cExit:
+            returnValue(0)
+        case .amsgExit:
+            return exitGuest(255)
+        case .abort:
+            return exitGuest(3)
+        case .malloc, .calloc:
+            var size = try arg(0)
+            if stub == .calloc {
+                let (total, overflow) = size.multipliedReportingOverflow(by: try arg(1))
+                guard !overflow else { returnValue(0); break }
+                size = total
+            }
+            // Heap regions start zero-filled, which also satisfies calloc.
+            guard size <= UInt64(X64GuestHeap.maximumAllocationBytes) else { returnValue(0); break }
+            let pointer = try guestMemory.allocateGuestMemory(size: Int(max(size, 1)), alignment: 16, attributes: 0)
+            returnValue(pointer ?? 0)
+        case .free:
+            let pointer = try arg(0)
+            if pointer != 0 {
+                guard try guestMemory.freeGuestMemory(address: pointer, attributes: 0) else {
+                    throw X64Sandbox.SandboxError.guestProcessTerminated(
+                        "free() was called with 0x\(String(pointer, radix: 16)), which is not a live heap allocation."
+                    )
+                }
+            }
+        case .memcpy, .memmove:
+            let destination = try arg(0)
+            let bytes = try Self.readBytes(at: try arg(1), count: Int(clamping: try arg(2)), memory: guestMemory)
+            try Self.writeBytes(bytes, at: destination, memory: &guestMemory)
+            returnValue(destination)
+        case .memset:
+            let destination = try arg(0)
+            let count = Int(clamping: try arg(2))
+            guard count <= Self.maximumGuestCopyBytes else {
+                throw X64Sandbox.SandboxError.guestProcessTerminated("memset exceeded \(Self.maximumGuestCopyBytes) bytes.")
+            }
+            try Self.writeBytes(Array(repeating: UInt8(truncatingIfNeeded: try arg(1)), count: count),
+                                at: destination, memory: &guestMemory)
+            returnValue(destination)
+        case .memcmp:
+            let count = Int(clamping: try arg(2))
+            let left = try Self.readBytes(at: try arg(0), count: count, memory: guestMemory)
+            let right = try Self.readBytes(at: try arg(1), count: count, memory: guestMemory)
+            returnInt(Self.compare(left, right))
+        case .strlen:
+            returnInt(try Self.readCString(at: try arg(0), memory: guestMemory).count)
+        case .strcmp:
+            returnInt(Self.compare(try Self.readCString(at: try arg(0), memory: guestMemory),
+                                   try Self.readCString(at: try arg(1), memory: guestMemory)))
+        case .strncmp:
+            let limit = Int(clamping: try arg(2))
+            returnInt(Self.compare(try Self.readCString(at: try arg(0), memory: guestMemory, limit: limit),
+                                   try Self.readCString(at: try arg(1), memory: guestMemory, limit: limit)))
+        case .strcpy:
+            let destination = try arg(0)
+            try Self.writeBytes(try Self.readCString(at: try arg(1), memory: guestMemory) + [0],
+                                at: destination, memory: &guestMemory)
+            returnValue(destination)
+        case .wcslen:
+            let start = try arg(0)
+            var count = 0
+            while try guestMemory.readUInt16(at: Self.guestAddress(start, plus: count * 2)) != 0 {
+                count += 1
+                guard count < Self.maximumGuestStringBytes else {
+                    throw X64Sandbox.SandboxError.guestProcessTerminated("A guest wide string had no terminator.")
+                }
+            }
+            returnInt(count)
+        case .signal:
+            returnValue(0) // SIG_DFL: no host signals are delivered to the guest.
+        case .strerror:
+            let message = Array("Unknown error \(Int32(truncatingIfNeeded: try arg(0)))".utf8)
+                .prefix(X64GuestRuntimeData.strerrorBufferSize - 1)
+            try Self.writeBytes(Array(message) + [0], at: X64GuestRuntimeData.strerrorBufferAddress, memory: &guestMemory)
+            returnValue(X64GuestRuntimeData.strerrorBufferAddress)
+        case .localeconv:
+            returnValue(X64GuestRuntimeData.lconvAddress)
+        case .lcCodepageFunc:
+            returnValue(0) // "C" locale.
+        case .mbCurMaxFunc:
+            returnValue(1)
+        case .fwrite:
+            let (total, overflow) = (try arg(1)).multipliedReportingOverflow(by: try arg(2))
+            guard !overflow else { returnValue(0); break }
+            let bytes = try Self.readBytes(at: try arg(0), count: Int(clamping: total), memory: guestMemory)
+            let size = try arg(1)
+            returnValue(writeToStream(try arg(3), bytes) && size != 0 ? try arg(2) : 0)
+        case .fputc:
+            let character = UInt8(truncatingIfNeeded: try arg(0))
+            returnInt(writeToStream(try arg(1), [character]) ? Int(character) : -1)
+        case .putchar:
+            let character = UInt8(truncatingIfNeeded: try arg(0))
+            appendConsoleOutput([character])
+            returnInt(Int(character))
+        case .fputs:
+            returnInt(writeToStream(try arg(1), try Self.readCString(at: try arg(0), memory: guestMemory)) ? 0 : -1)
+        case .puts:
+            appendConsoleOutput(try Self.readCString(at: try arg(0), memory: guestMemory) + [0x0A])
+            returnValue(0)
+        case .fflush:
+            returnValue(0) // Console output is captured unbuffered.
+        case .printf, .vprintf, .fprintf, .vfprintf:
+            let usesStream = stub == .fprintf || stub == .vfprintf
+            let stream = usesStream ? try arg(0) : X64GuestRuntimeData.stdoutAddress
+            let formatIndex = usesStream ? 1 : 0
+            let format = try Self.readCString(at: try arg(formatIndex), memory: guestMemory)
+            var nextIndex = formatIndex + 1
+            let vaList = stub == .vprintf || stub == .vfprintf ? try arg(formatIndex + 1) : nil
+            var vaOffset = 0
+            let memorySnapshot = guestMemory
+            let output = try Self.formatPrintf(format, memory: memorySnapshot) {
+                if let vaList {
+                    // Win64 va_list is a pointer to consecutive 8-byte argument slots.
+                    defer { vaOffset += 8 }
+                    return try memorySnapshot.readUInt64(at: Self.guestAddress(vaList, plus: vaOffset))
+                }
+                defer { nextIndex += 1 }
+                return try self.win64Argument(nextIndex, isCall: isCall, registers: snapshot, memory: memorySnapshot)
+            }
+            returnInt(writeToStream(stream, output) ? output.count : -1)
+        default:
+            return nil
+        }
+        return nil
+    }
+
+    static func compare(_ left: [UInt8], _ right: [UInt8]) -> Int {
+        for (a, b) in zip(left, right) where a != b {
+            return a < b ? -1 : 1
+        }
+        return left.count == right.count ? 0 : (left.count < right.count ? -1 : 1)
+    }
+
+    /// msvcrt-compatible printf formatting for the common conversions:
+    /// d i u x X o c s p % and f F e E g G, with flags, width, precision and length modifiers.
+    static func formatPrintf(
+        _ format: [UInt8],
+        memory: any X64MemoryAccess,
+        nextArgument: () throws -> UInt64
+    ) throws -> [UInt8] {
+        var output: [UInt8] = []
+        var index = 0
+        func unsupported(_ detail: String) -> Error {
+            X64Sandbox.SandboxError.guestProcessTerminated("printf conversion not supported: \(detail)")
+        }
+        while index < format.count {
+            let byte = format[index]
+            index += 1
+            guard byte == UInt8(ascii: "%") else { output.append(byte); continue }
+            guard index < format.count else { break }
+
+            var leftAlign = false, plus = false, space = false, alternate = false, zeroPad = false
+            flagLoop: while index < format.count {
+                switch format[index] {
+                case UInt8(ascii: "-"): leftAlign = true
+                case UInt8(ascii: "+"): plus = true
+                case UInt8(ascii: " "): space = true
+                case UInt8(ascii: "#"): alternate = true
+                case UInt8(ascii: "0"): zeroPad = true
+                default: break flagLoop
+                }
+                index += 1
+            }
+            func readNumber() throws -> Int? {
+                if index < format.count, format[index] == UInt8(ascii: "*") {
+                    index += 1
+                    return Int(Int32(truncatingIfNeeded: try nextArgument()))
+                }
+                var value: Int?
+                while index < format.count, format[index] >= 0x30, format[index] <= 0x39 {
+                    value = min((value ?? 0) * 10 + Int(format[index] - 0x30), 4_096)
+                    index += 1
+                }
+                return value
+            }
+            var width = try readNumber() ?? 0
+            if width < 0 { leftAlign = true; width = -width }
+            var precision: Int?
+            if index < format.count, format[index] == UInt8(ascii: ".") {
+                index += 1
+                precision = max(0, try readNumber() ?? 0)
+            }
+
+            var bits = 32
+            func consume(_ text: String) -> Bool {
+                let bytes = Array(text.utf8)
+                guard index + bytes.count <= format.count, Array(format[index..<index + bytes.count]) == bytes else { return false }
+                index += bytes.count
+                return true
+            }
+            if consume("I64") || consume("ll") || consume("z") || consume("j") || consume("t") || consume("I") {
+                bits = 64
+            } else if consume("I32") || consume("l") || consume("L") {
+                bits = 32
+            } else if consume("hh") {
+                bits = 8
+            } else if consume("h") {
+                bits = 16
+            }
+            guard index < format.count else { break }
+            let conversion = format[index]
+            index += 1
+
+            var body: [UInt8]
+            var prefix: [UInt8] = []
+            var numericZeroPad = zeroPad && !leftAlign
+            switch conversion {
+            case UInt8(ascii: "%"):
+                output.append(conversion)
+                continue
+            case UInt8(ascii: "d"), UInt8(ascii: "i"):
+                let raw = try nextArgument()
+                let value: Int64
+                switch bits {
+                case 8: value = Int64(Int8(truncatingIfNeeded: raw))
+                case 16: value = Int64(Int16(truncatingIfNeeded: raw))
+                case 32: value = Int64(Int32(truncatingIfNeeded: raw))
+                default: value = Int64(bitPattern: raw)
+                }
+                body = Array(String(value.magnitude).utf8)
+                prefix = value < 0 ? [0x2D] : plus ? [0x2B] : space ? [0x20] : []
+                if let precision {
+                    numericZeroPad = false
+                    if precision == 0 && value == 0 { body = [] }
+                    body = Array(repeating: 0x30, count: max(0, precision - body.count)) + body
+                }
+            case UInt8(ascii: "u"), UInt8(ascii: "x"), UInt8(ascii: "X"), UInt8(ascii: "o"):
+                let raw = try nextArgument()
+                let value = bits == 64 ? raw : raw & ((UInt64(1) << UInt64(bits)) - 1)
+                let radix = conversion == UInt8(ascii: "o") ? 8 : conversion == UInt8(ascii: "u") ? 10 : 16
+                body = Array(String(value, radix: radix, uppercase: conversion == UInt8(ascii: "X")).utf8)
+                if alternate && value != 0 {
+                    if radix == 16 { prefix = conversion == UInt8(ascii: "X") ? [0x30, 0x58] : [0x30, 0x78] }
+                    if radix == 8 { body = [0x30] + body }
+                }
+                if let precision {
+                    numericZeroPad = false
+                    if precision == 0 && value == 0 { body = [] }
+                    body = Array(repeating: 0x30, count: max(0, precision - body.count)) + body
+                }
+            case UInt8(ascii: "p"):
+                // msvcrt prints pointers as 16 uppercase hexadecimal digits.
+                let hex = Array(String(try nextArgument(), radix: 16, uppercase: true).utf8)
+                body = Array(repeating: 0x30, count: 16 - hex.count) + hex
+                numericZeroPad = false
+            case UInt8(ascii: "c"):
+                body = [UInt8(truncatingIfNeeded: try nextArgument())]
+                numericZeroPad = false
+            case UInt8(ascii: "s"):
+                let pointer = try nextArgument()
+                body = pointer == 0
+                    ? Array("(null)".utf8)
+                    : try readCString(at: pointer, memory: memory, limit: precision)
+                if let precision { body = Array(body.prefix(precision)) }
+                numericZeroPad = false
+            case UInt8(ascii: "f"), UInt8(ascii: "F"), UInt8(ascii: "e"), UInt8(ascii: "E"),
+                 UInt8(ascii: "g"), UInt8(ascii: "G"):
+                // Win64 varargs pass doubles in integer slots as raw bit patterns.
+                let value = Double(bitPattern: try nextArgument())
+                var spec = "%"
+                if plus { spec += "+" } else if space { spec += " " }
+                if alternate { spec += "#" }
+                if let precision { spec += ".\(precision)" }
+                spec += String(UnicodeScalar(conversion))
+                var text = String(format: spec, value)
+                // msvcrt.dll prints at least three exponent digits (1.5e+003), unlike C99 libraries.
+                if let marker = text.lastIndex(where: { $0 == "e" || $0 == "E" }),
+                   text.index(after: marker) < text.endIndex,
+                   "+-".contains(text[text.index(after: marker)]) {
+                    let digitsStart = text.index(marker, offsetBy: 2)
+                    let digits = text[digitsStart...]
+                    if digits.count < 3, digits.allSatisfy(\.isNumber) {
+                        text.replaceSubrange(digitsStart..., with: String(repeating: "0", count: 3 - digits.count) + digits)
+                    }
+                }
+                if text.hasPrefix("-") || text.hasPrefix("+") || text.hasPrefix(" ") {
+                    prefix = [Array(text.utf8)[0]]
+                    body = Array(text.utf8.dropFirst())
+                } else {
+                    body = Array(text.utf8)
+                }
+                if !value.isFinite { numericZeroPad = false }
+            case UInt8(ascii: "n"):
+                throw unsupported("%n (disabled, as in msvcrt by default)")
+            default:
+                throw unsupported("%\(String(UnicodeScalar(conversion)))")
+            }
+
+            let length = prefix.count + body.count
+            let padding = max(0, width - length)
+            if leftAlign {
+                output += prefix + body + Array(repeating: 0x20, count: padding)
+            } else if numericZeroPad {
+                output += prefix + Array(repeating: 0x30, count: padding) + body
+            } else {
+                output += Array(repeating: 0x20, count: padding) + prefix + body
+            }
+            guard output.count <= maximumGuestStringBytes else {
+                throw X64Sandbox.SandboxError.guestProcessTerminated("printf output exceeded \(maximumGuestStringBytes) bytes.")
+            }
+        }
+        return output
+    }
 }

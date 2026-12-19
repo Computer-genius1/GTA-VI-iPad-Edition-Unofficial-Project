@@ -429,12 +429,25 @@ enum PEGuestImportBinder {
                 missingSlots += 1
                 continue
             }
+            let (iatAddress, overflow) = image.imageBase.addingReportingOverflow(UInt64(iatRVA))
+            guard !overflow else { throw PEImageReadError.unmappedRange }
+            func writeSlot(_ value: UInt64) throws {
+                let bytes = Data((0..<8).map { UInt8(truncatingIfNeeded: value >> ($0 * 8)) })
+                try image.loaderWrite(bytes, at: iatAddress)
+            }
+            if let dataAddress = X64GuestRuntimeData.dataImportAddress(module: slot.module, symbol: slot.symbol) {
+                try writeSlot(dataAddress)
+                bound += 1
+                continue
+            }
             guard let stub = X64GuestImportStub.resolve(module: slot.module, symbol: slot.symbol) else {
+                // Point the slot at a per-import trap so a call reports which import is missing.
+                let trap = X64GuestImportDispatcher.missingImportTrapBase + UInt64(unresolved) * 16
+                try writeSlot(trap)
+                dispatcher.registerMissingImport("\(slot.module)!\(slot.symbol)", at: trap)
                 unresolved += 1
                 continue
             }
-            let (iatAddress, overflow) = image.imageBase.addingReportingOverflow(UInt64(iatRVA))
-            guard !overflow else { throw PEImageReadError.unmappedRange }
             let bytes = Data((0..<8).map { UInt8(truncatingIfNeeded: stub.guestAddress >> ($0 * 8)) })
             try image.loaderWrite(bytes, at: iatAddress)
             dispatcher.register(stub)
@@ -1113,6 +1126,8 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
     let guestEnvironment: PEGuestBootstrapEnvironment
     var teb: X64VirtualMemory
     var peb: X64VirtualMemory
+    /// C runtime variables and adapter buffers at fixed guest addresses (X64GuestRuntimeData).
+    var runtimeData: X64VirtualMemory
     var heap = X64GuestHeap()
     private(set) var tlsVector: X64VirtualMemory?
     private(set) var tlsBlock: X64VirtualMemory?
@@ -1177,6 +1192,12 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         try tebMemory.writeUInt32(0, at: Self.tebBaseAddress + 0x68)
         teb = tebMemory
 
+        var runtimeDataMemory = try X64VirtualMemory(
+            baseAddress: X64GuestRuntimeData.baseAddress, size: X64GuestRuntimeData.size, access: .readWrite
+        )
+        try X64GuestRuntimeData.initialize(&runtimeDataMemory)
+        runtimeData = runtimeDataMemory
+
         tlsVector = nil
         tlsBlock = nil
         tlsIndexAddress = nil
@@ -1187,7 +1208,7 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
 
     var guestWorkingSetUsedBytes: UInt64 {
         guestImageSize +
-        UInt64(stack.size + environment.size + teb.size + peb.size + heap.allocatedBytes) +
+        UInt64(stack.size + environment.size + teb.size + peb.size + runtimeData.size + heap.allocatedBytes) +
         UInt64(tlsBlock?.size ?? 0) +
         UInt64(tlsVector?.size ?? 0)
     }
@@ -1300,6 +1321,9 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         if containsRange(base: peb.baseAddress, size: peb.size, address: address, count: count) {
             return try peb.read(at: address, count: count)
         }
+        if containsRange(base: runtimeData.baseAddress, size: runtimeData.size, address: address, count: count) {
+            return try runtimeData.read(at: address, count: count)
+        }
         return Array(try image.read(at: address, count: count))
     }
 
@@ -1334,6 +1358,10 @@ struct X64ProcessMemory: Sendable, X64MemoryAccess {
         }
         if containsRange(base: peb.baseAddress, size: peb.size, address: address, count: bytes.count) {
             try peb.write(bytes, at: address)
+            return
+        }
+        if containsRange(base: runtimeData.baseAddress, size: runtimeData.size, address: address, count: bytes.count) {
+            try runtimeData.write(bytes, at: address)
             return
         }
         try image.write(Data(bytes), at: address)

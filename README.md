@@ -107,6 +107,15 @@ A first constrained host-side AOT spike now exists in `tools/x64_to_arm64_aot.py
 
 The latest fully successful iPad workflow is [run 49963479956](https://github.com/Computer-genius1/GTA-VI-iPad-Edition-Unofficial-Project/actions/runs/49963479956), on commit `bd06a044a05493a50fb887aa8343119135ff798b`. It passed all 54 repository Python tests, the iPad Simulator build, unsigned physical-device target compile, and packaging/upload of Simulator, device-app, and unsigned IPA artifacts. The IPA remains unsigned and requires signing before normal installation. The AOT arithmetic expansion and LLVM validation were included in the earlier successful workflow [run 49959098819](https://github.com/Computer-genius1/GTA-VI-iPad-Edition-Unofficial-Project/actions/runs/49959098819). Neither workflow executes the supplied game executable or demonstrates game startup/gameplay. A separate read-only AOT acceptance scan of the supplied executable found zero functions accepted by the current tiny scalar-only translator among 297,866 functions at or below 4 KiB (1,391 additional functions exceeded that limit); this is documented in [real executable AOT triage](docs/REAL_EXECUTABLE_AOT_TRIAGE_2026-12-16.md). Static preflight of the supplied 120,181,760-byte file recorded 68 import modules, 587 symbols, 598,282 unique mapped DIR64 relocation targets, a 5,248-byte TLS template, and two TLS callbacks. Its TLS callbacks and entry point have not yet been executed by the Swift probe.
 
+## Self-built Windows test programs
+
+The guest engine is validated end to end on small open-source Windows programs built in this repository with MinGW-w64 ([`tests/fixtures/win64`](tests/fixtures/win64), rebuilt reproducibly by `build.sh`). The PE inspector tests run both from their PE entry point to process exit and check their console output:
+
+- `hello_console.exe`: no C runtime; calls kernel32 `GetStdHandle`, `WriteFile` and `ExitProcess`.
+- `crt_hello.exe`: MinGW's normal msvcrt startup (TLS callback, `__getmainargs`, `_initterm`, CRT locks), then `malloc`, `strcpy`, `printf` and `free` in `main`, and `exit(0)`.
+
+Supporting this added a single-threaded msvcrt/kernel32 subset (heap, string, stdio and `printf`-family adapters with msvcrt-compatible formatting), guest storage for C runtime data imports, named errors for imports that have no adapter, and interpreter support for the LOCK prefix, 8-/16-bit and accumulator immediate arithmetic, CMOVS/CMOVNS, wrapping LEA and FNINIT. Known limits: one guest thread, `exit()` does not yet run `atexit` callbacks, no guest file system, and `printf` rejects `%n` and wide-character conversions.
+
 ## PE inspector
 
 A standard-library-only, read-only PE32+ metadata inspector is available at [`tools/inspect_pe.py`](tools/inspect_pe.py). It reports architecture, sections, data directories, imported module names, file size, and SHA-256. It does not execute or modify the input. See [tools/README.md](tools/README.md). Synthetic unit tests run through the **PE inspector tests** GitHub Actions workflow.

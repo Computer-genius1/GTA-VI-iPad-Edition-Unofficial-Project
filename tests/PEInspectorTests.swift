@@ -1187,10 +1187,41 @@ struct PEInspectorTestRunner {
         print("Guest console output: \(run.consoleOutputText)", terminator: "")
     }
 
+    /// Runs a MinGW-w64 program with the normal msvcrt C runtime startup
+    /// (tests/fixtures/win64/crt_hello.c) through main() and exit().
+    static func runSelfBuiltCRuntimeProgram() throws {
+        let fixtureURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("fixtures/win64/crt_hello.exe")
+        let report = try PEInspector.inspect(url: fixtureURL)
+        let run = try PEEntryPointExecutionProbe.runDetailed(url: fixtureURL, report: report)
+        let expected = "Hello from the C runtime: argc=1 heap 42\n"
+        guard run.tlsCallbackCount > 0,
+              run.importInvocationCounts[.getMainArgs] == 1,
+              run.importInvocationCounts[.malloc] ?? 0 >= 1,
+              run.importInvocationCounts[.free] ?? 0 >= 1,
+              run.importInvocationCounts[.exitCRT] == 1,
+              run.exitCode == 0,
+              run.consoleOutputText == expected else {
+            fatalError("""
+            Self-built C runtime program did not run to a clean exit. \
+            exit=\(String(describing: run.exitCode)) output=\(run.consoleOutputText.debugDescription) \
+            imports=\(run.importInvocationCounts)
+            """)
+        }
+        print("Self-built C runtime program ran: \(run.execution.instructionsExecuted) instructions, exit code 0")
+        print("Guest console output: \(run.consoleOutputText)", terminator: "")
+    }
+
     static func main() throws {
         try PEInspectorTests.runAll()
         print("PE inspector tests passed")
         try runSelfBuiltConsoleProgram()
+        do {
+            try runSelfBuiltCRuntimeProgram()
+        } catch {
+            fatalError("Self-built C runtime program failed: \(error.localizedDescription)")
+        }
 
         // Optional real-binary integration path. CI remains fixture-only unless an
         // authorized local executable path is explicitly supplied by the caller.

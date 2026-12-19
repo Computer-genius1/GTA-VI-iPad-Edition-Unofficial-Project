@@ -80,6 +80,9 @@ enum X64SandboxTests {
                 X64GuestImportStub.resolve(module: "KERNEL32.dll", symbol: "ExitProcess") == .exitProcess,
                 "kernel32 console/exit imports did not resolve")
 
+        runCRuntimeInstructionTests()
+        runCRuntimeAdapterTests()
+
         let importResolutionCases: [(String, String, X64GuestImportStub)] = [
             ("api-ms-win-core-sysinfo-l1-1-0.dll", "GetSystemTimeAsFileTime", .getSystemTimeAsFileTime),
             ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentThreadId", .getCurrentThreadId),
@@ -2572,6 +2575,150 @@ enum X64SandboxTests {
             memory: &memory
         )
         return registers
+    }
+
+    // Instruction forms reached by MinGW's standard C runtime startup and its printf.
+    private static func runCRuntimeInstructionTests() {
+        func registersWith(_ values: [X64Sandbox.Register: UInt64]) -> [UInt64] {
+            var file = Array(repeating: UInt64.zero, count: 16)
+            for (register, value) in values { file[register.rawValue] = value }
+            return file
+        }
+
+        // LOCK CMPXCHG [rdx], rcx: single guest thread, so LOCK only needs to be accepted.
+        var lockMemory = try! X64VirtualMemory(baseAddress: 0x90000, size: 0x1000)
+        let locked = try! X64Sandbox.execute(
+            [0xF0, 0x48, 0x0F, 0xB1, 0x0A, 0xC3], memory: lockMemory,
+            initialRegisters: registersWith([.rax: 0, .rcx: 5, .rdx: 0x90000])
+        )
+        lockMemory = locked.memory as! X64VirtualMemory
+        require(locked.zeroFlag && (try! lockMemory.readUInt64(at: 0x90000)) == 5,
+                "LOCK CMPXCHG did not swap the expected guest memory value")
+
+        // CMP WORD [rdx], 0x5A4D ('MZ') and ADD AX, -1 preserving the upper register bits.
+        var wordMemory = try! X64VirtualMemory(baseAddress: 0x90000, size: 0x1000)
+        try! wordMemory.writeUInt16(0x5A4D, at: 0x90000)
+        let wordCompare = try! X64Sandbox.execute(
+            [0x66, 0x81, 0x3A, 0x4D, 0x5A, 0xC3], memory: wordMemory,
+            initialRegisters: registersWith([.rdx: 0x90000])
+        )
+        require(wordCompare.zeroFlag, "16-bit CMP r/m16, imm16 did not match the MZ signature")
+        let wordAdd = try! X64Sandbox.execute(
+            [0x66, 0x83, 0xC0, 0xFF, 0xC3],
+            initialRegisters: registersWith([.rax: 0x1_0000_0000_0000])
+        )
+        require(wordAdd[.rax] == 0x1_0000_0000_FFFF && wordAdd.flags.sign && !wordAdd.flags.carry,
+                "16-bit ADD AX, imm8 did not wrap within AX or set its flags")
+
+        // Accumulator-immediate forms.
+        let compareEAX = try! X64Sandbox.execute([0x3D, 42, 0, 0, 0, 0xC3], initialRegisters: registersWith([.rax: 42]))
+        require(compareEAX.zeroFlag && compareEAX[.rax] == 42, "CMP EAX, imm32 did not set ZF without writing RAX")
+        let subtractRAX = try! X64Sandbox.execute([0x48, 0x2D, 1, 0, 0, 0, 0xC3])
+        require(subtractRAX[.rax] == UInt64.max && subtractRAX.flags.carry, "SUB RAX, imm32 did not borrow to all ones")
+        let andEAX = try! X64Sandbox.execute([0x25, 0xFF, 0, 0, 0, 0xC3], initialRegisters: registersWith([.rax: UInt64.max]))
+        require(andEAX[.rax] == 0xFF, "AND EAX, imm32 did not zero-extend into RAX")
+        let testAL = try! X64Sandbox.execute([0xA8, 0x80, 0xC3], initialRegisters: registersWith([.rax: 0x80]))
+        require(!testAL.zeroFlag && testAL.flags.sign, "TEST AL, imm8 did not set SF for bit 7")
+        let compareAL = try! X64Sandbox.execute([0x3C, 0x5A, 0xC3], initialRegisters: registersWith([.rax: 0x15B]))
+        require(!compareAL.zeroFlag && !compareAL.flags.carry, "CMP AL, imm8 compared more than the low byte")
+
+        // CMP AH, 1 (opcode 80 without REX selects the high byte register).
+        let compareAH = try! X64Sandbox.execute([0x80, 0xFC, 0x01, 0xC3], initialRegisters: registersWith([.rax: 0x0100]))
+        require(compareAH.zeroFlag, "CMP r/m8, imm8 did not address AH without a REX prefix")
+        var byteMemory = try! X64VirtualMemory(baseAddress: 0x90000, size: 0x1000)
+        let orByte = try! X64Sandbox.execute(
+            [0x80, 0x0A, 0x81, 0xC3], memory: byteMemory, initialRegisters: registersWith([.rdx: 0x90000])
+        )
+        byteMemory = orByte.memory as! X64VirtualMemory
+        require((try! byteMemory.readUInt8(at: 0x90000)) == 0x81 && orByte.flags.sign,
+                "OR BYTE [rdx], imm8 did not write memory and set SF")
+
+        // CMOVS / CMOVNS use the sign flag.
+        let cmovs = try! X64Sandbox.execute(
+            [0x48, 0x85, 0xC0, 0x48, 0x0F, 0x48, 0xCA, 0x48, 0x0F, 0x49, 0xDA, 0xC3],
+            initialRegisters: registersWith([.rax: UInt64.max, .rdx: 7, .rbx: 9])
+        )
+        require(cmovs[.rcx] == 7 && cmovs[.rbx] == 9, "CMOVS/CMOVNS did not follow the sign flag")
+
+        // LEA wraps like real x86 arithmetic instead of failing as an address overflow.
+        let wrappedLEA = try! X64Sandbox.execute([0x41, 0x8D, 0x43, 0xFE, 0xC3])
+        require(wrappedLEA[.rax] == 0xFFFF_FFFE, "LEA EAX, [R11-2] did not wrap to 0xFFFFFFFE")
+
+        // FNINIT is accepted; other x87 forms still fail closed.
+        require((try? X64Sandbox.execute([0xDB, 0xE3, 0xC3])) != nil, "FNINIT was rejected")
+        require((try? X64Sandbox.execute([0xD9, 0xE8, 0xC3])) == nil, "An unmodelled x87 instruction was accepted")
+    }
+
+    private static func runCRuntimeAdapterTests() {
+        // printf formatting, checked against a C library (msvcrt differs only in its 3-digit exponents).
+        var arguments: [UInt64] = []
+        func format(_ text: String, _ values: [UInt64], memory: any X64MemoryAccess = try! X64VirtualMemory(size: 16)) -> String {
+            arguments = values
+            let bytes = try! X64GuestImportDispatcher.formatPrintf(Array(text.utf8), memory: memory) {
+                arguments.removeFirst()
+            }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        require(format("%d|%5d|%-5d|%05d|%+d|%i", [UInt64(bitPattern: -42), 7, 7, 42, 3, 0]) ==
+                "-42|    7|7    |00042|+3|0", "printf signed integer formatting was wrong")
+        require(format("%u %x %X %#x %o %08.3x", [UInt64(UInt32.max), 255, 255, 255, 8, 0x1F]) ==
+                "4294967295 ff FF 0xff 10      01f", "printf unsigned/hex/octal formatting was wrong")
+        require(format("%lld %I64x %hhd %hd", [UInt64(bitPattern: -5_000_000_000), 0x1_0000_0000, 0x1FF, 0x1_FFFF]) ==
+                "-5000000000 100000000 -1 -1", "printf length modifiers were wrong")
+        require(format("%p %c %%", [0x1234, 65]) == "0000000000001234 A %", "printf %p/%c/%% were wrong")
+        require(format("%.2f %e %g %8.3f", [1.005.bitPattern, 1234.5.bitPattern, 0.0001.bitPattern, (-3.14159).bitPattern]) ==
+                "1.00 1.234500e+003 0.0001   -3.142", "printf floating-point formatting was wrong")
+        require(format("%#o %#x %.0d|%+.3d %g", [0, 0, 0, 5, 0.00001.bitPattern]) == "0 0 |+005 1e-005",
+                "printf zero/precision edge cases or msvcrt exponent width were wrong")
+        require(format("%*d|%-*d|%.*s", [4, 9, 3, 1, 2, 0]) == "   9|1  |(n",
+                "printf * width/precision were wrong")
+        var stringMemory = try! X64VirtualMemory(baseAddress: 0x90000, size: 0x100)
+        try! stringMemory.write(Array("guest".utf8) + [0], at: 0x90000)
+        require(format("[%s] [%.3s] [%7s]", [0x90000, 0x90000, 0x90000], memory: stringMemory) ==
+                "[guest] [gue] [  guest]", "printf %s did not read guest strings with precision/width")
+        require((try? X64GuestImportDispatcher.formatPrintf(Array("%n".utf8), memory: stringMemory) { 0 }) == nil,
+                "printf accepted %n")
+
+        // Heap, string and stdio adapters through the dispatcher.
+        var dispatcher = X64GuestImportDispatcher()
+        var memory: (any X64MemoryAccess)? = try! X64TestAllocatingMemory()
+        let pointer = try! invokeGuestStub(.malloc, rcx: 16, dispatcher: &dispatcher, memory: &memory)[0]
+        require(pointer != 0 && (pointer & 0xF) == 0, "malloc did not return an aligned guest pointer")
+        _ = try! invokeGuestStub(.memset, rcx: pointer, rdx: 0x41, r8: 3, dispatcher: &dispatcher, memory: &memory)
+        let length = try! invokeGuestStub(.strlen, rcx: pointer, dispatcher: &dispatcher, memory: &memory)[0]
+        require(length == 3, "memset/strlen did not operate on guest heap memory")
+        let compared = try! invokeGuestStub(.strncmp, rcx: pointer, rdx: pointer, r8: 8, dispatcher: &dispatcher, memory: &memory)[0]
+        require(compared == 0, "strncmp did not report equal guest strings")
+        _ = try! invokeGuestStub(.fputc, rcx: 0x5A, rdx: X64GuestRuntimeData.stdoutAddress,
+                                 dispatcher: &dispatcher, memory: &memory)
+        _ = try! invokeGuestStub(.puts, rcx: pointer, dispatcher: &dispatcher, memory: &memory)
+        require(dispatcher.state.consoleOutput == Array("ZAAA\n".utf8), "fputc/puts did not reach the guest console")
+        let badStream = try! invokeGuestStub(.fputc, rcx: 0x41, rdx: X64GuestRuntimeData.stdinAddress,
+                                             dispatcher: &dispatcher, memory: &memory)[0]
+        require(Int64(bitPattern: badStream) == -1, "fputc wrote to stdin")
+        _ = try! invokeGuestStub(.free, rcx: pointer, dispatcher: &dispatcher, memory: &memory)
+        require((try? invokeGuestStub(.free, rcx: pointer, dispatcher: &dispatcher, memory: &memory)) == nil,
+                "A double free was not detected")
+
+        var exitRegisters = Array(repeating: UInt64.zero, count: 16)
+        exitRegisters[X64Sandbox.Register.rcx.rawValue] = 7
+        dispatcher.register(.exitCRT)
+        let exitOutcome = try! dispatcher.invoke(target: X64GuestImportStub.exitCRT.guestAddress, isCall: true,
+                                                 returnAddress: nil, registers: &exitRegisters, memory: &memory)
+        require(exitOutcome == .exitProcess && dispatcher.state.exitCode == 7, "exit() did not end the guest with its code")
+
+        // Imports without an adapter fail with their name instead of a bad branch.
+        dispatcher.registerMissingImport("msvcrt.dll!qsort", at: X64GuestImportDispatcher.missingImportTrapBase)
+        var trapRegisters = Array(repeating: UInt64.zero, count: 16)
+        do {
+            _ = try dispatcher.invoke(target: X64GuestImportDispatcher.missingImportTrapBase, isCall: true,
+                                      returnAddress: nil, registers: &trapRegisters, memory: &memory)
+            require(false, "A missing import trap returned normally")
+        } catch {
+            require(error.localizedDescription.contains("msvcrt.dll!qsort"), "Missing import error did not name the import")
+        }
+        require(X64GuestRuntimeData.dataImportAddress(module: "MSVCRT.dll", symbol: "_fmode") == X64GuestRuntimeData.fmodeAddress,
+                "msvcrt data imports did not resolve to guest variables")
     }
 
     private static func require(_ condition: Bool, _ message: String) {
