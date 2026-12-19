@@ -86,6 +86,9 @@ enum X64ImportDispatchOutcome: Equatable {
     case notHandled
     case handled
     case tailReturn
+    /// The guest called ExitProcess. The interpreter stops and reports the exit code
+    /// from RCX (the first Win64 argument), which adapters leave unchanged.
+    case exitProcess
 }
 
 protocol X64ImportDispatch {
@@ -141,6 +144,9 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
     case unregisterAppStateChangeNotification
     case registerAppConstrainedChangeNotification
     case unregisterAppConstrainedChangeNotification
+    case getStdHandle
+    case writeFile
+    case exitProcess
 
     var guestAddress: UInt64 {
         switch self {
@@ -163,7 +169,7 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
         case .wakeAllConditionVariable: return 0x0000_7FFF_FF00_2100
         case .time64: return 0x0000_7FFF_FF00_2200
         case .invalidParameterNoInfoNoReturn: return 0x0000_7FFF_FF00_2300
-        case .initterm: return 0x0000_7FFF_FF00_0500
+        case .initterm: return 0x0000_7FFF_FF00_3000
         case .inittermE: return 0x0000_7FFF_FF00_0600
         case .registerThreadLocalAtexitCallback: return 0x0000_7FFF_FF00_0700
         case .getNarrowWinMainCommandLine: return 0x0000_7FFF_FF00_0800
@@ -186,6 +192,9 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
         case .unregisterAppStateChangeNotification: return 0x0000_7FFF_FF00_1900
         case .registerAppConstrainedChangeNotification: return 0x0000_7FFF_FF00_1A00
         case .unregisterAppConstrainedChangeNotification: return 0x0000_7FFF_FF00_1B00
+        case .getStdHandle: return 0x0000_7FFF_FF00_3100
+        case .writeFile: return 0x0000_7FFF_FF00_3200
+        case .exitProcess: return 0x0000_7FFF_FF00_3300
         }
     }
 
@@ -271,6 +280,12 @@ enum X64GuestImportStub: CaseIterable, Hashable, Sendable {
             return .registerAppConstrainedChangeNotification
         case "api-ms-win-core-psm-appnotify-l1-1-1.dll!UnregisterAppConstrainedChangeNotification":
             return .unregisterAppConstrainedChangeNotification
+        case "kernel32.dll!GetStdHandle", "api-ms-win-core-processenvironment-l1-1-0.dll!GetStdHandle":
+            return .getStdHandle
+        case "kernel32.dll!WriteFile", "api-ms-win-core-file-l1-1-0.dll!WriteFile":
+            return .writeFile
+        case "kernel32.dll!ExitProcess", "api-ms-win-core-processthreads-l1-1-0.dll!ExitProcess":
+            return .exitProcess
         default:
             return nil
         }
@@ -313,6 +328,15 @@ final class X64GuestImportState {
     var nestedGuestInstructions = 0
     var nestedGuestCallDepth = 0
     var nestedGuestCallCount = 0
+    /// Bytes the guest wrote to its standard output and standard error handles, capped.
+    var consoleOutput: [UInt8] = []
+    var consoleOutputTruncated = false
+    var exitCode: UInt32?
+    static let maximumConsoleOutputBytes = 1_048_576
+    static let standardInputHandle: UInt64 = 0x0000_7FFF_FF20_0010
+    static let standardOutputHandle: UInt64 = 0x0000_7FFF_FF20_0020
+    static let standardErrorHandle: UInt64 = 0x0000_7FFF_FF20_0030
+    static let invalidHandleValue: UInt64 = UInt64.max
 }
 
 struct X64GuestImportDispatcher: X64ImportDispatch {
@@ -401,6 +425,15 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
                 importDispatcher: nestedDispatcher,
                 initialRegisters: registers
             )
+            if result.stoppedByExit, let exitedMemory = result.memory {
+                // ExitProcess inside a nested guest call ends the whole guest process.
+                memory = exitedMemory
+                for index in registers.indices {
+                    registers[index] = result.registers[index]
+                }
+                state.nestedGuestInstructions += result.instructionsExecuted
+                return .exitProcess
+            }
             guard result.stoppedByReturn, let updatedMemory = result.memory else {
                 throw X64Sandbox.SandboxError.missingReturn
             }
@@ -800,6 +833,51 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
                 registers[0] = state.registeredAppConstrainedNotifications.count < count ? 0 : 0x8007_0057
             }
         }
+        case .getStdHandle:
+            // STD_INPUT_HANDLE (-10), STD_OUTPUT_HANDLE (-11), STD_ERROR_HANDLE (-12).
+            switch Int32(truncatingIfNeeded: registers[1]) {
+            case -10: registers[0] = X64GuestImportState.standardInputHandle
+            case -11: registers[0] = X64GuestImportState.standardOutputHandle
+            case -12: registers[0] = X64GuestImportState.standardErrorHandle
+            default:
+                state.lastError = 6 // ERROR_INVALID_HANDLE
+                registers[0] = X64GuestImportState.invalidHandleValue
+            }
+        case .writeFile:
+            // WriteFile(hFile, lpBuffer, nNumberOfBytesToWrite, lpNumberOfBytesWritten, lpOverlapped).
+            // Only the console pseudo-handles are writable; there is no guest file system yet.
+            let handle = registers[1]
+            let buffer = registers[2]
+            let count = UInt32(truncatingIfNeeded: registers[8])
+            let writtenAddress = registers[9]
+            guard handle == X64GuestImportState.standardOutputHandle ||
+                  handle == X64GuestImportState.standardErrorHandle,
+                  var guestMemory = memory else {
+                state.lastError = 6 // ERROR_INVALID_HANDLE
+                registers[0] = 0
+                break
+            }
+            var index: UInt32 = 0
+            while index < count {
+                let (address, overflow) = buffer.addingReportingOverflow(UInt64(index))
+                guard !overflow else { throw X64Sandbox.SandboxError.effectiveAddressOverflow }
+                let byte = try guestMemory.readUInt8(at: address)
+                if state.consoleOutput.count < X64GuestImportState.maximumConsoleOutputBytes {
+                    state.consoleOutput.append(byte)
+                } else {
+                    state.consoleOutputTruncated = true
+                }
+                index += 1
+            }
+            if writtenAddress != 0 {
+                try guestMemory.writeUInt32(count, at: writtenAddress)
+            }
+            memory = guestMemory
+            registers[0] = 1
+        case .exitProcess:
+            state.exitCode = UInt32(truncatingIfNeeded: registers[1])
+            return .exitProcess
+        }
         // An indirect JMP through an import thunk is a tail call. After the
         // adapter runs, the interpreter must return from the current guest frame.
         return isCall ? .handled : .tailReturn
@@ -914,6 +992,12 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
                 initialStackPointer: callbackStackPointer,
                 importDispatcher: nestedDispatcher
             )
+            if let exitCode = result.exitCode {
+                // Initializer tables have no channel to unwind a process exit to the caller yet.
+                throw X64Sandbox.SandboxError.guestProcessTerminated(
+                    "ExitProcess(\(exitCode)) was called from a CRT initializer"
+                )
+            }
             guard result.stoppedByReturn, let updatedMemory = result.memory else {
                 throw X64Sandbox.SandboxError.missingReturn
             }
@@ -963,6 +1047,9 @@ struct X64Sandbox {
         let stoppedByReturn: Bool
         let flags: Flags
         let memory: (any X64MemoryAccess)?
+        /// Set when the guest stopped by calling ExitProcess rather than returning.
+        var exitCode: UInt32? = nil
+        var stoppedByExit: Bool { exitCode != nil }
         var zeroFlag: Bool { flags.zero }
         subscript(_ register: Register) -> UInt64 { registers[register.rawValue] }
     }
@@ -1333,6 +1420,11 @@ struct X64Sandbox {
                         registers: &registers,
                         memory: &memoryState
                     )
+                    if outcome == .exitProcess {
+                        return Result(registers: registers, instructionsExecuted: executed + 1,
+                                      stoppedByReturn: false, flags: flags, memory: memoryState,
+                                      exitCode: UInt32(truncatingIfNeeded: registers[Register.rcx.rawValue]))
+                    }
                     guard outcome == .handled else {
                         throw SandboxError.invalidBranchTarget
                     }
@@ -1914,6 +2006,11 @@ struct X64Sandbox {
                             )
                             guard outcome != .notHandled else {
                                 throw SandboxError.invalidBranchTarget
+                            }
+                            if outcome == .exitProcess {
+                                return Result(registers: registers, instructionsExecuted: executed + 1,
+                                              stoppedByReturn: false, flags: flags, memory: memoryState,
+                                              exitCode: UInt32(truncatingIfNeeded: registers[Register.rcx.rawValue]))
                             }
                             importDispatcherState = dispatcher
                             if outcome == .tailReturn {

@@ -68,6 +68,18 @@ enum X64SandboxTests {
         }
         require(selfTests.allSatisfy(\.passed), "Built-in arithmetic/register self-tests failed")
 
+        // Every import stub must own a distinct guest thunk address; a shared address
+        // would make one adapter silently answer calls meant for another.
+        let thunkAddresses = X64GuestImportStub.allCases.map(\.guestAddress)
+        require(Set(thunkAddresses).count == thunkAddresses.count,
+                "Two import stubs share a guest thunk address")
+
+        // Console and process-exit adapters used by self-built Win64 programs.
+        require(X64GuestImportStub.resolve(module: "KERNEL32.dll", symbol: "GetStdHandle") == .getStdHandle &&
+                X64GuestImportStub.resolve(module: "KERNEL32.dll", symbol: "WriteFile") == .writeFile &&
+                X64GuestImportStub.resolve(module: "KERNEL32.dll", symbol: "ExitProcess") == .exitProcess,
+                "kernel32 console/exit imports did not resolve")
+
         let importResolutionCases: [(String, String, X64GuestImportStub)] = [
             ("api-ms-win-core-sysinfo-l1-1-0.dll", "GetSystemTimeAsFileTime", .getSystemTimeAsFileTime),
             ("api-ms-win-core-processthreads-l1-1-0.dll", "GetCurrentThreadId", .getCurrentThreadId),

@@ -1464,6 +1464,11 @@ struct PEEntryPointExecutionReport {
     let tlsCallbackInstructions: Int
     let importBinding: PEGuestImportBindingReport?
     let importInvocationCounts: [X64GuestImportStub: Int]
+    /// Bytes written by the guest to its console handles through WriteFile.
+    var consoleOutput: [UInt8] = []
+    var consoleOutputText: String { String(decoding: consoleOutput, as: UTF8.self) }
+    /// The guest's ExitProcess code, when it exited instead of returning from the entry point.
+    var exitCode: UInt32? { execution.exitCode }
 }
 
 enum PEEntryPointExecutionProbe {
@@ -1696,7 +1701,8 @@ enum PEEntryPointExecutionProbe {
                 tlsCallbackCount: tlsCallbackCount,
                 tlsCallbackInstructions: tlsCallbackInstructions,
                 importBinding: importBindingReport,
-                importInvocationCounts: guestDispatcherToConfigure?.state.invocationCounts ?? [:]
+                importInvocationCounts: guestDispatcherToConfigure?.state.invocationCounts ?? [:],
+                consoleOutput: guestDispatcherToConfigure?.state.consoleOutput ?? []
             )
         } catch {
             throw PEEntryPointExecutionProbeError.entryPointFailed(error.localizedDescription)

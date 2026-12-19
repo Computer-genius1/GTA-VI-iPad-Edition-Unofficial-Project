@@ -273,6 +273,11 @@ struct ContentView: View {
                     let importCallSummary = importCalls.isEmpty
                         ? "Guest import calls: none reached"
                         : "Guest import calls: \(importCalls)"
+                    let exitSummary = probe.exitCode.map { "Guest called ExitProcess with code \($0)." }
+                        ?? "Guest did not call ExitProcess."
+                    let consoleSummary = probe.consoleOutput.isEmpty
+                        ? "Console output: none"
+                        : "Console output:\n\(probe.consoleOutputText)"
                     return """
                     Guest entry point: 0x\(String(probe.entryPointAddress, radix: 16, uppercase: true))
                     Guest image base: 0x\(String(probe.guestImageBase, radix: 16, uppercase: true))
@@ -282,7 +287,8 @@ struct ContentView: View {
                     \(imports)
                     \(importCallSummary)
                     Interpreter executed \(probe.execution.instructionsExecuted) instructions; entry point returned: \(probe.execution.stoppedByReturn). RAX=0x\(String(probe.execution[.rax], radix: 16, uppercase: true)).
-                    This is not yet proof of a playable game.
+                    \(exitSummary)
+                    \(consoleSummary)
                     """
                 } catch {
                     return "Interpreter stopped safely: \(error.localizedDescription)"

@@ -6,6 +6,7 @@ on:
       - 'ios/VictoriaProbe/**'
       - 'tests/X64SandboxTests.swift'
       - 'tests/PEInspectorTests.swift'
+      - 'tests/fixtures/win64/**'
       - 'tests/test_aot_translator.py'
       - 'tools/validate_aarch64_output.py'
       - 'tools/x64_to_arm64_aot.py'

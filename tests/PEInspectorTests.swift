@@ -1160,9 +1160,37 @@ enum PEInspectorTests {
 
 @main
 struct PEInspectorTestRunner {
+    /// Runs a real, self-built Win64 console program (tests/fixtures/win64/hello_console.c,
+    /// compiled with MinGW-w64) from its PE entry point through ExitProcess.
+    static func runSelfBuiltConsoleProgram() throws {
+        let fixtureURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("fixtures/win64/hello_console.exe")
+        let report = try PEInspector.inspect(url: fixtureURL)
+        let run = try PEEntryPointExecutionProbe.runDetailed(url: fixtureURL, report: report)
+        let expected = "Hello from a real Win64 PE running in the guest engine!\n"
+        guard run.importBinding?.boundCount == 3,
+              run.importBinding?.unresolvedCount == 0,
+              run.importInvocationCounts[.getStdHandle] == 1,
+              run.importInvocationCounts[.writeFile] == 1,
+              run.importInvocationCounts[.exitProcess] == 1,
+              !run.execution.stoppedByReturn,
+              run.exitCode == 0,
+              run.consoleOutputText == expected else {
+            fatalError("""
+            Self-built console program did not run to a clean exit. \
+            exit=\(String(describing: run.exitCode)) output=\(run.consoleOutputText.debugDescription) \
+            imports=\(run.importInvocationCounts)
+            """)
+        }
+        print("Self-built Win64 console program ran: \(run.execution.instructionsExecuted) instructions, exit code 0")
+        print("Guest console output: \(run.consoleOutputText)", terminator: "")
+    }
+
     static func main() throws {
         try PEInspectorTests.runAll()
         print("PE inspector tests passed")
+        try runSelfBuiltConsoleProgram()
 
         // Optional real-binary integration path. CI remains fixture-only unless an
         // authorized local executable path is explicitly supplied by the caller.
