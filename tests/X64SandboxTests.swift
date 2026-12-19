@@ -2452,6 +2452,8 @@ enum X64SandboxTests {
         try! allocatedMemory.writeUInt64(0x1122334455667788, at: smallPointer)
         require((try! allocatedMemory.readUInt64(at: smallPointer)) == 0x1122334455667788,
                 "XMemAlloc guest heap did not preserve writes to allocated memory")
+        // The memory model is a value type: store the write back so later adapter calls see it.
+        xmemAllocMemory = allocatedMemory
 
         let largeAllocation = try! invokeGuestStub(
             .xmemAlloc, rcx: 0x60000, rdx: 0xF0814000,

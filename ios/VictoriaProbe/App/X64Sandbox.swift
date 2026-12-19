@@ -832,7 +832,6 @@ struct X64GuestImportDispatcher: X64ImportDispatch {
                 state.registeredAppConstrainedNotifications.removeAll { $0.handle == handle }
                 registers[0] = state.registeredAppConstrainedNotifications.count < count ? 0 : 0x8007_0057
             }
-        }
         case .getStdHandle:
             // STD_INPUT_HANDLE (-10), STD_OUTPUT_HANDLE (-11), STD_ERROR_HANDLE (-12).
             switch Int32(truncatingIfNeeded: registers[1]) {
